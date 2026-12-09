@@ -115,6 +115,24 @@ comentar() {
   else COMENTOU=0; echo "::warning::fila: comentário na #$1 falhou (rate limit?) — segue a rodada"; fi
   return 0
 }
+# FRENTE B (Eng. Chefe 09/12 — rodada < 1 min; medido: 7,7 min/rodada, 105 de 114 PRs gastando ~3,8 s cada só para
+# concluir "espera o @pos da crítica anterior"). Dois caches:
+#  · POR RODADA ($TMPF): leituras do estado da main (deploy/@pos) feitas uma vez, não uma por PR;
+#  · ENTRE RODADAS ($FILA_CACHE_DIR, restaurado/salvo pelo actions/cache no workflow): o que só depende do CONTEÚDO —
+#    a lista de arquivos de um head SHA e a classificação da migration (catálogo/criticidade/SOLO/autorização) de um head
+#    SHA + etiquetas + comentários. Qualquer commit, etiqueta ou comentário novo muda a chave → recalcula. Sem a variável
+#    (gates, execução local), o cache entre rodadas fica desligado e tudo é calculado como antes.
+api_rodada() {
+  local f="$TMPF/ar-$(printf '%s' "$*" | md5sum | cut -c1-16)"
+  if [ ! -f "$f" ]; then api "$@" > "$f.tmp" || { rm -f "$f.tmp"; return 1; }; mv "$f.tmp" "$f"; fi
+  cat "$f"
+}
+CACHE=${FILA_CACHE_DIR:-}
+[ -z "$CACHE" ] || mkdir -p "$CACHE" 2> /dev/null || CACHE=''
+# poda: o cache só guarda o que é útil por alguns dias (SHA antigo não volta); sem isso ele cresceria a cada rodada
+[ -z "$CACHE" ] || find "$CACHE" -type f -mtime +"${FILA_CACHE_DIAS:-7}" -delete 2> /dev/null || true
+cache_ler() { [ -n "$CACHE" ] && [ -f "$CACHE/$1" ] && cat "$CACHE/$1"; }
+cache_gravar() { [ -n "$CACHE" ] || return 0; printf '%s\n' "$2" > "$CACHE/$1.tmp" 2> /dev/null && mv "$CACHE/$1.tmp" "$CACHE/$1" 2> /dev/null; return 0; }
 # comentários da PR lidos UMA vez por rodada (cada corpo numa linha, em JSON) — a fila agora olha todas as PRs Ready
 # FRENTE C — FILA QUE SE REACORDA (Eng. Chefe 09/12; mesmo desenho da #8193): no fim da rodada grava quantas PRs publicou
 # em $FILA_REDISPARO_ARQ (se definido). O passo seguinte do workflow (scripts/merge/fila-redisparo.sh) decide se dispara a
@@ -288,7 +306,7 @@ bissecar_lote() {
 estado_main() {
   local via=${1:-revisada} ult_mig r st conc id falhos novos
   # deploy-migrations: rodando ou vermelho → espera (vermelho é trabalho AGORA de quem quebrou)
-  r=$(api "repos/$REPO/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.id) \(.status) \(.conclusion)"')
+  r=$(api_rodada "repos/$REPO/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.id) \(.status) \(.conclusion)"')
   read -r id st conc <<< "$r"
   [ "$st" = completed ] || { echo "esperar:deploy-migrations da main em andamento ($id)"; return; }
   [ "$conc" = success ] || { echo "esperar:deploy-migrations da main não está verde ($conc, run $id)"; return; }
@@ -296,7 +314,7 @@ estado_main() {
   # Via rápida (Mundo 1): deploy-migrations verde basta — a migration aditiva já está na produção. Não espera o @pos (banco de testes).
   [ "$via" = rapida ] && { echo livre; return; }
 
-  r=$(api "repos/$REPO/actions/workflows/aceitacao-pos-migration.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.id) \(.status) \(.conclusion)"')
+  r=$(api_rodada "repos/$REPO/actions/workflows/aceitacao-pos-migration.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.id) \(.status) \(.conclusion)"')
   read -r id st conc <<< "$r"
   [ "$st" = completed ] || { echo "esperar:@pos-migration da main em andamento ($id)"; return; }
   case "$conc" in
@@ -345,7 +363,7 @@ estado_main() {
 # arquivo modificado tenha sido trazido por um deles — alvo igualmente estreito, mas imune ao avanço da main.
 corrige_deploy_vermelho() {
   local n=$1 r st conc hsha mods quebrados rid status filename prev changes alvo
-  r=$(api "repos/$REPO/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.status) \(.conclusion) \(.head_sha)"')
+  r=$(api_rodada "repos/$REPO/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.status) \(.conclusion) \(.head_sha)"')
   read -r st conc hsha <<< "$r"
   { [ "$st" = completed ] && [ "$conc" = failure ] && [ -n "$hsha" ]; } || { echo 0; return; }
   # arquivos de migration tocados pela PR, em TSV: status <TAB> filename <TAB> previous_filename <TAB> changes
@@ -847,6 +865,16 @@ autorizacao_socio() {
   done < <(jq -r '.[]? | [.patch_id, .aprovado_nome, .aprovado_em] | @tsv' <<< "$resp" 2> /dev/null)
   return 1
 }
+# FRENTE B: existe ALGUMA aprovação de sócio no banco para a PR (de qualquer conteúdo)? Barato (1 chamada, sem patch-id).
+# Só serve para NÃO descartar cedo; quem decide se ela vale para o conteúdo atual continua sendo autorizacao_socio.
+tem_aprovacao_socio_banco() {
+  [ -n "${SUPABASE_URL:-}" ] && [ -n "${SUPABASE_SERVICE_ROLE_KEY:-}" ] || return 1
+  local resp
+  resp=$(curl -fsS --max-time 15 -X POST "$SUPABASE_URL/rest/v1/rpc/fn_pr_aprovacao_valida" \
+    -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+    -H 'Content-Type: application/json' -d "{\"p_pr\": $1}" 2> /dev/null) || return 0   # erro → não descarta (fail-safe)
+  [ "$(jq -r 'if type == "array" then length else 1 end' <<< "$resp" 2> /dev/null || echo 1)" != 0 ]
+}
 # Atalho a partir do nº da PR (calcula o patch-id e consulta o banco). Usado no desvio do `nao-publicar`.
 tem_ok_socio() {
   local n=$1 base pid pid_cru
@@ -949,6 +977,48 @@ if [ "${cota:-0}" -lt "$COTA_MINIMA" ]; then log "cota da API baixa ($cota < $CO
 # A lista já traz draft, labels, SHA e título: sem uma chamada por PR para isso (cota da API).
 api "repos/$REPO/pulls?state=open&base=main&per_page=100" --paginate \
     --jq ".[] | select(.draft == false and .head.repo.full_name == \"$REPO\") | tojson" > "$TMPF/lista"
+# FRENTE B — PR PARADA VOLTA PARA RASCUNHO (Eng. Chefe 744cc3b6, item B): ~70 das ~110 PRs Ready estavam sem atividade
+# (#4000–#7000) e cada rodada as avaliava a fundo. PR Ready criada há mais de FILA_INATIVA_DIAS (14) dias, SEM commit do
+# autor e SEM comentário que não seja da própria fila nesse prazo, vira RASCUNHO com um comentário reversível ("marque Ready
+# para voltar à fila") e sai da varredura. Nada se perde: o código, os comentários e as autorizações ficam (a autorização
+# vale pelo patch-id). Não contam como atividade: o merge da main que a fila faz no ramo ("Merge branch 'main' into"),
+# a renumeração ("fila: renumera") e os avisos da fila. Ficam de fora: conserto-main, RD-107/RADAR (legislação) e a
+# FILA_FRENTE. Custo: só PR antiga é conferida (2 chamadas), no máximo FILA_INATIVA_MAX (15) por rodada, e o resultado
+# "ativa até <data>" fica no cache entre rodadas — a mesma PR só é conferida de novo quando pode ter vencido.
+FILA_INATIVA_DIAS=${FILA_INATIVA_DIAS:-14}
+FILA_INATIVA_MAX=${FILA_INATIVA_MAX:-15}
+if [ "$FILA_INATIVA_DIAS" -gt 0 ] 2> /dev/null; then
+  agora_ep=${FILA_AGORA_EPOCH:-$(date -u +%s)}; limite_ep=$((agora_ep - FILA_INATIVA_DIAS * 86400)); conferidas=0; : > "$TMPF/inativas"
+  while read -r linha; do
+    n=$(jq -r .number <<< "$linha")
+    [ "$(date -u -d "$(jq -r .created_at <<< "$linha")" +%s 2> /dev/null || echo "$agora_ep")" -lt "$limite_ep" ] || continue
+    jq -e '(.labels | map(.name) | index("conserto-main")) != null or (((.title // "") + " " + (.body // "")) | test("RD-?107|RADAR"; "i"))' <<< "$linha" > /dev/null 2>&1 && continue
+    grep -qw "$n" <<< "${FILA_FRENTE:-6453 7421 7497 7535 7537 7538 7542}" && continue
+    ativa_ate=$(cache_ler "ativ-$n" || true)
+    [ -n "$ativa_ate" ] && [ "$ativa_ate" -gt "$agora_ep" ] 2> /dev/null && continue
+    [ "$conferidas" -lt "$FILA_INATIVA_MAX" ] || break
+    conferidas=$((conferidas + 1))
+    ult_commit=$(api "repos/$REPO/pulls/$n/commits?per_page=100" --paginate \
+      --jq '.[] | select((.commit.message | test("^(Merge branch .main. into|Merge remote-tracking branch .origin/main.|fila: renumera)")) | not) | .commit.committer.date' 2> /dev/null | sort | tail -1) || continue
+    ult_coment=$(api "repos/$REPO/issues/$n/comments?per_page=100" --paginate \
+      --jq '.[] | select((.body | contains("<!-- fila:") or test("^(Fila de merge|[^A-Za-z]{0,4}\\*\\*Fila de merge)")) | not) | .created_at' 2> /dev/null | sort | tail -1) || continue
+    ult=$(printf '%s\n%s\n%s\n' "$ult_commit" "$ult_coment" "$(jq -r .created_at <<< "$linha")" | sed '/^$/d' | sort | tail -1)
+    ult_ep=$(date -u -d "$ult" +%s 2> /dev/null || echo "$agora_ep")
+    if [ "$ult_ep" -ge "$limite_ep" ]; then cache_gravar "ativ-$n" "$((ult_ep + FILA_INATIVA_DIAS * 86400))"; continue; fi
+    node=$(jq -r .node_id <<< "$linha")
+    if api graphql -f query="mutation { convertPullRequestToDraft(input: {pullRequestId: \"$node\"}) { pullRequest { isDraft } } }" > /dev/null 2>&1; then
+      echo "$n" >> "$TMPF/inativas"
+      log "#$n: sem commit do autor nem comentário desde ${ult:0:10} (> $FILA_INATIVA_DIAS dias) — voltou para RASCUNHO e saiu da varredura"
+      comentar_uma_vez "$n" "inativa-$(jq -r .head.sha <<< "$linha" | cut -c1-12)" "💤 **Fila de merge:** #$n voltou para rascunho por inatividade — sem commit nem comentário desde ${ult:0:10} (mais de $FILA_INATIVA_DIAS dias). Nada foi perdido: o código, os comentários e a autorização (pelo patch-id) continuam valendo. **Marque Ready for review para voltar à fila.**"
+    else
+      log "#$n: inativa desde ${ult:0:10}, mas não consegui convertê-la em rascunho — segue na varredura"
+    fi
+  done < "$TMPF/lista"
+  if [ -s "$TMPF/inativas" ]; then
+    jq -c --slurpfile fora <(jq -R 'tonumber' "$TMPF/inativas" | jq -s .) 'select(.number as $x | ($fora[0] | index($x)) | not)' "$TMPF/lista" > "$TMPF/lista.ativa"
+    mv "$TMPF/lista.ativa" "$TMPF/lista"
+  fi
+fi
 fila=$(while read -r linha; do
     n=$(jq -r .number <<< "$linha"); t=
     if jq -e --arg l "$LABEL" '.labels | map(.name) | index($l)' <<< "$linha" > /dev/null; then
@@ -1202,12 +1272,25 @@ for n in $fila; do
     fi
   fi
   # conflito: a lista não traz o mergeable; aparece no update-branch (PR atrás da main) ou na recusa do merge
+  # FRENTE B: PR revisada SEM NENHUM sinal de autorização (nenhum comentário cuja 1ª linha seja MERGE AUTORIZADO/FORA DA
+  # LISTA do revisor, sem ceo-aprovado e sem aprovação de sócio no banco) sai AGORA, com o MESMO motivo e a MESMA marca
+  # que a autorização daria lá embaixo — sem baixar arquivos, SQL nem rodar classificadores. hub segue a via expressa.
+  if jq -e --arg l "$SENSIVEL" '.labels | map(.name) | index($l)' <<< "$pj" > /dev/null 2>&1 \
+     && ! jq -e '.labels | map(.name) | (index("hub") != null or index("ceo-aprovado") != null)' <<< "$pj" > /dev/null 2>&1 \
+     && ! comentarios "$n" | jq -r 'split("\n")[0]' 2> /dev/null | grep -qE "^(MERGE AUTORIZADO #$n — gilberto-revisor|FORA DA LISTA DE REVISÃO)" \
+     && ! tem_aprovacao_socio_banco "$n"; then
+    tirar_da_fila "$n" "PR sensível ($SENSIVEL) sem a autorização do revisor nem OK de sócio para o conteúdo atual" "$sha"; continue
+  fi
 
   com_migration=0; so_docs=0; n_critica=0; autoriz_cache=''   # autoriz_cache (A, CEO 25/11): autorização calculada uma vez, reusada na via revisada (c)
   # VIA EXPRESSA DO HUB (CEO 23/10): label 'hub' = via rápida + lote aditivo, sem revisor nem serialização de crítica
   # ("sem trava nenhuma; reauditamos depois"). Só as travas estruturais ficam (deploy_travado, gates, build, independência).
   n_hub=0; jq -e '.labels | map(.name) | index("hub")' <<< "$pj" > /dev/null 2>&1 && n_hub=1
-  arquivos=$(api "repos/$REPO/pulls/$n/files" --paginate --jq '.[].filename')
+  # FRENTE B: a lista de arquivos de um head SHA nunca muda — cache entre rodadas
+  if ! arquivos=$(cache_ler "arq-$sha"); then
+    arquivos=$(api "repos/$REPO/pulls/$n/files" --paginate --jq '.[].filename')
+    [ -n "$arquivos" ] && cache_gravar "arq-$sha" "$arquivos"
+  fi
   grep -q '^supabase/migrations/' <<< "$arquivos" && com_migration=1
   # mesma regra do scripts/vercel-ignore.mjs: sem preview para PR só de .md/docs/.github
   grep -qvE '(\.md$|^docs/|^\.github/)' <<< "$arquivos" || so_docs=1
@@ -1224,11 +1307,22 @@ for n in $fila; do
     # etiqueta é rotulada + pulada antes de mergear). Só o crítico é segurado pelo @pos de outra crítica; aditivo segue.
     # hub = tratado como ADITIVO (batela até LOTE_MIG_MAX, não conta no teto de crítica); o resto, SENSIVEL = crítica.
     [ "$n_hub" = 0 ] && jq -e --arg l "$SENSIVEL" '.labels | map(.name) | index($l)' <<< "$pj" > /dev/null 2>&1 && n_critica=1
+    # FRENTE B: classificação (catálogo → criticidade → autorização → SOLO) em cache entre rodadas. A chave é o head SHA +
+    # etiquetas + comentários + variável da Frente D: qualquer mudança recalcula. Só grava quando o resultado não depende
+    # de algo que ainda pode chegar (n_critica=0, ou autorização ok).
+    cls_hit=0
+    cls_chave="cls-$sha-$(printf '%s|%s|%s' "$(jq -c '[.labels[].name] | sort' <<< "$pj")" "${LOTE_CRITICAS_ATIVO:-0}" "$(comentarios "$n" | md5sum | cut -c1-12)" | md5sum | cut -c1-16)"
+    if [ "$n_critica" = 1 ] && cls_val=$(cache_ler "$cls_chave"); then
+      read -r n_critica n_critica_solo autoriz_cache <<< "$cls_val"
+      [ "$autoriz_cache" = - ] && autoriz_cache=''
+      cls_hit=1
+      log "#$n: classificação da migration em cache (crítica=$n_critica solo=$n_critica_solo autorização=${autoriz_cache:-a conferir})"
+    fi
     # SÓ CATÁLOGO não serializa (CEO 31/10 · Eng. Chefe): a etiqueta SENSIVEL pode vir de uma TELA (RD-95 "?", RD-98 p3)
     # enquanto a migration só grava texto de ajuda/metadado (INSERT em erp_ajuda_*/system_screens). Nesse caso a PR SEGUE
     # via REVISADA (a tela ainda precisa de MERGE AUTORIZADO), mas a migration batela como ADITIVA — não serializa o @pos.
     # Classificador puro e testado (migracao-catalogo.ts), viés de SEGURANÇA: qualquer dúvida → crítica (n_critica=1).
-    if [ "$n_critica" = 1 ]; then
+    if [ "$cls_hit" = 0 ] && [ "$n_critica" = 1 ]; then
       baixar_sql_migrations "$n" "$sha" || true
       if [ -s "$TMPF/mig/$n.sql" ] && [ "$(npx --yes tsx "$(dirname "${BASH_SOURCE[0]}")/migracao-catalogo.ts" "$TMPF/mig/$n.sql" 2> /dev/null | jq -r '.catalogo // false' 2> /dev/null)" = true ]; then
         n_critica=0
@@ -1243,7 +1337,7 @@ for n in $fila; do
     # DML/ALTER/DROP em objeto existente, RLS/policy existente, CREATE OR REPLACE VIEW, movimento de dinheiro → continua
     # crítica. VIÉS DE SEGURANÇA: sem autorização, SQL ilegível/sem conteúdo, ou saída não-"false" → fica crítica. A
     # autorização é cacheada (autoriz_cache) e reusada na via revisada (c) — sem 2ª chamada à API/git.
-    if [ "$n_critica" = 1 ]; then
+    if [ "$cls_hit" = 0 ] && [ "$n_critica" = 1 ]; then
       [ -s "$TMPF/mig/$n.sql" ] || baixar_sql_migrations "$n" "$sha" || true
       autoriz_cache=$(autorizacao "$n")
       # conserto-main é SEMPRE crítico e SOLO (tratado pela etiqueta no bloco de SOLO abaixo): NUNCA rebaixa, mesmo autorizado.
@@ -1257,8 +1351,8 @@ for n in $fila; do
     # CARVE-OUT do LOTE DE CRÍTICAS (CEO 01/11): migration crítica de categoria PERIGOSA (NR-36, fiscal, financeiro de
     # cliente, RLS/permissão/LGPD) e qualquer conserto-main publicam SOZINHAS (1 por @pos), fora do lote. Classificador
     # puro e testado (critica-solo.ts), viés de segurança: migration ilegível/dúvida → SOLO.
-    n_critica_solo=0
-    if [ "$n_critica" = 1 ]; then
+    [ "$cls_hit" = 1 ] || n_critica_solo=0
+    if [ "$cls_hit" = 0 ] && [ "$n_critica" = 1 ]; then
       if jq -e '.labels | map(.name) | index("conserto-main")' <<< "$pj" > /dev/null 2>&1; then
         n_critica_solo=1
       else
@@ -1303,6 +1397,9 @@ for n in $fila; do
         fi
       fi
       [ "$n_critica_solo" = 1 ] && log "#$n: migration CRÍTICA de categoria SOLO (NR-36/fiscal/financeiro/RLS/LGPD/conserto-main) — publica sozinha (1 por @pos), fora do lote de críticas"
+    fi
+    if [ "$cls_hit" = 0 ] && { [ "$n_critica" = 0 ] || [ "$autoriz_cache" = ok ]; }; then
+      cache_gravar "$cls_chave" "$n_critica ${n_critica_solo:-0} ${autoriz_cache:--}"
     fi
     if [ "$deploy_travado" = 1 ]; then log "#$n tem migration: deploy-migrations da main não está verde — espera (todas as migrations)"; continue; fi
     if [ "$critica_na_main" = 1 ] && [ "$n_critica" = 1 ]; then log "#$n tem migration CRÍTICA: espera o @pos da crítica anterior (aditivas seguem)"; continue; fi
