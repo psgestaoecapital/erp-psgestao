@@ -21,7 +21,7 @@ import {
 import { authFetch } from '@/lib/authFetch'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { AVISO_PROCESSANDO, resumoConsulta } from '@/lib/fiscal/consultaRetorno'
-import RemessaAtivoControle from './RemessaAtivoControle'
+import RemessaRetornoControle from './RemessaRetornoControle'
 
 interface Documento {
   grupo_chave: string
@@ -402,8 +402,8 @@ export default function NFeListClient() {
           </div>
         </header>
 
-        {/* #5167 etapa (b) · controle "em remessa" de ativo imobilizado (saiu e não voltou) */}
-        <RemessaAtivoControle companyId={companyId} />
+        {/* Notas pendentes: remessas com retorno esperado (ativo/obra, conserto, comodato, demonstração) — #5167 b + Eng. Chefe 08/12 */}
+        <RemessaRetornoControle companyId={companyId} />
 
         <div className="bg-white border border-[#3D2314]/10 rounded-xl p-4 mb-4">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
