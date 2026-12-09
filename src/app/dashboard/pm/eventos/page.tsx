@@ -11,6 +11,7 @@ import { useCompanyIds } from '@/lib/useCompanyIds'
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
+import { EstadoVazio } from '@/components/comum/EstadosTela'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { parseNumBR } from '@/lib/num'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
@@ -346,7 +347,23 @@ export default function EventosPage() {
         </div>
 
         {loading ? <div style={{ padding: 40, textAlign: 'center', color: TEXTM }}>Carregando…</div>
-          : filtrados.length === 0 ? <div style={{ padding: 40, textAlign: 'center', color: TEXTM, background: SUPERF, border: `1px dashed ${BORDA}`, borderRadius: 12 }}>Nenhum evento no filtro. Use “+ Novo evento” para cadastrar.</div>
+          : filtrados.length === 0 ? (
+            // req 4968ba7f (tela · auditoria 09/12) — estado vazio do kit (RD-106/RD-95 d): diz o que fazer E
+            // traz o botão. Separa "filtro esconde tudo" de "nenhum evento ainda" para a ação certa.
+            (fCliente || fStatus || fDe || fAte) && eventos.length > 0 ? (
+              <EstadoVazio
+                titulo="Nenhum evento neste filtro"
+                descricao="Há eventos cadastrados, mas nenhum bate com o filtro atual. Limpe os filtros para ver todos ou ajuste os critérios."
+                acao={<button onClick={() => { setFCliente(''); setFStatus(''); setFDe(''); setFAte('') }} style={btnPri} data-testid="evento-limpar-filtro">Limpar filtros</button>}
+              />
+            ) : (
+              <EstadoVazio
+                titulo="Nenhum evento ainda"
+                descricao="Cadastre a primeira produção da agência — data, local, cliente, orçamento, itens e checklist — para acompanhar previsto × realizado."
+                acao={<span style={{ display: 'inline-flex', alignItems: 'center' }}><button disabled={busy} onClick={abrirNovo} style={btnPri} data-testid="evento-vazio-novo">+ Novo evento</button><AjudaCampo chave="pm.eventos.acao_novo" rota={ROTA} /></span>}
+              />
+            )
+          )
           : (
             <div style={{ overflowX: 'auto', border: `1px solid ${BORDA}`, borderRadius: 12, background: SUPERF }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-sm, 14px)', minWidth: 820 }}>
