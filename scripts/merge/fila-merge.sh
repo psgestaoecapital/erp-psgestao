@@ -116,7 +116,14 @@ comentar() {
   return 0
 }
 # comentários da PR lidos UMA vez por rodada (cada corpo numa linha, em JSON) — a fila agora olha todas as PRs Ready
-TMPF=$(mktemp -d); trap 'flush_estado; rm -rf "$TMPF"' EXIT
+# FRENTE C — FILA QUE SE REACORDA (Eng. Chefe 09/12; mesmo desenho da #8193): no fim da rodada grava quantas PRs publicou
+# em $FILA_REDISPARO_ARQ (se definido). O passo seguinte do workflow (scripts/merge/fila-redisparo.sh) decide se dispara a
+# própria fila. Arquivo AUSENTE = a rodada morreu antes do fim (estouro de tempo) — o redisparo também trata.
+gravar_redisparo() {
+  [ -n "${FILA_REDISPARO_ARQ:-}" ] || return 0
+  printf 'merges=%s\n' "${merges:-0}" > "$FILA_REDISPARO_ARQ" 2> /dev/null || true
+}
+TMPF=$(mktemp -d); trap 'gravar_redisparo; flush_estado; rm -rf "$TMPF"' EXIT
 comentarios() {
   [ -f "$TMPF/c-$1" ] || api "repos/$REPO/issues/$1/comments" --paginate --jq '.[].body | @json' > "$TMPF/c-$1"
   cat "$TMPF/c-$1"
