@@ -12,7 +12,7 @@
 //      ALTER COLUMN … TYPE, RENAME (tabela, coluna, função, constraint). Exceção estreita: DROP FUNCTION/POLICY/TRIGGER
 //      seguido do CREATE do MESMO nome na mesma migration é SUBSTITUIÇÃO (troca de assinatura/regra), não remoção.
 // O resto das críticas — CREATE OR REPLACE FUNCTION, CREATE TABLE/INDEX/POLICY/TRIGGER, ADD COLUMN, GRANT/REVOKE, seed em
-// catálogo/DEMO, cron — é BATELÁVEL: entra no lote de até LOTE_CRITICAS_MAX (3) por @pos; o @pos do lote roda a suíte
+// catálogo/DEMO, cron — é BATELÁVEL: entra no lote de até LOTE_CRITICAS_MAX (5, CEO 09/12 18:11) por @pos; o @pos do lote roda a suíte
 // COMPLETA (migration → escopo full, escopo-aceitacao.ts) e, se falhar, a bisseção (bissecao-lote.ts) isola a culpada.
 // VIÉS DE SEGURANÇA: migration vazia/ilegível, SQL dinâmico (EXECUTE fora de corpo de função), dollar-quote desbalanceado
 // → SOLO. `conserto-main` continua SOLO pela etiqueta (tratado na fila, não aqui).

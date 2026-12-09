@@ -1,13 +1,14 @@
 // Gate (FRENTE D — lote de críticas, CEO 08/12 21:59 · caixa 34644ae5 · Eng. Chefe 744cc3b6). Atrás de
-// vars.LOTE_CRITICAS_ATIVO (DESLIGADA por padrão). Prova:
+// vars.LOTE_CRITICAS_ATIVO — LIGADA pelo workflow desde CEO 09/12 18:09 (opção A: padrão '1'; vars=0 desliga). Prova:
 //  1. o classificador novo (critica-solo-lote.ts) põe em SOLO SÓ escrita em dado real (fora de is_demo/catálogo) e
 //     remoção/mudança de estrutura (DROP/ALTER TYPE/RENAME); o resto da crítica é batelável; dúvida → SOLO;
 //  2. a bisseção (bissecao-lote.ts) isola a culpada pela área quando dá, e senão devolve o plano em metades;
 //  3. fila-merge.sh: DESLIGADA = comportamento de hoje (critica-solo.ts, teto LOTE_MIG_CRIT_MAX); LIGADA = classificador
-//     novo + teto LOTE_CRITICAS_MAX (3) + bisseção no @pos vermelho. Cenários contra o gh simulado.
+//     novo + teto LOTE_CRITICAS_MAX (5 — CEO 09/12 18:11; era 3) + bisseção no @pos vermelho (pior caso 3 rodadas).
+//     Cenários contra o gh simulado.
 import { readFileSync } from 'node:fs'
 import { criticaSoloLote } from '../merge/critica-solo-lote'
-import { bissecaoLote } from '../merge/bissecao-lote'
+import { bissecaoLote, rodadasPiorCaso } from '../merge/bissecao-lote'
 import { SCRIPT_FILA, comFilaSimulada, comentariosEm, merges, temFerramentas } from '../merge/fila-simulada'
 
 let falhas = 0
@@ -73,13 +74,36 @@ ok(b.culpada === null && JSON.stringify(b.plano) === '[[11,12],[13]]', 'bisseç�
 b = bissecaoLote(lote, [])
 ok(b.culpada === null && b.plano.length === 2, 'bisseção: @pos vermelho sem spec (infra) → plano em metades, nunca culpa inventada')
 ok(bissecaoLote([lote[0]], ['x']).culpada === 11, 'bisseção: lote de 1 → a culpada é ela')
+// lote de 5 (teto CEO 09/12 18:11): sem culpada pela área, a bisseção recursiva por metades isola em no máximo 3 rodadas
+const lote5 = [11, 12, 13, 14, 15].map((n) => ({ n, arquivos: [`supabase/migrations/${n}_area${n}x.sql`], sql: `create table t_area${n}x(id uuid);` }))
+b = bissecaoLote(lote5, ['e2e/jornadas/aceitacao/financeiro-baixa.spec.ts'])
+ok(b.culpada === null && JSON.stringify(b.plano) === '[[11,12,13],[14,15]]' && b.rodadas_max === 3, `bisseção: lote de 5 → metades [3,2] e pior caso 3 rodadas de @pos (${b.rodadas_max})`)
+const rodadasReais = (l: typeof lote5): number => {
+  if (l.length <= 1) return 0
+  const r = bissecaoLote(l, ['e2e/jornadas/aceitacao/financeiro-baixa.spec.ts'])
+  return 1 + Math.max(...r.plano.map((m) => rodadasReais(l.filter((p) => m.includes(p.n)))))
+}
+ok(rodadasReais(lote5) === 3 && rodadasReais(lote5.slice(0, 3)) === 2, 'bisseção: aplicando o plano até isolar, 5 → 3 rodadas (3 → 2)')
+ok(rodadasPiorCaso(5) === 3 && rodadasPiorCaso(3) === 2 && rodadasPiorCaso(1) === 0, 'rodadasPiorCaso = ceil(log2 k)')
+ok(bissecaoLote(lote, ['e2e/jornadas/aceitacao/pm-comissao-fluxo.spec.ts']).rodadas_max === 0, 'culpada isolada pela área → 0 rodadas extras')
 
 // ── 3. fila-merge.sh ────────────────────────────────────────────────────────────────────────────────────────────────
 const sh = readFileSync(SCRIPT_FILA, 'utf8')
 ok(/LOTE_CRITICAS_ATIVO=\$\{LOTE_CRITICAS_ATIVO:-0\}/.test(sh), 'fila: LOTE_CRITICAS_ATIVO desligada por padrão')
-ok(/LOTE_CRITICAS_MAX=\$\{LOTE_CRITICAS_MAX:-3\}/.test(sh), 'fila: teto do lote de críticas ligado = 3')
+ok(/LOTE_CRITICAS_MAX=\$\{LOTE_CRITICAS_MAX:-5\}/.test(sh), 'fila: teto do lote de críticas ligado = 5 (CEO 09/12 18:11)')
+ok(/LOTE_MIG_MAX=\$\{LOTE_MIG_MAX:-6\}/.test(sh), 'fila: LOTE_MIG_MAX padrão 6 — não corta o lote de 5 críticas')
 const wf = readFileSync('.github/workflows/fila-merge.yml', 'utf8')
-ok(/LOTE_CRITICAS_ATIVO: \$\{\{ vars\.LOTE_CRITICAS_ATIVO \|\| '0' \}\}/.test(wf), 'workflow: a variável vem de vars.LOTE_CRITICAS_ATIVO, padrão 0 (desligada)')
+ok(/LOTE_CRITICAS_MAX: \$\{\{ vars\.LOTE_CRITICAS_MAX \|\| '5' \}\}/.test(wf) && !/LOTE_MIG_MAX:/.test(wf),
+  "workflow: teto vars.LOTE_CRITICAS_MAX || '5' e o workflow não reduz o LOTE_MIG_MAX")
+const expr = wf.match(/LOTE_CRITICAS_ATIVO: \$\{\{ vars\.LOTE_CRITICAS_ATIVO \|\| '(\d)' \}\}/)
+ok(!!expr && expr[1] === '1', "workflow: LIGADA pelo código — vars.LOTE_CRITICAS_ATIVO || '1' (CEO 09/12 18:09, opção A)")
+// Semântica do `||` das expressões do GitHub Actions: devolve o 1º operando VERDADEIRO; falsos = false, 0, -0, '', null
+// (variável de repositório inexistente vira ''). Variável é sempre STRING: '0' não é vazia → é verdadeira → passa.
+const ghOu = (a: string | null, b: string) => (a === null || a === '' ? b : a)
+const valorNaFila = (vars: string | null) => ghOu(vars, expr?.[1] ?? '?')
+ok(valorNaFila(null) === '1' && valorNaFila('') === '1', 'sem a variável do repositório → a fila recebe 1 (LIGADA)')
+ok(valorNaFila('0') === '0', 'vars.LOTE_CRITICAS_ATIVO=0 → a fila recebe 0 (interruptor de DESLIGAR continua valendo)')
+ok(/\[ "\$LOTE_CRITICAS_ATIVO" = 1 \]/.test(sh), "fila: só '1' liga (qualquer outro valor, inclusive '0', fica desligado)")
 if (!temFerramentas()) {
   console.log('… cenários pulados: jq ou git ausente')
 } else {
@@ -88,23 +112,30 @@ if (!temFerramentas()) {
       ({ n, labels: ['revisao-eng-chefe'], autorizada: true, migration: true, sqlMigration: sql })
     const fiscal = (n: number) => crit(n, `create or replace function public.fn_nfe_lote_${n}() returns int language sql as $$ select ${n} $$; create or replace view public.v_nfe_${n} as select 1 as x;`)
     const real = (n: number) => crit(n, `update public.erp_clientes set nome = upper(nome) where company_id = 'c${n}';`)
+    // DESLIGADA (vars=0, o interruptor): fiscal continua SOLO por categoria e o teto antigo vale
+    let x = rodar([fiscal(1), crit(2)], false, 5000, { LOTE_CRITICAS_ATIVO: '0' })
+    ok(merges(x.escritas).join() === '1', 'vars=0 (interruptor de desligar): crítica fiscal continua SOLO — comportamento anterior')
+    x = rodar([crit(1), crit(2), crit(3), crit(4)], false, 5000, { LOTE_CRITICAS_ATIVO: '0' })
+    ok(merges(x.escritas).length === 4 && !/teto LOTE_MIG_CRIT_MAX=5/.test(x.log), 'vars=0: teto de antes (sem o teto 5 da Frente D)')
     // DESLIGADA: fiscal continua SOLO por categoria (comportamento de hoje)
-    let x = rodar([fiscal(1), crit(2)])
+    x = rodar([fiscal(1), crit(2)])
     ok(merges(x.escritas).join() === '1', 'DESLIGADA: crítica fiscal continua SOLO (publica sozinha) — nada muda sem a variável')
     x = rodar([crit(1), crit(2), crit(3), crit(4)])
     ok(merges(x.escritas).length === 4, 'DESLIGADA: teto de hoje (LOTE_MIG_CRIT_MAX/LOTE_MIG_MAX) intacto — 4 críticas bateláveis no lote')
-    // LIGADA: fiscal sem escrita real batela; teto 3; escrita real continua SOLO
+    // LIGADA: fiscal sem escrita real batela; teto 5 (CEO 09/12 18:11); escrita real continua SOLO
     const on = { LOTE_CRITICAS_ATIVO: '1' }
     x = rodar([fiscal(1), crit(2)], false, 5000, on)
     ok(merges(x.escritas).join() === '1,2', 'LIGADA: crítica fiscal sem escrita em dado real BATELA com outra crítica')
-    x = rodar([crit(1), crit(2), crit(3), crit(4)], false, 5000, on)
-    ok(merges(x.escritas).join() === '1,2,3' && /teto LOTE_MIG_CRIT_MAX=3/.test(x.log), 'LIGADA: no máximo 3 críticas por @pos; a 4ª espera a próxima rodada')
+    x = rodar([crit(1), crit(2), crit(3), crit(4), crit(5), crit(6)], false, 5000, on)
+    ok(merges(x.escritas).join() === '1,2,3,4,5' && /teto LOTE_MIG_CRIT_MAX=5/.test(x.log), `LIGADA: no máximo 5 críticas por @pos; a 6ª espera a próxima rodada (${merges(x.escritas).join()})`)
+    x = rodar([crit(1), crit(2), crit(3), crit(4)], false, 5000, { ...on, LOTE_CRITICAS_MAX: '3' })
+    ok(merges(x.escritas).join() === '1,2,3', 'LIGADA com vars.LOTE_CRITICAS_MAX=3: o teto continua ajustável pela variável')
     x = rodar([real(1), crit(2)], false, 5000, on)
     ok(merges(x.escritas).join() === '1', 'LIGADA: UPDATE em dado real continua SOLO (publica sozinha e encerra a rodada)')
     x = rodar([crit(1), real(2)], false, 5000, on)
     ok(merges(x.escritas).join() === '1', 'LIGADA: SOLO não entra num lote já aberto')
     x = rodar([crit(1), crit(2)], false, 5000, { ...on, LOTE_MIG_CRIT_MAX: '10' })
-    ok(merges(x.escritas).length === 2, 'LIGADA: LOTE_MIG_CRIT_MAX antigo não fura o teto 3 (ele vale só desligada)')
+    ok(merges(x.escritas).length === 2, 'LIGADA: LOTE_MIG_CRIT_MAX antigo não fura o teto 5 (ele vale só desligada)')
     // @pos do lote vermelho, LIGADA: nenhuma crítica publica e a bisseção comenta uma vez na PR do head
     x = rodar([crit(1), crit(2)], false, 5000, on, { conclusion: 'failure', specs: ['e2e/jornadas/aceitacao/x.spec.ts'], headPr: 1 })
     ok(merges(x.escritas).length === 0 && comentariosEm(x.escritas, 1).some((l) => /bisseção do lote/.test(l)) && x.escritas.join('\n').includes('<!-- fila:bissecao-2 -->')
@@ -117,4 +148,4 @@ if (!temFerramentas()) {
 }
 
 if (falhas) { console.error(`\ncheck-fila-lote-criticas-d: ${falhas} falha(s)`); process.exit(1) }
-console.log('\nFrente D (lote de até 3 críticas + SOLO só para dado real/estrutura + bisseção), atrás de LOTE_CRITICAS_ATIVO: ok')
+console.log('\nFrente D (lote de até 5 críticas + SOLO só para dado real/estrutura + bisseção), atrás de LOTE_CRITICAS_ATIVO: ok')
