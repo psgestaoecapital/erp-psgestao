@@ -55,9 +55,21 @@ const MAPA: Record<string, Traducao> = {
     amigavel: 'O valor total da nota não confere com a soma dos itens.',
     acao: 'Revise quantidades e valores unitários dos itens.',
   },
+  // RD-107 · dossiê SC-PR item 2c. Prova nos 6 casos reais (cStat 539): a chave citada pela SEFAZ NUNCA era de uma
+  // nota que o ERP enviou de novo — o ERP não manda número nem chave (o emissor numera por série). Era o número da
+  // série já autorizado por OUTRA nota (emitida fora do ERP na mesma série, ou numeração do emissor atrasada); a
+  // nova tentativa minutos depois saiu autorizada com o número seguinte. Por isso o texto não fala mais em "reenvio".
   '539': {
-    amigavel: 'Já existe uma nota com esta numeração, mas com chave de acesso diferente (possível reenvio).',
-    acao: 'Verifique em "Notas emitidas" antes de emitir outra — pode ser duplicidade.',
+    amigavel: 'O número desta nota já tinha sido usado na SEFAZ por outra NF-e da mesma série (com outra chave de acesso) — em geral uma nota emitida fora do ERP na mesma série, ou a numeração do emissor atrasada.',
+    acao: 'Emita de novo: o emissor passa para o próximo número livre. Se a recusa se repetir, a série está sendo usada também por outro sistema — use uma série só para o ERP (Configuração fiscal) ou alinhe o próximo número no emissor.',
+  },
+  // RD-107 · dossiê SC-PR item 2c. Prova nos 10 casos reais (cStat 253, 01/10/2026 00:58–02:11 UTC): todos com a data de
+  // emissão em UTC ("...Z") na virada do mês — em Brasília ainda era 30/09, em UTC já era 01/10, e o mês da chave não
+  // batia com o da data de emissão. Corrigido pelo horário de Brasília (#1944, src/lib/fiscal/dataBrasil.ts); 0 casos
+  // desde então. O gate check-nfe-chave-dv-duplicidade-rd107 trava a regressão.
+  '253': {
+    amigavel: 'A chave de acesso não conferiu com os dados da nota (dígito verificador). Acontecia quando a data de emissão saía em outro fuso na virada do mês.',
+    acao: 'Emita a nota de novo (a data de emissão já sai no horário de Brasília). Se a recusa voltar, abra um chamado informando o dia e a hora da tentativa.',
   },
   '594': {
     amigavel: 'O NCM informado para um item não existe na tabela oficial.',
@@ -96,11 +108,37 @@ const MAPA: Record<string, Traducao> = {
 // "Rejeicao: 539 - ...", "539 - Duplicidade...", "cStat 204", "1277 - Total do IBS SN...".
 // Quando o texto tem mais de um número, PREFERE um código conhecido (evita que um número de 4
 // dígitos que não é cStat — ano, valor — preempte um código real); senão, devolve o primeiro.
+// O emissor devolve o texto da SEFAZ muitas vezes SEM o cStat (ex.: "Rejeicao: Duplicidade de NF-e, com diferença na
+// Chave de Acesso [chNFe:...]" e "Rejeicao: Digito Verificador da chave de acesso composta invalida" — os 16 casos reais
+// do dossiê SC-PR chegaram assim). Sem código, a tela mostrava o texto cru sem orientação. Reconhece pelo TEXTO oficial
+// do Manual de Orientação do Contribuinte (só textos inequívocos; na dúvida, nada).
+const PADROES_TEXTO: ReadonlyArray<{ re: RegExp; codigo: string }> = [
+  { re: /duplicidade de nf-?e,?\s*com diferen[çc]a na chave de acesso/i, codigo: '539' },
+  { re: /d[ií]gito verificador da chave de acesso composta/i, codigo: '253' },
+]
+
 export function extrairCodigoRejeicao(raw?: string | null): string | undefined {
   if (!raw) return undefined
-  const tokens = raw.match(/\b[1-9]\d{2,3}\b/g)
-  if (!tokens || tokens.length === 0) return undefined
-  return tokens.find((t) => t in MAPA) ?? tokens[0]
+  const tokens = raw.match(/\b[1-9]\d{2,3}\b/g) ?? []
+  const conhecido = tokens.find((t) => t in MAPA)
+  if (conhecido) return conhecido
+  const porTexto = PADROES_TEXTO.find((p) => p.re.test(raw))
+  if (porTexto) return porTexto.codigo
+  return tokens[0]
+}
+
+// Série e número da nota que JÁ ocupa a numeração (chNFe citada na 539). Chave: cUF(2) AAMM(4) CNPJ(14) mod(2)
+// série(3) nNF(9) tpEmis(1) cNF(8) cDV(1).
+export function numeracaoDaChaveCitada(raw?: string | null): { serie: string; numero: string } | undefined {
+  const ch = (raw ?? '').match(/chNFe:\s*(\d{44})/i)?.[1]
+  if (!ch) return undefined
+  return { serie: String(Number(ch.slice(22, 25))), numero: String(Number(ch.slice(25, 34))) }
+}
+
+// Orientação (o que aconteceu + o que fazer) para um motivo de rejeição — usada no painel "Rejeições por motivo".
+export function orientacaoRejeicao(raw?: string | null, codigo?: string | null): Traducao | undefined {
+  const c = codigo && codigo in MAPA ? codigo : extrairCodigoRejeicao(raw)
+  return c ? MAPA[c] : undefined
 }
 
 // Mensagem amigável a partir do texto cru da SEFAZ.
@@ -111,7 +149,9 @@ export function traduzirRejeicaoSefaz(raw?: string | null, prefixo = 'Nota rejei
   const t = codigo ? MAPA[codigo] : undefined
   if (t) {
     const detalhe = bruto ? ` (detalhe SEFAZ: ${bruto})` : ''
-    return `${prefixo} — ${t.amigavel} O que fazer: ${t.acao}${detalhe}`
+    const num = codigo === '539' ? numeracaoDaChaveCitada(bruto) : undefined
+    const ocupado = num ? ` Número já usado: nº ${num.numero}, série ${num.serie}.` : ''
+    return `${prefixo} — ${t.amigavel}${ocupado} O que fazer: ${t.acao}${detalhe}`
   }
   // Sem código conhecido: devolve o texto cru (ou um fallback) sem inventar tradução.
   return bruto ? `${prefixo}: ${bruto}` : `${prefixo}: motivo não informado.`
