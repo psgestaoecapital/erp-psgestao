@@ -21,6 +21,7 @@ import AjustarValoresModal from '@/components/conciliacao/AjustarValoresModal'
 import TransferenciaContaModal from '@/components/conciliacao/TransferenciaContaModal'
 import PickerTituloExistenteModal from '@/components/conciliacao/PickerTituloExistenteModal'
 import PagamentosDoTitulo from '@/components/conciliacao/PagamentosDoTitulo'
+import RevisaoDuplicados from '@/components/conciliacao/RevisaoDuplicados'
 import { valorReferencia, type BaixaTitulo, type TituloReceber } from '@/lib/conciliacao/baixasTitulo'
 import { extrairContaOFX, contaOFXConfere, mensagemContaErrada, movimentosJaNoGrupo, type ContaOFX, type MovimentoExistente } from '@/lib/conciliacao/ofxContaConfere'
 // #71 · Editar abre a MESMA tela da inclusão (NovaDespesaForm/NovaReceitaForm em modo edição)
@@ -616,6 +617,23 @@ export default function InboxPage() {
       const avisoGrupo = await avisoMovimentosNoGrupo(movimentos)
       if (avisoGrupo && !window.confirm(avisoGrupo)) return
       const hash = `${text.length}-${movimentos[0]?.id_externo ?? ''}-${movimentos[movimentos.length - 1]?.id_externo ?? ''}`
+      // Prévia (fix extrato sobreposto): confere período repetido e conta antes de gravar. Se o período
+      // deste arquivo cruza um lote já importado da mesma conta, mostra o resumo e pede confirmação.
+      const { data: prev } = await supabase.rpc('fn_conciliacao_previa_lote', {
+        p_company_id: empresaUnica,
+        p_movimentos: movimentos,
+        p_conta_bancaria_id: contaImportId,
+        p_cartao_id: null,
+        p_arquivo_hash: hash,
+      })
+      const pv = (prev ?? {}) as { sobrepoe_periodo?: boolean; periodo_inicio?: string; periodo_fim?: string; lote_sobreposto_em?: string; novos?: number; ja_existiam?: number; possiveis_duplicados?: number; agendados?: number }
+      if (pv.sobrepoe_periodo) {
+        const ddmm = (s?: string) => (s ? s.split('-').reverse().slice(0, 2).join('/') : '—')
+        const msg = `Este extrato repete o período ${ddmm(pv.periodo_inicio)}–${ddmm(pv.periodo_fim)}` +
+          (pv.lote_sobreposto_em ? `, já importado em ${ddmm(pv.lote_sobreposto_em)}` : '') + '.\n' +
+          `${pv.novos ?? 0} novos · ${pv.ja_existiam ?? 0} já existiam · ${pv.possiveis_duplicados ?? 0} parecem repetidos · ${pv.agendados ?? 0} agendados.\n\nImportar mesmo assim?`
+        if (!window.confirm(msg)) { setImportando(false); return }
+      }
       // Saldo Bancário: extrai o saldo de fechamento (LEDGERBAL) do OFX e deixa o backend gravá-lo
       // na MESMA transação do lote (ponto único de escrita, RD-65). Sem LEDGERBAL → segue sem saldo.
       // #3952: a data do saldo é o FIM do dia a que ele se refere (nunca antes do último movimento do arquivo).
@@ -801,6 +819,41 @@ export default function InboxPage() {
     })
   }
 
+  // Trava ao conciliar (fix extrato sobreposto, item d): aplicar_match devolve status_resultado
+  // 'duplicidade' quando já existe outro conciliado igual (conta+data+valor+natureza). Pede o motivo
+  // e, se informado, reenvia com p_motivo (fica no histórico). Retorno: { cancelado?, erro? }.
+  async function conciliarComTravaDuplicidade(
+    movimentoId: string, lancTabela: string, lancId: string, operadorId: string,
+  ): Promise<{ cancelado?: boolean; erro?: string }> {
+    type MatchRow = { status_resultado?: string; mensagem?: string }
+    const chamar = (motivo?: string) =>
+      supabase.rpc('fn_conciliacao_aplicar_match', {
+        p_movimento_id: movimentoId,
+        p_lancamento_tabela: lancTabela,
+        p_lancamento_id: lancId,
+        p_operador_id: operadorId,
+        p_origem: 'manual',
+        ...(motivo ? { p_motivo: motivo } : {}),
+      })
+    let { data, error } = await chamar()
+    let row: MatchRow | null = Array.isArray(data) ? (data[0] as MatchRow) : (data as MatchRow | null)
+    if (!error && row?.status_resultado === 'duplicidade') {
+      const motivo = window.prompt(
+        (row.mensagem ?? 'Possível duplicidade com um lançamento já conciliado.') +
+          '\n\nSe NÃO for cópia, escreva o motivo para conciliar assim mesmo (fica no histórico):',
+        '',
+      )
+      if (!motivo || !motivo.trim()) return { cancelado: true }
+      ;({ data, error } = await chamar(motivo.trim()))
+      row = Array.isArray(data) ? (data[0] as MatchRow) : (data as MatchRow | null)
+    }
+    if (error) return { erro: erroAmigavel(error) }
+    if (row?.status_resultado === 'erro' || row?.status_resultado === 'duplicidade') {
+      return { erro: row.mensagem ?? 'Não foi possível aplicar o match.' }
+    }
+    return {}
+  }
+
   async function aplicarMatch(it: Item) {
     if (!it.sugestao_lancamento_tabela || !it.sugestao_lancamento_id) return
     const { data: userResp } = await supabase.auth.getUser()
@@ -828,20 +881,13 @@ export default function InboxPage() {
       descricao: it.descricao ?? undefined,
       aplicar: async () => {
         setAplicandoIds(new Set([...aplicandoIds, it.movimento_id]))
-        const { data, error } = await supabase.rpc('fn_conciliacao_aplicar_match', {
-          p_movimento_id: it.movimento_id,
-          p_lancamento_tabela: lancTabela,
-          p_lancamento_id: lancId,
-          p_operador_id: operadorId,
-          p_origem: 'manual',
-        })
-        if (error) setErro(erroAmigavel(error))
-        else {
-          // aplicar_match sinaliza recusa por LINHA (status_resultado='erro'), não por exceção — ex.: a
-          // trava anti-duplicação "Este título já foi conciliado" (FIX B) ou match de baixa confiança.
-          const row = Array.isArray(data) ? data[0] : (data as { status_resultado?: string; mensagem?: string } | null)
-          if (row?.status_resultado === 'erro') setErro(row.mensagem ?? 'Não foi possível aplicar o match.')
+        const r = await conciliarComTravaDuplicidade(it.movimento_id, lancTabela, lancId, operadorId)
+        if (r.cancelado) {
+          await carregar()
+          const nsc = new Set(aplicandoIds); nsc.delete(it.movimento_id); setAplicandoIds(nsc)
+          return
         }
+        if (r.erro) setErro(r.erro)
         await carregar()
         const ns = new Set(aplicandoIds); ns.delete(it.movimento_id); setAplicandoIds(ns)
       },
@@ -910,14 +956,13 @@ export default function InboxPage() {
       descricao: it.descricao ?? undefined,
       aplicar: async () => {
         setAplicandoIds(new Set([...aplicandoIds, movId]))
-        const { error } = await supabase.rpc('fn_conciliacao_aplicar_match', {
-          p_movimento_id: movId,
-          p_lancamento_tabela: sug.lancamento_tabela,
-          p_lancamento_id: sug.lancamento_id,
-          p_operador_id: operadorId,
-          p_origem: 'manual',
-        })
-        if (error) { setErro(erroAmigavel(error)) }
+        const r = await conciliarComTravaDuplicidade(movId, sug.lancamento_tabela, sug.lancamento_id, operadorId)
+        if (r.cancelado) {
+          await carregar()
+          const nsc = new Set(aplicandoIds); nsc.delete(movId); setAplicandoIds(nsc)
+          return
+        }
+        if (r.erro) { setErro(r.erro) }
         else {
           // limpa cache e fecha expand
           const novo = { ...sugestoesPorMov }; delete novo[movId]; setSugestoesPorMov(novo)
@@ -1362,6 +1407,14 @@ export default function InboxPage() {
         </div>
 
         {/* Camada1/Fatia1: contadores por natureza (item 4) — filtram a aba Pendentes */}
+        {aba === 'pendentes' && empresaUnica && (
+          <RevisaoDuplicados
+            companyId={empresaUnica}
+            loteId={loteSelId}
+            onChange={() => { void carregar(); void carregarConciliados() }}
+          />
+        )}
+
         {aba === 'pendentes' && (
           <div style={{ display: 'flex', gap: 6, marginBottom: 12, flexWrap: 'wrap' }}>
             {([
