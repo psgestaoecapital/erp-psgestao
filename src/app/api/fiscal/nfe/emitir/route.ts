@@ -408,6 +408,40 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
       }
     }
 
+    // RD-107 · Ajuste SINIEF 29/2026 (vigência 14/12/2026, rej. 679): NF-e de saída (mod. 55) não pode referenciar
+    // NFC-e (mod. 65) na NFref — exceto NF-e complementar/devolução. A regra (data configurável, exceções, modelo 65
+    // pela chave) vive no banco em fn_fiscal_nfe_valida_ref_nfce (#8229); aqui só a consultamos no PRÉ-ENVIO e, se ela
+    // vetar, bloqueamos a transmissão citando o motivo legal. Só chamamos quando há documento referenciado (sem
+    // referência, nada a validar), evitando round-trip no caminho comum.
+    if (nfeReq.chaveReferenciada) {
+      const tpNf = nfeReq.tipoOperacao === 0 ? 0 : 1
+      const finNfe =
+        nfeReq.finalidade === 'complementar' ? 2 : nfeReq.finalidade === 'ajuste' ? 3 : nfeReq.finalidade === 'devolucao' ? 4 : 1
+      const { data: vereditoRefNfce, error: erroRefNfce } = await supabaseAdmin.rpc('fn_fiscal_nfe_valida_ref_nfce', {
+        p_tp_nf: tpNf,
+        p_fin_nfe: finNfe,
+        p_chaves_ref: [nfeReq.chaveReferenciada],
+      })
+      if (erroRefNfce) {
+        // Falha ao consultar a regra NÃO libera emissão ilegal: a SEFAZ ainda rejeita com 679. Só registramos e
+        // seguimos (defesa em profundidade), para não travar toda emissão por um erro transitório do banco.
+        console.error('[nfe/emitir] fn_fiscal_nfe_valida_ref_nfce falhou', erroRefNfce.message)
+      } else if (vereditoRefNfce && (vereditoRefNfce as { ok?: boolean }).ok === false) {
+        const v = vereditoRefNfce as { codigo?: string; mensagem?: string; chave_vedada?: string }
+        return NextResponse.json(
+          {
+            ok: false,
+            codigo: v.codigo ?? '679',
+            mensagem:
+              v.mensagem ??
+              'NF-e de saída não pode referenciar NFC-e (rejeição 679 — Ajuste SINIEF 32/2025 com redação do Ajuste SINIEF 29/2026). Exceção: NF-e complementar.',
+            chaveVedada: v.chave_vedada ?? null,
+          },
+          { status: 400 },
+        )
+      }
+    }
+
     const svc = await createFiscalService(body.companyId, { ambienteOverride: body.ambiente, tipo: 'nfe' })
     let resposta
     try {
