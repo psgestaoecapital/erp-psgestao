@@ -134,6 +134,12 @@ export default function RevisaoDuplicados({
                     <AjudaCampo chave="conciliacao.possivel_duplicado_natureza" />
                   </span>
                 )}
+                {m.motivo_status === 'codigo_banco_diferente' && (
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 4, color: 'var(--ps-amarelo, #8A6400)', fontSize: 'var(--ps-fs-xs, 12px)', marginTop: 2 }}>
+                    Igual a outro lançamento, mas com código do banco diferente
+                    <AjudaCampo chave="conciliacao.possivel_duplicado_codigo" />
+                  </span>
+                )}
               </span>
               <button type="button" disabled={busyId === m.id} onClick={() => resolver(m.id, 'mesmo')}
                 style={{ background: '#8A6400', color: '#fff', border: 0, borderRadius: 6, padding: '7px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer', minHeight: 36 }}>
