@@ -43,7 +43,9 @@ if (!temFerramentas()) {
     ok(/#9 está 5 atrás da main \(mergeable=null\), mas já há 2 PR\(s\) da vez em preparo/.test(x.log), 'rajada: PR atrás com mergeable=null espera a vez')
 
     x = rodar(rajada, false, 5000, { ATUALIZA_NA_VEZ: '6', LOTE_MAX: '1' })
-    ok(commitsEmPr(x.escritas).length === 1, 'teto do lote: LOTE_MAX=1 limita o preparo a 1 commit mesmo com ATUALIZA_NA_VEZ=6')
+    const cLote = commitsEmPr(x.escritas)
+    ok(cLote.length === 1, `teto do lote: LOTE_MAX=1 limita o preparo a 1 commit mesmo com ATUALIZA_NA_VEZ=6 (obtido: ${cLote.length} — ${cLote.join(',') || 'nenhum'})`)
+    if (cLote.length !== 1) console.error(x.log)
 
     // mergeable=null persistente na cabeça, nada em preparo → atualiza só até o teto (2), relendo o mergeable antes
     x = rodar([{ n: 1, atras: 3, mergeavel: null }, { n: 2, atras: 3, mergeavel: null }, { n: 3, atras: 3, mergeavel: null }])

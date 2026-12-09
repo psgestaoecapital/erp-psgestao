@@ -63,12 +63,14 @@ export function comFilaSimulada<T>(fn: (rodar: (prs: PrSimulada[], mainOcupada?:
     git(o, 'checkout', '-q', 'main'); execFileSync('git', ['clone', '-q', o, w])
     const main0 = git(o, 'rev-parse', 'main')   // main do início da rodada (= $MAIN0 na fila): o `atras` é medido contra ela
 
-    // gh simulado: GET lê <fx>/<caminho normalizado>.json (com --jq aplicado); escrita é registrada e responde {}
+    // gh simulado: GET lê <fx>/<caminho normalizado>.json (com --jq aplicado); escrita é registrada e responde {}.
+    // `--input -` CONSOME o stdin como o gh real (conserto-esteira 09/12): sem isso o `jq … | gh api --input -` da fila
+    // levava SIGPIPE às vezes (pipefail) e a renumeração "falhava" depois do PATCH — gate intermitente.
     const bin = join(raiz, 'bin'); const fx = join(raiz, 'fx')
     execFileSync('mkdir', ['-p', bin, fx])
     writeFileSync(join(bin, 'gh'), `#!/usr/bin/env bash
 shift; m=GET; jqe=; path=; campos=()
-while [ $# -gt 0 ]; do case "$1" in -X) m=$2; shift 2;; -H) shift 2;; --paginate) shift;; --jq) jqe=$2; shift 2;; -f|-F) campos+=("$2"); shift 2;; --input) shift 2;; *) path=$1; shift;; esac; done
+while [ $# -gt 0 ]; do case "$1" in -X) m=$2; shift 2;; -H) shift 2;; --paginate) shift;; --jq) jqe=$2; shift 2;; -f|-F) campos+=("$2"); shift 2;; --input) [ "$2" = - ] && cat > /dev/null; shift 2;; *) path=$1; shift;; esac; done
 echo "$m $path \${campos[*]}" >> "$FX/chamadas.log"
 [ "$m" = GET ] || { echo '{}'; exit 0; }
 f="$FX/$(echo "$path" | sed 's/[^A-Za-z0-9]/_/g').json"
