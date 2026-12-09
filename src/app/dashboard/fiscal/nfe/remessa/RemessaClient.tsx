@@ -121,6 +121,7 @@ interface RascunhoPayload {
   modalidadeFrete: number
   valorFrete: number
   observacoes: string
+  previsaoEntrega?: string | null
   itens: Array<Pick<ItemRem, 'produtoId' | 'produtoLabel' | 'quantidade' | 'valorUnitarioOverride' | 'cfop'
     | 'icmsCst' | 'icmsBase' | 'icmsAliquota' | 'icmsValor'
     | 'ipiCst' | 'ipiAliquota' | 'ipiValor' | 'pisCst' | 'pisAliquota' | 'pisValor' | 'cofinsCst' | 'cofinsAliquota' | 'cofinsValor'>>
@@ -163,6 +164,11 @@ export default function RemessaClient() {
   const [valorFrete, setValorFrete] = useState(0)
   const [valorFreteTexto, setValorFreteTexto] = useState<string | null>(null) // #5660 · buffer de digitação pt-BR
   const [observacoes, setObservacoes] = useState('')
+  // RTC · Decreto 13.194/2026 art. 11, §10 · previsão de entrega (opcional) + limite de dias até a emissão.
+  // O bloqueio definitivo é no servidor (data de emissão = hora da SEFAZ); aqui é só o aviso ao vivo, usando hoje
+  // como referência, para o operador corrigir antes de tentar emitir (RD-107: nunca induzir o cliente a erro).
+  const [previsaoEntrega, setPrevisaoEntrega] = useState('')
+  const [previsaoErro, setPrevisaoErro] = useState<string | null>(null)
 
   const [produtosFiltrados, setProdutosFiltrados] = useState<Produto[]>([])
   const [itens, setItens] = useState<ItemRem[]>([])
@@ -448,7 +454,7 @@ export default function RemessaClient() {
   const icmsOpcoes = simples ? ICMS_OPCOES_SIMPLES : ICMS_OPCOES_NORMAL
   const totalItens = itens.reduce((s, it) => s + (it.valorUnitarioOverride ?? 0) * it.quantidade, 0)
   const podeEnviar = !!companyId && !!destinatarioId && !!cfop && !!natureza && itens.length > 0 && !enviando
-    && !aguardando && !!previa && previa.erros.length === 0
+    && !aguardando && !!previa && previa.erros.length === 0 && !previsaoErro
 
   async function consultarRetorno(nfeId: string, tentativa: number) {
     const espera = esperaConsulta(tentativa)
@@ -494,6 +500,8 @@ export default function RemessaClient() {
       observacoes: observacoes.trim() || undefined,
       modalidadeFrete,
       valorFrete,
+      // RTC §10 · o servidor revalida e bloqueia acima do limite (data de emissão = hora da SEFAZ)
+      dtPrevisaoEntrega: previsaoEntrega || null,
       itens: itens.map((it) => ({
         produtoId: it.produtoId,
         quantidade: Number(it.quantidade),
@@ -611,10 +619,30 @@ export default function RemessaClient() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [companyId])
 
+  // RTC §10 · valida a previsão de entrega ao vivo (referência = hoje, pois a emissão é na hora da SEFAZ).
+  // Vazio = sem erro (campo opcional). O servidor refaz a validação e é quem de fato bloqueia a emissão.
+  useEffect(() => {
+    if (!previsaoEntrega) { setPrevisaoErro(null); return }
+    let cancelado = false
+    void (async () => {
+      const hoje = new Date().toISOString().slice(0, 10)
+      const { data, error } = await supabase.rpc('fn_fiscal_entrega_previsao_validar', {
+        p_dt_emissao: hoje,
+        p_dt_previsao: previsaoEntrega,
+      })
+      if (cancelado) return
+      const r = data as { ok?: boolean; mensagem?: string } | null
+      if (error) { setPrevisaoErro(null); return } // falha de rede não bloqueia a tela; o servidor valida de novo
+      setPrevisaoErro(r && r.ok === false ? (r.mensagem ?? 'Previsão de entrega fora do limite da norma.') : null)
+    })()
+    return () => { cancelado = true }
+  }, [previsaoEntrega])
+
   function montarPayload(): RascunhoPayload {
     return {
       destTabela, destinatarioId, tipoId, natureza, cfop: soDigitos(cfop), finalidade,
       chaveRef: soDigitos(chaveRef), icmsCodigo, modalidadeFrete, valorFrete, observacoes,
+      previsaoEntrega: previsaoEntrega || null,
       itens: itens.map((it) => ({
         produtoId: it.produtoId, produtoLabel: it.produtoLabel, quantidade: it.quantidade,
         valorUnitarioOverride: it.valorUnitarioOverride, ...(it.cfop ? { cfop: it.cfop } : {}),
@@ -681,6 +709,7 @@ export default function RemessaClient() {
     setModalidadeFrete(typeof p.modalidadeFrete === 'number' ? p.modalidadeFrete : 9)
     setValorFrete(Number(p.valorFrete ?? 0)); setValorFreteTexto(null)
     setObservacoes(p.observacoes ?? '')
+    setPrevisaoEntrega(p.previsaoEntrega ?? '')
     setItens((p.itens ?? []).map((it) => ({
       produtoId: it.produtoId, produtoLabel: it.produtoLabel,
       quantidade: Number(it.quantidade ?? 1), valorUnitarioOverride: Number(it.valorUnitarioOverride ?? 0),
@@ -970,6 +999,23 @@ export default function RemessaClient() {
               <option value="ajuste">Ajuste</option>
               <option value="devolucao">Devolução</option>
             </select>
+          </label>
+
+          {/* RTC · Decreto 13.194/2026 art. 11, §10 · previsão de entrega (opcional, bloqueia acima do limite de dias) */}
+          <label className="block">
+            <span className={rotuloCls}>Previsão de entrega <AjudaCampo chave="fiscal.nfe_avulsa.previsao_entrega" /></span>
+            <input
+              type="date"
+              value={previsaoEntrega}
+              onChange={(e) => setPrevisaoEntrega(e.target.value)}
+              className={inputCls}
+              data-testid="nfe-avulsa-previsao-entrega"
+            />
+            {previsaoErro && (
+              <span data-testid="nfe-avulsa-previsao-erro" className="mt-1 flex items-start gap-1.5 text-[11px] text-[#A32D2D]">
+                <AlertCircle size={12} className="flex-shrink-0 mt-0.5" />{previsaoErro}
+              </span>
+            )}
           </label>
 
           {(finalidade !== 'normal' || cfopAtual?.exige_referenciada) && (
