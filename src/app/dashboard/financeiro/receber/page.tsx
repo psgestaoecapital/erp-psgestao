@@ -4,6 +4,7 @@ import { Building2 } from 'lucide-react'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import ListagemPagarReceberView from '@/components/financeiro/ListagemPagarReceberView'
 import { EstadoVazio } from '@/components/comum/EstadosTela'
+import { RodapeMutuo } from '@/components/financeiro/RodapeMutuo'
 
 export default function Page() {
   const { companyIds } = useCompanyIds()
@@ -27,5 +28,10 @@ export default function Page() {
     )
   }
 
-  return <ListagemPagarReceberView companyId={empresaUnica} tipo="receber" />
+  return (
+    <>
+      <ListagemPagarReceberView companyId={empresaUnica} tipo="receber" />
+      <div className="mx-auto max-w-6xl px-4"><RodapeMutuo /></div>
+    </>
+  )
 }
