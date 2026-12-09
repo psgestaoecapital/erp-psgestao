@@ -1,6 +1,6 @@
 "use client";
 import React, { useState, useEffect, useMemo, useRef } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { CampoMoeda } from "@/components/comum/CampoMoeda";
@@ -22,6 +22,7 @@ import { UNIDADES_MEDIDA } from "@/lib/projetos/unidades";
 import ProdutoForm, { type Produto as ProdutoCad } from "@/components/cadastros/ProdutoForm";
 import ServicoForm, { type Servico as ServicoCad } from "@/components/cadastros/ServicoForm";
 import { resumoFunil } from "@/lib/hub/propostas";
+import { FaixaPedidoDoOrcamento, GerarPedidoModal, PainelPedidoModal, ROTA_AJUDA_PEDIDO, podeGerarPedido, rotaPedidos } from "@/components/orcamento/PedidoDoOrcamento";
 
 const BG="var(--ps-bg,#FAF7F2)",BG2="var(--ps-bg2,#FFFFFF)",BG3="var(--ps-bg3,#F0ECE3)";
 const TX="var(--ps-text,#3D2314)",TXM="var(--ps-text-m,#6B5D4F)",TXD="var(--ps-text-d,#9C8E80)";
@@ -233,6 +234,12 @@ export default function OrcamentosPage(){
   const [pendingPick,setPendingPick]=useState<{idx:number;r:ResultadoBusca}|null>(null);
   // Finalização (CEO 24/11): painel pós-salvar (imprimir/enviar). Nunca envia sozinho.
   const [finalizarOrc,setFinalizarOrc]=useState<OrcParaFinalizar|null>(null);
+  // Hub (CEO/cliente 08/12): "Gerar pedido" e "Voltar a orçamento" — reusa fn_converter_orcamento_em_pedido e
+  // fn_pedido_reverter_para_orcamento (com a trava fiscal). Dentro do Hub o pedido abre no alias do Hub.
+  const pathnameAtual=usePathname();
+  const rotaPed=rotaPedidos(pathnameAtual);
+  const [gerarPedidoDe,setGerarPedidoDe]=useState<string|null>(null);
+  const [painelPedido,setPainelPedido]=useState<Orcamento|null>(null);
 
   // Empresa individual para novos orçamentos
   const companyIdParaCadastro = useMemo(()=>{
@@ -511,10 +518,14 @@ export default function OrcamentosPage(){
     };
   };
 
-  const abrirEdicao=async(o:Orcamento)=>{
+  const abrirEdicao=async(o:Orcamento,liberar=false)=>{
+    // Já virou pedido: o editor não edita pedido — abre o painel do pedido (Ver pedido · Voltar a orçamento).
+    if(o.pedido_id||o.status==='convertido'){setPainelPedido(o);return;}
     const perm=await carregarPerm(o);
     if(!perm)return;
     setPermEdit(perm);
+    // Aprovado sem edição liberada: primeiro a escolha (Gerar pedido · Liberar edição), sem pedir motivo à toa.
+    if(!perm.pode_editar&&perm.precisa_liberacao&&perm.pode_liberar&&!liberar&&podeGerarPedido(o)){setPainelPedido(o);return;}
     if(!perm.pode_editar){
       if(perm.precisa_liberacao && !perm.pode_liberar){
         setMsg('🔒 '+perm.motivo+'. Peça a um gestor para liberar a edição.');
@@ -1185,6 +1196,11 @@ export default function OrcamentosPage(){
             <button onClick={()=>{setShowForm(false);setEditing(null);setPermEdit(null);}} style={{background:"none",border:"none",color:TXD,fontSize:18,cursor:"pointer"}}>✕</button>
           </div>
 
+          {editing&&(
+            <FaixaPedidoDoOrcamento orcamento={editing} rotaPedido={rotaPed}
+              onMudou={()=>{setShowForm(false);setEditing(null);setPermEdit(null);void loadOrcamentos();}}/>
+          )}
+
           {editing&&infoOport&&(
             <div style={{background:BG3,border:`1px solid ${BD}`,borderRadius:8,padding:"10px 12px",marginBottom:12,fontSize:11,color:TX}}>
               <div style={{fontSize:11,fontWeight:600,color:GO,marginBottom:6,display:"flex",alignItems:"center",gap:4}}>Informações da oportunidade<AjudaCampo chave="orcamentos.oportunidade.info" rota="/dashboard/orcamentos"/></div>
@@ -1739,14 +1755,15 @@ export default function OrcamentosPage(){
                           <button onClick={()=>abrirEdicao(o)} style={{fontSize:9,padding:"3px 8px",borderRadius:4,background:B+"12",color:B,border:`1px solid ${B}25`,cursor:"pointer"}}>Editar</button>
                           {/* Tryo #264 · abre o PDF anexado direto da lista */}
                           {o.pdf_anexo_path&&<button onClick={async()=>{const{data}=await supabase.storage.from("crm-anexos").createSignedUrl(o.pdf_anexo_path as string,3600);if(data?.signedUrl)window.open(data.signedUrl,"_blank");}} data-testid="orc-lista-pdf" title="Abrir o PDF do orçamento" style={{fontSize:9,padding:"3px 8px",borderRadius:4,background:GO+"15",color:GO,border:`1px solid ${GO}40`,cursor:"pointer",fontWeight:600}}>📎 PDF</button>}
-                          {o.status==='convertido'&&o.pedido_id&&<button onClick={()=>router.push(`/dashboard/pedidos?abrir=${o.pedido_id}`)} style={{fontSize:9,padding:"3px 8px",borderRadius:4,background:GO+"15",color:GO,border:`1px solid ${GO}40`,cursor:"pointer",fontWeight:600}} title="Abrir o pedido para editar (demandas extras)">🎯 Abrir Pedido →</button>}
+                          {(o.status==='convertido'||!!o.pedido_id)&&o.pedido_id&&<button onClick={()=>router.push(`${rotaPed}?id=${o.pedido_id}`)} data-testid="orc-lista-ver-pedido" style={{fontSize:9,padding:"3px 8px",borderRadius:4,background:GO+"15",color:GO,border:`1px solid ${GO}40`,cursor:"pointer",fontWeight:600}} title="Abrir o pedido deste orçamento">Ver pedido</button>}
+                          {(o.status==='convertido'||!!o.pedido_id)&&<><button onClick={()=>setPainelPedido(o)} data-testid="orc-lista-voltar-orcamento" style={{fontSize:9,padding:"3px 8px",borderRadius:4,background:R+"10",color:R,border:`1px solid ${R}30`,cursor:"pointer",fontWeight:600}} title="Pedido em aberto e sem nota volta a orçamento">Voltar a orçamento</button><AjudaCampo chave="projetos.pedido.voltar" rota={ROTA_AJUDA_PEDIDO}/></>}
                           {['rascunho','aguardando'].includes(o.status)&&<button onClick={()=>mudarStatus(o,'em_andamento')} title="Marca que o orçamento está sendo elaborado" style={{fontSize:9,padding:"3px 8px",borderRadius:4,background:B+"12",color:B,border:`1px solid ${B}25`,cursor:"pointer"}}>🛠️ Em andamento</button>}
                           {o.status==='rascunho'&&<button onClick={()=>mudarStatus(o,'aguardando')} title="Marca que está aguardando informações" style={{fontSize:9,padding:"3px 8px",borderRadius:4,background:Y+"12",color:Y,border:`1px solid ${Y}25`,cursor:"pointer"}}>⏳ Aguardando</button>}
                           {o.status==='em_andamento'&&<button onClick={()=>mudarStatus(o,'enviado_aprovacao')} title="Envia para a aprovação interna antes de ir ao cliente" style={{fontSize:9,padding:"3px 8px",borderRadius:4,background:P+"12",color:P,border:`1px solid ${P}25`,cursor:"pointer"}}>📤 Enviar p/ aprovação</button>}
                           {['rascunho','enviado_aprovacao'].includes(o.status)&&<button onClick={()=>mudarStatus(o,'enviado')} style={{fontSize:9,padding:"3px 8px",borderRadius:4,background:B+"12",color:B,border:`1px solid ${B}25`,cursor:"pointer"}}>📨 Enviar</button>}
                           {['enviado','visualizado'].includes(o.status)&&<button onClick={()=>mudarStatus(o,'aprovado')} style={{fontSize:9,padding:"3px 8px",borderRadius:4,background:G+"12",color:G,border:`1px solid ${G}25`,cursor:"pointer"}}>✅ Aprovar</button>}
                           {['enviado','visualizado'].includes(o.status)&&<button onClick={()=>mudarStatus(o,'recusado')} style={{fontSize:9,padding:"3px 8px",borderRadius:4,background:R+"12",color:R,border:`1px solid ${R}25`,cursor:"pointer"}}>❌ Recusar</button>}
-                          {o.status==='aprovado'&&<button onClick={async()=>{const{data:{user}}=await supabase.auth.getUser();const{data,error}=await supabase.rpc('converter_orcamento_pedido',{p_orcamento_id:o.id,p_user_id:user?.id});if(error){setMsg("❌ Não foi possível converter o orçamento em pedido. Tente novamente.");return;}setMsg("✅ Convertido em pedido!");loadOrcamentos();setTimeout(()=>setMsg(""),3000);}} style={{fontSize:9,padding:"3px 8px",borderRadius:4,background:GO+"15",color:GO,border:`1px solid ${GO}40`,cursor:"pointer",fontWeight:600}}>🎯 → Pedido</button>}
+                          {podeGerarPedido(o)&&<><button onClick={()=>setGerarPedidoDe(o.id)} data-testid="orc-lista-gerar-pedido" style={{fontSize:9,padding:"3px 8px",borderRadius:4,background:GO+"15",color:GO,border:`1px solid ${GO}40`,cursor:"pointer",fontWeight:600}} title="Confirma o orçamento e gera o pedido">Gerar pedido</button><AjudaCampo chave="projetos.pedido.gerar" rota={ROTA_AJUDA_PEDIDO}/></>}
                           <button onClick={()=>copiarLinkPublico(o)} style={{fontSize:9,padding:"3px 8px",borderRadius:4,background:P+"12",color:P,border:`1px solid ${P}25`,cursor:"pointer"}} title="Copiar link público">🔗</button>
                           <button onClick={()=>enviarWhatsApp(o)} style={{fontSize:9,padding:"3px 8px",borderRadius:4,background:G+"12",color:G,border:`1px solid ${G}25`,cursor:"pointer"}} title="Enviar por WhatsApp">📱</button>
                           <button onClick={()=>verComoCliente(o)} style={{fontSize:9,padding:"3px 8px",borderRadius:4,background:B+"12",color:B,border:`1px solid ${B}25`,cursor:"pointer"}} title="Ver como cliente (página pública)">👁</button>
@@ -1784,6 +1801,10 @@ export default function OrcamentosPage(){
       <div style={{fontSize:9,color:TXD,textAlign:"center",marginTop:20}}>PS Gestão e Capital — Orçamentos v1.0 · Link público · Histórico · IA de preço em breve</div>
 
       {finalizarOrc && <FinalizarOrcamentoModal orc={finalizarOrc} onClose={()=>setFinalizarOrc(null)} />}
+      {gerarPedidoDe && <GerarPedidoModal orcamentoId={gerarPedidoDe} rotaPedido={rotaPed} onClose={()=>{setGerarPedidoDe(null);void loadOrcamentos();}} />}
+      {painelPedido && <PainelPedidoModal orcamento={painelPedido} rotaPedido={rotaPed}
+        onClose={()=>setPainelPedido(null)} onMudou={()=>{void loadOrcamentos();}}
+        onEditar={painelPedido.pedido_id||painelPedido.status==='convertido'?undefined:()=>{const o=painelPedido;setPainelPedido(null);void abrirEdicao(o,true);}} />}
 
       {/* CEO 01/12 · "Salvar no catálogo" da linha avulsa: abre o cadastro preenchido (clonarDe); nunca cria sozinho.
           Ao salvar, linkarCadastro liga a linha ao id novo e tira o avulso. */}
