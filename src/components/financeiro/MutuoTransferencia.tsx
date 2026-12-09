@@ -8,7 +8,7 @@
 // fica em dobro. Fluxo: toque 1 "Registrar transferência" → preencher → toque 3 "Confirmar".
 // RD-95: "?" em todo campo. RD-106: cores só por var(--ps-…).
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { X, Search } from "lucide-react";
@@ -20,6 +20,17 @@ const hoje = () => new Date().toISOString().slice(0, 10);
 
 type Conta = { id: string; nome: string; banco: string | null; agencia: string | null; conta: string | null };
 type Mov = { id: string; data: string; valor: number; descricao: string | null };
+type MovConciliado = Mov & { lancamento: string | null; eh_mutuo: boolean };
+type Busca = { saida: Mov[]; entrada: Mov[]; conciliados: { empresa: string; m: MovConciliado }[] };
+
+// chave do formulário: a mesma transferência confirmada 2× (duplo clique, rede repetindo) grava UMA vez só
+function novaChave(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
+  });
+}
 export type MutuoParaTransferir = {
   id: string; empresa_mutuante_id: string; empresa_mutuaria_id: string; nome_mutuante: string; nome_mutuaria: string; saldo_aberto: number;
 };
@@ -55,6 +66,10 @@ export function MutuoTransferencia({
   const [movEntrada, setMovEntrada] = useState("");
   const [busy, setBusy] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const [chave] = useState(novaChave);
+  const [repetida, setRepetida] = useState(false);
+  const [outra, setOutra] = useState(false);
+  const [conciliados, setConciliados] = useState<{ empresa: string; m: MovConciliado }[]>([]);
 
   useEffect(() => {
     const carregar = async (cid: string, set: (c: Conta[]) => void, setSel: (v: string) => void) => {
@@ -71,17 +86,34 @@ export function MutuoTransferencia({
   const valorNum = Number((valor || "").replace(/\./g, "").replace(",", "."));
   const pode = valorNum > 0 && !!data && !!contaSaida && !!contaEntrada && !busy;
 
-  const procurarExtrato = async () => {
-    setErro(null);
+  const buscarExtrato = useCallback(async (): Promise<Busca> => {
     const [a, b] = await Promise.all([
       supabase.rpc("fn_mutuo_movimentos_extrato", { p_company_id: pagaId, p_conta_id: contaSaida, p_natureza: "debito", p_valor: valorNum, p_data: data }),
       supabase.rpc("fn_mutuo_movimentos_extrato", { p_company_id: recebeId, p_conta_id: contaEntrada, p_natureza: "credito", p_valor: valorNum, p_data: data }),
     ]);
-    setMovsSaida((a.data?.itens || []) as Mov[]);
-    setMovsEntrada((b.data?.itens || []) as Mov[]);
-    if ((a.data?.itens || []).length === 1) setMovSaida(a.data.itens[0].id);
-    if ((b.data?.itens || []).length === 1) setMovEntrada(b.data.itens[0].id);
+    return {
+      saida: (a.data?.itens || []) as Mov[],
+      entrada: (b.data?.itens || []) as Mov[],
+      conciliados: [
+        ...((a.data?.ja_conciliados || []) as MovConciliado[]).map((m) => ({ empresa: pagaNome, m })),
+        ...((b.data?.ja_conciliados || []) as MovConciliado[]).map((m) => ({ empresa: recebeNome, m })),
+      ],
+    };
+  }, [pagaId, recebeId, contaSaida, contaEntrada, valorNum, data, pagaNome, recebeNome]);
+  const aplicarBusca = (r: Busca) => {
+    setMovsSaida(r.saida); setMovsEntrada(r.entrada); setConciliados(r.conciliados);
+    setMovSaida(r.saida.length === 1 ? r.saida[0].id : "");
+    setMovEntrada(r.entrada.length === 1 ? r.entrada[0].id : "");
   };
+  const procurarExtrato = async () => { setErro(null); aplicarBusca(await buscarExtrato()); };
+  // busca SOZINHA quando valor, data e as duas contas estão preenchidos (revisor #8297) — espera parar de digitar
+  const prontoParaBuscar = valorNum > 0 && !!data && !!contaSaida && !!contaEntrada;
+  useEffect(() => {
+    if (!prontoParaBuscar) return;
+    let vivo = true;
+    const t = setTimeout(() => { void buscarExtrato().then((r) => { if (vivo) aplicarBusca(r); }); }, 600);
+    return () => { vivo = false; clearTimeout(t); };
+  }, [prontoParaBuscar, buscarExtrato]);
 
   const confirmar = async () => {
     setBusy(true); setErro(null);
@@ -97,10 +129,16 @@ export function MutuoTransferencia({
         tipo, mutuo_id: mutuo.id, data, valor: valorNum, conta_saida_id: contaSaida, conta_entrada_id: contaEntrada, forma,
         comprovante_path, comprovante_nome: arquivo?.name ?? null, observacao: obs || null,
         movimento_saida_id: movSaida || null, movimento_entrada_id: movEntrada || null,
+        chave_idempotencia: chave, outra_transferencia: outra,
       },
     });
     setBusy(false);
-    if (error || !r?.ok) { setErro(r?.mensagem || "Não foi possível registrar agora. Nada foi alterado. Tente de novo."); return; }
+    if (error || !r?.ok) {
+      if (r?.erro === "transferencia_repetida") setRepetida(true);
+      setErro(r?.mensagem || "Não foi possível registrar agora. Nada foi alterado. Tente de novo.");
+      return;
+    }
+    if (r.ja_registrado) { onFeito({ tipo: "ok", texto: r.mensagem }); onFechar(); return; }
     const ligado = r.ligado_ao_extrato?.saida || r.ligado_ao_extrato?.entrada;
     onFeito({
       tipo: "ok",
@@ -137,11 +175,11 @@ export function MutuoTransferencia({
           <div className="grid grid-cols-2 gap-3">
             <label className="block">
               <span className={rotulo} style={{ color: cor.suave }}>Data <AjudaCampo chave="mutuo.transferencia.data" rota={ROTA} /></span>
-              <input type="date" value={data} max={hoje()} onChange={(e) => { setData(e.target.value); setMovsSaida(null); setMovsEntrada(null); setMovSaida(""); setMovEntrada(""); }} className={campo} style={estilo} data-testid="mutuo-transf-data" />
+              <input type="date" value={data} max={hoje()} onChange={(e) => { setData(e.target.value); setMovsSaida(null); setMovsEntrada(null); setMovSaida(""); setMovEntrada(""); setConciliados([]); setRepetida(false); setOutra(false); }} className={campo} style={estilo} data-testid="mutuo-transf-data" />
             </label>
             <label className="block">
               <span className={rotulo} style={{ color: cor.suave }}>Valor <AjudaCampo chave="mutuo.transferencia.valor" rota={ROTA} /></span>
-              <input value={valor} onChange={(e) => { setValor(e.target.value); setMovsSaida(null); setMovsEntrada(null); setMovSaida(""); setMovEntrada(""); }} inputMode="decimal" placeholder="0,00" className={campo} style={estilo} data-testid="mutuo-transf-valor" />
+              <input value={valor} onChange={(e) => { setValor(e.target.value); setMovsSaida(null); setMovsEntrada(null); setMovSaida(""); setMovEntrada(""); setConciliados([]); setRepetida(false); setOutra(false); }} inputMode="decimal" placeholder="0,00" className={campo} style={estilo} data-testid="mutuo-transf-valor" />
             </label>
           </div>
           <label className="block">
@@ -197,6 +235,17 @@ export function MutuoTransferencia({
                 ))}
               </div>
             )}
+            {conciliados.length > 0 && (
+              <div className="mt-2 rounded-lg px-2 py-1.5 text-xs" style={{ background: cor.superficie, color: cor.texto, border: "1px solid var(--ps-destaque)" }} data-testid="mutuo-transf-ja-conciliado">
+                <strong>Atenção:</strong> no extrato já existe movimento de mesmo valor e data <strong>já conciliado</strong>:
+                <ul className="mt-1 list-disc pl-4">
+                  {conciliados.map(({ empresa, m }) => (
+                    <li key={m.id}>{empresa}: {dataBR(m.data)} · {brl(m.valor)} → {m.eh_mutuo ? "empréstimo do grupo" : "outro lançamento"}{m.lancamento ? ` (${m.lancamento})` : ""}</li>
+                  ))}
+                </ul>
+                Confira se esta transferência já não está lançada antes de confirmar.
+              </div>
+            )}
           </div>
 
           <label className="block">
@@ -208,6 +257,12 @@ export function MutuoTransferencia({
             <input value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Ex.: capital de giro" className={campo} style={estilo} />
           </label>
           {erro && <p className="text-sm" style={{ color: "var(--ps-vermelho)" }}>{erro}</p>}
+          {repetida && (
+            <label className="flex items-start gap-2 text-sm" style={{ color: cor.texto }}>
+              <input type="checkbox" checked={outra} onChange={(e) => setOutra(e.target.checked)} className="mt-0.5 h-4 w-4" data-testid="mutuo-transf-outra" />
+              <span className="flex items-center gap-1">É outra transferência (de verdade, com o mesmo valor e no mesmo dia) <AjudaCampo chave="mutuo.transferencia.outra" rota={ROTA} /></span>
+            </label>
+          )}
         </div>
 
         <div className="flex flex-col-reverse gap-2 border-t px-4 py-3 sm:flex-row sm:justify-end" style={{ borderColor: cor.borda }}>

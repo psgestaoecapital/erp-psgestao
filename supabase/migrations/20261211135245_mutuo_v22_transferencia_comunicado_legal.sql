@@ -56,6 +56,44 @@ ALTER TABLE public.erp_mutuo_liberacao ADD COLUMN IF NOT EXISTS comprovante_nome
 ALTER TABLE public.erp_mutuo_liberacao ADD COLUMN IF NOT EXISTS observacao text;
 ALTER TABLE public.erp_mutuo_liberacao ADD COLUMN IF NOT EXISTS criado_por uuid;
 COMMENT ON COLUMN public.erp_mutuo_liberacao.tipo IS 'liberacao = dinheiro de quem empresta para quem recebe (pagar_id na que empresta, receber_id na que recebe); devolucao = o inverso (pagar_id na que devolve, receber_id na que emprestou).';
+-- Idempotência (revisor #8297, bloqueante 2): a tela gera uma chave por formulário; a mesma chave nunca grava 2×.
+ALTER TABLE public.erp_mutuo_liberacao ADD COLUMN IF NOT EXISTS chave_idempotencia uuid;
+CREATE UNIQUE INDEX IF NOT EXISTS erp_mutuo_liberacao_chave_idem_uq
+  ON public.erp_mutuo_liberacao (chave_idempotencia) WHERE chave_idempotencia IS NOT NULL;
+COMMENT ON COLUMN public.erp_mutuo_liberacao.chave_idempotencia IS 'Chave gerada pela tela a cada formulário de transferência/devolução. Repetir a chamada (duplo clique, rede) devolve o registro já feito em vez de gravar de novo.';
+
+-- Origem da baixa 'mutuo' (revisor #8297, bloqueante 1): a transferência/devolução baixa os títulos pela RPC
+-- canônica com origem 'mutuo' (rastreabilidade: "como o título foi baixado"). As constraints de produção não
+-- aceitavam 'mutuo'. Reescreve cada CHECK como SUPERCONJUNTO EXATO do que existe na hora em que roda (lê a
+-- lista atual de pg_get_constraintdef e só acrescenta 'mutuo'): nenhum valor aceito hoje deixa de ser aceito,
+-- então nenhuma linha existente viola. Idempotente (se já aceita 'mutuo', não mexe).
+DO $ob$
+DECLARE t text; c text; v_def text; v_vals text[];
+BEGIN
+  FOREACH t IN ARRAY ARRAY['erp_pagar','erp_receber'] LOOP
+    c := t || '_origem_baixa_check';
+    SELECT pg_get_constraintdef(oid) INTO v_def FROM pg_constraint
+     WHERE conrelid = ('public.' || t)::regclass AND conname = c;
+    IF v_def IS NULL THEN
+      RAISE NOTICE '% não existe em %: nada a ampliar', c, t;   -- sem CHECK = já aceita qualquer origem
+      CONTINUE;
+    END IF;
+    IF v_def ~ '\mmutuo\M' THEN CONTINUE; END IF;   -- já aceita
+    -- lista atual: formato ARRAY['a'::text, ...] (como está hoje) ou '{a,b}'::text[] (como esta migration grava)
+    SELECT array_agg(m[1] ORDER BY o) INTO v_vals
+      FROM regexp_matches(v_def, '''([a-z_]+)''::text', 'g') WITH ORDINALITY AS x(m, o);
+    IF v_vals IS NULL THEN
+      v_vals := string_to_array(substring(v_def FROM '\{([a-z_,]+)\}'), ',');
+    END IF;
+    IF v_vals IS NULL OR cardinality(v_vals) = 0 THEN
+      RAISE EXCEPTION 'Formato inesperado de % (%): ampliar à mão', c, v_def;
+    END IF;
+    v_vals := v_vals || ARRAY['mutuo'];
+    EXECUTE format('ALTER TABLE public.%I DROP CONSTRAINT %I', t, c);
+    EXECUTE format('ALTER TABLE public.%I ADD CONSTRAINT %I CHECK (origem_baixa IS NULL OR origem_baixa = ANY (%L::text[]))',
+                   t, c, v_vals);
+  END LOOP;
+END $ob$;
 
 -- ----------------------------------------------------------------------------
 -- E0) COMUNICADO LEGAL — modelo e itens com base legal (parametrizado; o radar muda o texto sem PR)
@@ -162,7 +200,7 @@ ON CONFLICT (modelo_versao, chave) DO NOTHING;
 -- ----------------------------------------------------------------------------
 -- F) HISTÓRICO PARA O CONTADOR (só dados, sem imposto) — por par de empresas (quem empresta → quem recebe)
 --    Eventos: transferências/liberações (inclui o histórico reclassificado), devoluções (com conta, ou pela
---    devolução do V1), e o valor dos mútuos registrados no V1 (sem liberação) na data do contrato.
+--    devolução do V1), e o principal dos mútuos registrados no V1 na data do contrato (com ou sem transferências depois).
 --    Saldo devedor ao FIM de cada dia e, por mês, a soma desses saldos diários. Interno: as RPCs conferem acesso.
 -- ----------------------------------------------------------------------------
 -- ci-sem-guarda: fn__mutuo_historico_dados — interna (sem GRANT a authenticated), só leitura; chamada por RPCs que já conferem o acesso às duas empresas.
@@ -178,12 +216,15 @@ BEGIN
     FROM erp_mutuo_liberacao l JOIN erp_mutuo m ON m.id = l.mutuo_id
    WHERE m.empresa_mutuante_id = p_mutuante AND m.empresa_mutuaria_id = p_mutuaria
      AND m.desfeito_em IS NULL AND l.ativa
-  UNION ALL   -- mútuo registrado/convertido no V1 (sem liberação): o valor conta na data do contrato
+  UNION ALL   -- principal do mútuo registrado/convertido no V1: conta na data do contrato MESMO QUE depois ele
+              -- receba transferências com conta (revisor #8297, bloqueante 3). O mútuo trazido do histórico
+              -- (reclassificado) não entra aqui: o valor dele É a soma das liberações, que já estão acima.
   SELECT m.data_contrato, m.valor, 'liberacao', m.valor, 'registro', m.id, NULL
     FROM erp_mutuo m
    WHERE m.empresa_mutuante_id = p_mutuante AND m.empresa_mutuaria_id = p_mutuaria
      AND m.desfeito_em IS NULL AND m.status <> 'cancelado' AND m.valor IS NOT NULL
-     AND NOT EXISTS (SELECT 1 FROM erp_mutuo_liberacao l WHERE l.mutuo_id = m.id)
+     AND COALESCE(m.origem, 'registrado') <> 'reclassificado'
+     AND NOT EXISTS (SELECT 1 FROM erp_mutuo_liberacao l WHERE l.mutuo_id = m.id AND l.origem_evento = 'reclassificado')
   UNION ALL   -- devolução pelo fluxo do V1 (baixa da pendência com origem mutuo_devolucao)
   SELECT b.data, -b.valor, 'devolucao', b.valor, 'devolucao_v1', m.id, NULL
     FROM erp_receber_baixa b JOIN erp_receber r ON r.id = b.receber_id JOIN erp_mutuo m ON m.id = r.mutuo_id
@@ -487,6 +528,10 @@ BEGIN
     RETURN jsonb_build_object('ok',false,'erro','ciencia_obrigatoria','mensagem','É preciso marcar a ciência do aviso legal (recarregue a página se ele mudou).');
   END IF;
 
+  -- trava por par (revisor #8297): dois cliques ao mesmo tempo não criam dois contratos — o 2º espera o 1º
+  -- terminar e então acha o contrato criado por ele
+  PERFORM pg_advisory_xact_lock(hashtextextended('mutuo_par:' || v_mut::text || ':' || v_mur::text, 0));
+
   SELECT id INTO v_exist FROM erp_mutuo
    WHERE empresa_mutuante_id = v_mut AND empresa_mutuaria_id = v_mur AND status = 'ativo' AND desfeito_em IS NULL
    ORDER BY (origem = 'contrato') DESC, created_at DESC LIMIT 1;
@@ -580,19 +625,40 @@ DECLARE
   v_pag uuid; v_rec uuid; v_nome_pag text; v_nome_rec text; v_cs_nome text; v_ce_nome text;
   v_cat_mut text; v_cat_mur text; v_bloq text; v_saldo numeric; v_liberado numeric; v_aviso text;
   v_num int; v_pid uuid; v_rid uuid; v_lid uuid; v_r jsonb; v_com uuid; v_dre jsonb; v_saldo_novo numeric;
+  v_chave uuid := NULLIF(p_input->>'chave_idempotencia','')::uuid;
+  v_outra boolean := COALESCE((NULLIF(p_input->>'outra_transferencia',''))::boolean, false);
+  v_prev RECORD; v_estado text; v_detalhe text; v_msg text;
 BEGIN
   IF v_uid IS NULL THEN RETURN jsonb_build_object('ok',false,'erro','sem_usuario','mensagem','Sessão expirada. Entre novamente.'); END IF;
   IF v_tipo NOT IN ('liberacao','devolucao') THEN
     RETURN jsonb_build_object('ok',false,'erro','tipo_invalido','mensagem','Escolha: transferência (empréstimo) ou devolução.');
   END IF;
-  SELECT * INTO v_m FROM erp_mutuo WHERE id = v_mid FOR UPDATE;
+  SELECT * INTO v_m FROM erp_mutuo WHERE id = v_mid;
   IF v_m.id IS NULL THEN RETURN jsonb_build_object('ok',false,'erro','mutuo_nao_encontrado','mensagem','Empréstimo não encontrado. Atualize a lista.'); END IF;
-  IF v_m.status <> 'ativo' OR v_m.desfeito_em IS NOT NULL THEN
-    RETURN jsonb_build_object('ok',false,'erro','mutuo_inativo','mensagem','Este empréstimo não está ativo (quitado, cancelado ou desfeito). Crie ou use o contrato ativo do par.');
-  END IF;
   IF NOT (is_admin() OR ((v_m.empresa_mutuante_id IN (SELECT get_user_company_ids())) AND (v_m.empresa_mutuaria_id IN (SELECT get_user_company_ids())))) THEN
     RETURN jsonb_build_object('ok',false,'erro','sem_acesso_dois_lados',
       'mensagem','Para registrar a transferência você precisa ter acesso às duas empresas, porque o sistema lança a saída numa e a entrada na outra. Nada foi alterado.');
+  END IF;
+  -- trava por par (revisor #8297): chamadas simultâneas do mesmo par entram uma de cada vez; a 2ª já enxerga o
+  -- que a 1ª gravou (chave repetida ou transferência igual) e não grava de novo
+  PERFORM pg_advisory_xact_lock(hashtextextended('mutuo_par:' || v_m.empresa_mutuante_id::text || ':' || v_m.empresa_mutuaria_id::text, 0));
+  SELECT * INTO v_m FROM erp_mutuo WHERE id = v_mid FOR UPDATE;
+  -- mesma chave do formulário = mesma transferência (duplo clique, rede que repete): devolve o que já foi feito
+  IF v_chave IS NOT NULL THEN
+    SELECT l.* INTO v_prev FROM erp_mutuo_liberacao l WHERE l.chave_idempotencia = v_chave;
+    IF v_prev.id IS NOT NULL THEN
+      IF v_prev.mutuo_id <> v_mid THEN
+        RETURN jsonb_build_object('ok',false,'erro','chave_de_outro_registro','mensagem','Este formulário já foi usado em outro empréstimo. Feche e abra de novo. Nada foi alterado.');
+      END IF;
+      RETURN jsonb_build_object('ok',true,'ja_registrado',true,'tipo',v_prev.tipo,'liberacao_id',v_prev.id,'numero',v_prev.numero,
+        'pagar_id',v_prev.pagar_id,'receber_id',v_prev.receber_id,
+        'saldo_a_devolver',(SELECT COALESCE(sum(valor),0) FROM erp_mutuo_parcela WHERE mutuo_id = v_mid AND NOT quitada),
+        'ligado_ao_extrato', jsonb_build_object('saida',false,'entrada',false),
+        'mensagem','Esta transferência já estava registrada (nº '||v_prev.numero||'). Nada foi lançado de novo.');
+    END IF;
+  END IF;
+  IF v_m.status <> 'ativo' OR v_m.desfeito_em IS NOT NULL THEN
+    RETURN jsonb_build_object('ok',false,'erro','mutuo_inativo','mensagem','Este empréstimo não está ativo (quitado, cancelado ou desfeito). Crie ou use o contrato ativo do par.');
   END IF;
   IF NOT EXISTS (SELECT 1 FROM companies a JOIN companies b ON b.group_id = a.group_id
                   WHERE a.id = v_m.empresa_mutuante_id AND b.id = v_m.empresa_mutuaria_id AND a.group_id IS NOT NULL) THEN
@@ -618,6 +684,22 @@ BEGIN
   SELECT nome INTO v_ce_nome FROM erp_banco_contas WHERE id = v_ce AND company_id = v_rec AND COALESCE(ativo,true);
   IF v_ce_nome IS NULL THEN
     RETURN jsonb_build_object('ok',false,'erro','conta_entrada_invalida','mensagem','A conta de entrada precisa ser uma conta ativa de '||v_nome_rec||' (onde o dinheiro entrou). Nada foi alterado.');
+  END IF;
+
+  -- mesma transferência de novo (mesmo empréstimo, tipo, data, valor e contas) = provável repetição: recusa, salvo
+  -- quando o usuário confirma que é OUTRA transferência de verdade (revisor #8297, bloqueante 2)
+  IF NOT v_outra THEN
+    SELECT l.numero INTO v_prev FROM erp_mutuo_liberacao l
+     WHERE l.mutuo_id = v_mid AND l.ativa AND l.tipo = v_tipo AND l.data = v_data AND abs(l.valor - v_valor) < 0.005
+       AND l.conta_saida_id IS NOT DISTINCT FROM v_cs AND l.conta_entrada_id IS NOT DISTINCT FROM v_ce
+     ORDER BY l.numero DESC LIMIT 1;
+    IF v_prev.numero IS NOT NULL THEN
+      RETURN jsonb_build_object('ok',false,'erro','transferencia_repetida','numero_existente',v_prev.numero,
+        'mensagem','Já existe '||CASE WHEN v_tipo = 'liberacao' THEN 'uma transferência' ELSE 'uma devolução' END||' de '
+          ||translate(to_char(v_valor,'FM999,999,990.00'),',.','.,')||' em '||to_char(v_data,'DD/MM/YYYY')
+          ||' entre estas mesmas contas (nº '||v_prev.numero||'). Se é a mesma, não precisa registrar de novo — assim o saldo não dobra. '
+          ||'Se é OUTRA, de verdade, com o mesmo valor e no mesmo dia, marque "É outra transferência" e confirme. Nada foi alterado.');
+    END IF;
   END IF;
 
   SELECT COALESCE(sum(valor),0) INTO v_saldo FROM erp_mutuo_parcela WHERE mutuo_id = v_mid AND NOT quitada;
@@ -682,10 +764,10 @@ BEGIN
     IF NOT COALESCE((v_r->>'sucesso')::boolean, false) THEN RAISE EXCEPTION 'baixa da entrada: %', v_r->>'erro' USING ERRCODE = 'P0001'; END IF;
 
     INSERT INTO erp_mutuo_liberacao (mutuo_id, numero, data, valor, empresa_mutuante_id, empresa_mutuaria_id, pagar_id, receber_id,
-        tipo, origem_evento, conta_saida_id, conta_entrada_id, comprovante_path, comprovante_nome, observacao, criado_por)
+        tipo, origem_evento, conta_saida_id, conta_entrada_id, comprovante_path, comprovante_nome, observacao, criado_por, chave_idempotencia)
     VALUES (v_mid, v_num, v_data, v_valor, v_m.empresa_mutuante_id, v_m.empresa_mutuaria_id, v_pid, v_rid,
         v_tipo, 'transferencia', v_cs, v_ce, NULLIF(p_input->>'comprovante_path',''), NULLIF(p_input->>'comprovante_nome',''),
-        NULLIF(p_input->>'observacao',''), v_uid)
+        NULLIF(p_input->>'observacao',''), v_uid, v_chave)
     RETURNING id INTO v_lid;
 
     -- (3) saldo a devolver
@@ -710,8 +792,23 @@ BEGIN
     -- (4) comunicado legal do evento
     v_com := fn__mutuo_comunicado_gerar(v_mid, v_tipo, v_lid);
   EXCEPTION WHEN OTHERS THEN
+    -- tudo o que estava dentro do bloco foi desfeito. O usuário vê o PORQUÊ em linguagem dele; o texto técnico do
+    -- banco vai só para o log do servidor e para a trilha de auditoria (suporte), nunca para a tela.
+    GET STACKED DIAGNOSTICS v_estado = RETURNED_SQLSTATE, v_detalhe = MESSAGE_TEXT;
+    v_msg := CASE
+      WHEN v_estado = '23505' THEN 'Já existe um lançamento igual (mesma descrição, valor e data) numa das duas empresas. Confira se esta transferência já foi registrada.'
+      WHEN v_detalhe ILIKE '%bloquead%' THEN 'Um dos lançamentos caiu numa conta ou título bloqueado para pagamento. Desbloqueie antes de registrar.'
+      WHEN v_detalhe LIKE 'extrato%' THEN 'O movimento do extrato escolhido não pôde ser ligado (talvez alguém o tenha conciliado agora). Toque em "Procurar no extrato" de novo.'
+      WHEN v_detalhe LIKE 'baixa%' THEN 'O pagamento não pôde ser baixado na conta escolhida. Confira a conta e o valor.'
+      WHEN v_estado = '23514' THEN 'Um dos lançamentos foi recusado pelas regras do financeiro.'
+      WHEN v_estado = '42501' THEN 'Você não tem acesso a uma das empresas.'
+      ELSE 'O financeiro recusou um dos lançamentos.' END;
+    RAISE LOG 'fn_mutuo_transferir: nao_registrado mutuo=% sqlstate=% detalhe=%', v_mid, v_estado, v_detalhe;
+    INSERT INTO audit_log_global (company_id, user_id, user_email, tabela, registro_id, acao, valor_novo)
+    VALUES (v_pag, v_uid, v_email, 'erp_mutuo', v_mid::text, 'transferencia_nao_registrada',
+            jsonb_build_object('tipo',v_tipo,'data',v_data,'valor',v_valor,'sqlstate',v_estado,'detalhe',v_detalhe));
     RETURN jsonb_build_object('ok',false,'erro','nao_registrado',
-      'mensagem','Não foi possível registrar: '||SQLERRM||'. Nada foi alterado.');
+      'mensagem','Não foi possível registrar: '||v_msg||' Nada foi alterado. O detalhe técnico ficou registrado para o suporte.');
   END;
 
   v_dre := fn__mutuo_reclass_dre(ARRAY[v_mid]);
@@ -738,10 +835,58 @@ BEGIN
        AND lower(COALESCE(cm.natureza,'')) = ANY (CASE WHEN p_natureza = 'debito' THEN ARRAY['debito','d'] ELSE ARRAY['credito','c'] END)
        AND (p_valor IS NULL OR abs(abs(cm.valor) - p_valor) < 0.01)
        AND (p_data IS NULL OR abs(cm.data_transacao - p_data) <= 3)
-     LIMIT 20), '[]'::jsonb));
+     LIMIT 20), '[]'::jsonb),
+    -- aviso (revisor #8297): movimento de MESMO valor e data já conciliado com OUTRO lançamento — pode ser que o
+    -- PIX tenha sido casado com o título errado, ou que esta transferência já esteja lançada de outro jeito
+    'ja_conciliados', COALESCE((
+    SELECT jsonb_agg(jsonb_build_object('id',cm.id,'data',cm.data_transacao,'valor',abs(cm.valor),'descricao',cm.descricao,
+             'lancamento', COALESCE((SELECT p.descricao FROM erp_pagar p WHERE cm.lancamento_tabela = 'erp_pagar' AND p.id = cm.lancamento_id),
+                                    (SELECT r.descricao FROM erp_receber r WHERE cm.lancamento_tabela = 'erp_receber' AND r.id = cm.lancamento_id)),
+             'eh_mutuo', COALESCE((SELECT p.mutuo_id IS NOT NULL FROM erp_pagar p WHERE cm.lancamento_tabela = 'erp_pagar' AND p.id = cm.lancamento_id),
+                                  (SELECT r.mutuo_id IS NOT NULL FROM erp_receber r WHERE cm.lancamento_tabela = 'erp_receber' AND r.id = cm.lancamento_id), false))
+           ORDER BY cm.data_transacao DESC)
+      FROM conciliacao_movimento cm JOIN conciliacao_lote l ON l.id = cm.lote_id
+     WHERE cm.company_id = p_company_id AND l.conta_bancaria_id = p_conta_id AND cm.status = 'conciliado'
+       AND lower(COALESCE(cm.natureza,'')) = ANY (CASE WHEN p_natureza = 'debito' THEN ARRAY['debito','d'] ELSE ARRAY['credito','c'] END)
+       AND p_valor IS NOT NULL AND abs(abs(cm.valor) - p_valor) < 0.01
+       AND p_data IS NOT NULL AND abs(cm.data_transacao - p_data) <= 3), '[]'::jsonb));
 END; $fmv$;
 REVOKE ALL ON FUNCTION public.fn_mutuo_movimentos_extrato(uuid,uuid,text,numeric,date) FROM anon, PUBLIC;
 GRANT EXECUTE ON FUNCTION public.fn_mutuo_movimentos_extrato(uuid,uuid,text,numeric,date) TO authenticated, service_role;
+
+-- ----------------------------------------------------------------------------
+-- D2) Conciliação NÃO sugere o título "saldo a devolver" (revisor #8297). A pendência em aberto do mútuo
+--     (erp_*.mutuo_parcela_id preenchido e nada pago) é só o espelho do saldo: o dinheiro que volta é lançado
+--     como devolução (título pago próprio). Sem este filtro, o PIX da devolução podia ser casado à mão com a
+--     pendência e baixá-la em dobro. Pendência JÁ paga (devolução total do V1) continua aparecendo.
+--     Remendo cirúrgico na definição VIVA (lida na hora): acrescenta só a condição, depois do filtro de status;
+--     idempotente; se o trecho esperado não existir, PARA com mensagem (não aplica nada às cegas).
+-- ----------------------------------------------------------------------------
+DO $sg$
+DECLARE v_def text; v_novo text; f text; a text; b text; i int;
+  v_alvos text[] := ARRAY[
+    'public.fn_conciliacao_sugerir_match_lote(uuid[],integer)',
+    'public.fn_conciliacao_qtd_candidatos_lote(uuid[])'];
+  v_de text[][] := ARRAY[
+    ARRAY['WHERE p.deleted_at IS NULL AND p.status IN (''aberto'',''vencido'',''parcial'',''pago'')',
+          'WHERE r.deleted_at IS NULL AND r.status IN (''aberto'',''vencido'',''parcial'',''pago'')'],
+    ARRAY['AND p.status IN (''aberto'',''vencido'',''pago'')',
+          'AND r.status IN (''aberto'',''vencido'',''pago'')']];
+BEGIN
+  FOR i IN 1..array_length(v_alvos,1) LOOP
+    f := v_alvos[i];
+    IF to_regprocedure(f) IS NULL THEN RAISE NOTICE '% não existe: nada a filtrar', f; CONTINUE; END IF;
+    v_def := pg_get_functiondef(to_regprocedure(f));
+    IF v_def LIKE '%mutuo_parcela_id%' THEN CONTINUE; END IF;   -- já tem o filtro
+    a := v_de[i][1]; b := v_de[i][2];
+    IF position(a IN v_def) = 0 OR position(b IN v_def) = 0 THEN
+      RAISE EXCEPTION 'Mútuo V2.2: o trecho esperado não está em % (a função mudou). Refaça o filtro da pendência sobre a definição nova.', f;
+    END IF;
+    v_novo := replace(v_def, a, a || ' AND NOT (p.mutuo_parcela_id IS NOT NULL AND COALESCE(p.valor_pago,0) = 0)');
+    v_novo := replace(v_novo, b, b || ' AND NOT (r.mutuo_parcela_id IS NOT NULL AND COALESCE(r.valor_pago,0) = 0)');
+    EXECUTE v_novo;
+  END LOOP;
+END $sg$;
 
 -- ----------------------------------------------------------------------------
 -- G1) fn_mutuo_saldo (leitura) — corpo da #8289 + limite, transferido, devolvido, signatários e
@@ -910,7 +1055,8 @@ FROM (VALUES
  ('mutuo.transferencia.extrato','Transferência','Usar o movimento do extrato','Se o PIX já veio no extrato e está pendente, escolha-o aqui.','Liga a transferência ao movimento que já está no extrato, sem criar nada em dobro.','PIX DEBITO 20.000 06/08','Registrar sem escolher o movimento que já está lá — fica para a conciliação ligar depois.',41),
  ('mutuo.transferencia.comprovante','Transferência','Comprovante (opcional)','Anexe o comprovante do PIX/TED, se tiver.','Fica no lançamento e no histórico para o contador.','comprovante-pix.pdf','—',42),
  ('mutuo.transferencia.observacao','Transferência','Observação (opcional)','Algo que ajude a lembrar desta transferência.','Aparece nos lançamentos das duas empresas.','capital de giro de agosto','—',43),
- ('mutuo.transferencia.forma','Transferência','Forma','Como o dinheiro foi: PIX, TED ou transferência entre bancos.','Vai no lançamento das duas empresas e ajuda a conciliação a achar o movimento certo no extrato.','PIX','Escolher PIX quando foi TED — a conciliação ainda acha pelo valor e data, mas a descrição fica errada.',44),
+ ('mutuo.transferencia.forma','Transferência','Forma','Como o dinheiro foi: PIX, TED ou transferência entre bancos.','Vai no lançamento das duas empresas e ajuda a conciliação a achar o movimento certo no extrato.','PIX','Escolher PIX quando foi TED — a conciliação ainda acha pelo valor e data, mas a descrição fica errada.',49),
+ ('mutuo.transferencia.outra','Transferência','É outra transferência','Marque só quando o sistema avisar que já existe uma transferência igual (mesmo valor, dia e contas) e esta for OUTRA, de verdade.','Sem a marca, o sistema recusa a repetida para o saldo a devolver não dobrar por duplo clique.','dois PIX de 5.000 no mesmo dia','Marcar para "forçar" um registro que já existe — o saldo fica em dobro.',50),
  ('mutuo.comunicado','Comunicado legal','Comunicado legal','Nada a preencher: o sistema gera um comunicado a cada evento (contrato, transferência, devolução) com a base legal.','Registra que a empresa foi informada dos pontos legais (IOF, contrato) — com versão e código de conferência (hash).','Comunicado de 06/08','Achar que o sistema calculou o IOF — não calcula; o contador calcula.',44),
  ('mutuo.comunicado.emitir','Comunicado legal','Emitir de novo','Toque para gerar o comunicado com os dados de hoje.','Útil para mandar ao contador ou ao jurídico um comunicado atualizado. Mesmo conteúdo = mesmo código de conferência.','—','—',45),
  ('mutuo.comunicado.enviado','Comunicado legal','Marcar como enviado','Toque depois de mandar o PDF ao contador ou ao jurídico.','Guarda quem marcou e quando. É opcional e não trava nada.','Enviado ao contador em 10/12','—',46),
