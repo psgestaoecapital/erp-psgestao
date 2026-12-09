@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- NT 2026.011 v1.00 · Evento 211122 "Apropriação de crédito de CBS sobre bens devolvidos"
+     (devolução de vendas anteriores a jan/2027; enviado ao Ambiente Nacional).
+     Fragmento detEvento de referência; 1 item com vCredCBS ilustrativo.
+     Valida contra docs/fiscal/xsd/nfe/PL_010i_v1.02/Evento/e211122_v1.00.xsd (root detEvento).
+     Valor ilustrativo; nenhuma alíquota/valor legal cravado. RD-107. -->
+<detEvento versao="1.00" xmlns="http://www.portalfiscal.inf.br/nfe">
+  <descEvento>Solicitação de Apropriação de Crédito de CBS relativo a bens recebidos em devolução de vendas anteriores a janeiro/2027</descEvento>
+  <cOrgaoAutor>35</cOrgaoAutor>
+  <tpAutor>2</tpAutor>
+  <verAplic>ERP-PS-1.0</verAplic>
+  <gCreditoCBS nItem="1">
+    <vCredCBS>12.34</vCredCBS>
+  </gCreditoCBS>
+</detEvento>
