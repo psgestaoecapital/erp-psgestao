@@ -289,6 +289,9 @@ BEGIN
   RETURN NEW;
 END; $function$;
 
+-- Função de gatilho: ninguém chama direto (o gatilho dispara sem checar EXECUTE). Fecha para PUBLIC/anon.
+REVOKE ALL ON FUNCTION public.fn_conciliacao_movimento_before() FROM PUBLIC, anon;
+
 -- ── 4) PORTA 1 · ARQUIVO (fn_conciliacao_criar_lote): mesma assinatura e retorno da #8194, classificação pela regra única
 CREATE OR REPLACE FUNCTION public.fn_conciliacao_criar_lote(p_company_id uuid, p_tipo text, p_origem text, p_nome text, p_arquivo_nome text, p_arquivo_hash text, p_storage_path text, p_movimentos jsonb, p_periodo_inicio date DEFAULT NULL::date, p_periodo_fim date DEFAULT NULL::date, p_conta_bancaria_id uuid DEFAULT NULL::uuid, p_cartao_id uuid DEFAULT NULL::uuid, p_operadora text DEFAULT NULL::text, p_saldo_fechamento numeric DEFAULT NULL::numeric, p_saldo_data timestamptz DEFAULT NULL::timestamptz, p_saldo_bruto jsonb DEFAULT NULL::jsonb)
  RETURNS jsonb
