@@ -1,8 +1,12 @@
 'use client'
-// HBF-4.3 · Diário de Obra (RDO) — Relatório consolidado por período (blueprint tela 321, req 676771d5).
+// HBF-4.3 · Diário de Obra (RDO) — Relatório consolidado por período (blueprint tela 321, reqs 676771d5 + 887660bf).
 // Só leitura: reúne os diários (RDO) da obra num período escolhido, com o cabeçalho da organização/obra para
-// "Imprimir / Salvar PDF". Nenhuma escrita nova. Leitura direta de projetos_obra_rdo (RLS por empresa).
-// RD-95: "?" no período e nos indicadores (erp_ajuda_campo). RD-100: nenhum nome de outro sistema.
+// "Imprimir / Salvar PDF", a galeria cronológica das fotos do período (por dia e por OS) e o total de fotos.
+// Leitura direta de projetos_obra_rdo (RLS por empresa); fotos no bucket privado (URL assinada).
+// Escrita única (req 55677f26): "Registrar relatório emitido" grava no histórico projetos_obra_relatorio_emitido
+// (pela RPC fn_obra_relatorio_emitido_registrar, banco da #8205) e a lista "Relatórios emitidos" mostra o histórico.
+// Enquanto a tabela/RPC não estiver em produção a leitura degrada para lista vazia (não derruba a tela).
+// RD-95: "?" no período, nos indicadores e nos itens novos (erp_ajuda_campo). RD-100: nenhum nome de outro sistema.
 import { use, useCallback, useEffect, useMemo, useState } from 'react'
 import type { CSSProperties } from 'react'
 import Link from 'next/link'
@@ -12,10 +16,18 @@ import { comPrazo, MSG_CARREGAMENTO_FALHOU } from '@/lib/comPrazo'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 
 const ROTA = '/dashboard/projetos/obras/[id]/rdo/consolidado'
+const ROTA_OS = '/dashboard/projetos/obras/os' // fotos do dia reusam a chave de ajuda já cadastrada na tela de OS
+const BUCKET = 'projetos-plantas' // fotos do diário no bucket privado (URL assinada sob demanda, como no diário)
 const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', LINE = '#E7DED3', MUT = 'rgba(61,35,20,0.55)', VERM = '#B91C1C'
 
 const CLIMA_ROTULO: Record<string, string> = { sol: 'Sol', nublado: 'Nublado', chuva: 'Chuva', chuva_forte: 'Chuva forte' }
+const TIPO_ROTULO: Record<string, string> = { semanal: 'semanal', consolidado: 'consolidado', visita: 'de visita' }
 const dataBR = (d: string | null) => (d ? d.split('-').reverse().join('/') : '—')
+const dataHoraBR = (ts: string | null) => {
+  if (!ts) return '—'
+  const d = new Date(ts)
+  return isNaN(d.getTime()) ? '—' : d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
 
 type Obra = {
   company_id: string; numero: string | null; nome: string | null; cliente_nome: string | null; cidade: string | null
@@ -28,9 +40,10 @@ const enderecoCompleto = (o: Obra) => {
   return [rua, o.bairro, cidUf, cep].filter(Boolean).join(' — ')
 }
 type Os = { id: string; numero: string | null; descricao: string | null }
+type Emitido = { id: string; tipo: string; periodo_inicio: string; periodo_fim: string; titulo: string | null; emitido_em: string }
 type Rdo = {
   id: string; os_id: string; data: string; clima: string; praticavel: boolean; efetivo: number | null
-  atividades: string | null; ocorrencias: string | null; quantidade_executada: number | null
+  atividades: string | null; ocorrencias: string | null; quantidade_executada: number | null; fotos: string[]
 }
 
 export default function RdoConsolidadoPage({ params }: { params: Promise<{ id: string }> }) {
@@ -43,6 +56,22 @@ export default function RdoConsolidadoPage({ params }: { params: Promise<{ id: s
   const [erro, setErro] = useState<string | null>(null)
   const [de, setDe] = useState('')
   const [ate, setAte] = useState('')
+  const [emitidos, setEmitidos] = useState<Emitido[]>([])
+  const [registrando, setRegistrando] = useState(false)
+  const [aviso, setAviso] = useState<string | null>(null)
+
+  // Histórico de relatórios emitidos (req 55677f26). Se a tabela ainda não estiver em produção
+  // (banco da #8205 na fila) ou sem acesso, a lista fica vazia — nunca derruba a tela.
+  const carregarEmitidos = useCallback(async () => {
+    if (!ehUuid(id)) return
+    const { data, error } = await supabase
+      .from('projetos_obra_relatorio_emitido')
+      .select('id,tipo,periodo_inicio,periodo_fim,titulo,emitido_em')
+      .eq('obra_id', id)
+      .order('emitido_em', { ascending: false })
+    if (error) { setEmitidos([]); return }
+    setEmitidos((data ?? []) as Emitido[])
+  }, [id])
 
   const carregar = useCallback(async () => {
     if (!ehUuid(id)) { setLoading(false); setErro('Obra não encontrada. Abra pela lista de obras.'); return }
@@ -51,7 +80,7 @@ export default function RdoConsolidadoPage({ params }: { params: Promise<{ id: s
       const [o, os, rd] = await comPrazo(async () => await Promise.all([
         supabase.from('projetos_obras').select('company_id,numero,nome,cliente_nome,cidade,endereco,numero_endereco,bairro,uf,cep,responsavel_nome').eq('id', id).maybeSingle(),
         supabase.from('projetos_obra_os').select('id,numero,descricao').eq('obra_id', id).is('excluido_em', null).order('numero', { ascending: true }),
-        supabase.from('projetos_obra_rdo').select('id,os_id,data,clima,praticavel,efetivo,atividades,ocorrencias,quantidade_executada')
+        supabase.from('projetos_obra_rdo').select('id,os_id,data,clima,praticavel,efetivo,atividades,ocorrencias,quantidade_executada,fotos')
           .eq('obra_id', id).is('excluido_em', null).order('data', { ascending: true }).order('criado_em', { ascending: true }),
       ]), { ms: 9000, tentativas: 1, label: 'obra-rdo-consolidado' })
       if (o.error) { setLoading(false); setErro(erroAmigavel(o.error, 'Não foi possível carregar a obra. Tente de novo.')); return }
@@ -62,7 +91,7 @@ export default function RdoConsolidadoPage({ params }: { params: Promise<{ id: s
       const e = emp as { razao_social: string | null; nome_fantasia: string | null } | null
       setOrganizacao(e?.nome_fantasia || e?.razao_social || null)
       setOss((os.data ?? []) as Os[])
-      const lista = (rd.data ?? []) as Rdo[]
+      const lista = ((rd.data ?? []) as Rdo[]).map((r) => ({ ...r, fotos: Array.isArray(r.fotos) ? r.fotos : [] }))
       setRdos(lista)
       // Período inicial = todo o intervalo que tem diário (o usuário estreita depois).
       if (lista.length) { setDe(lista[0].data); setAte(lista[lista.length - 1].data) }
@@ -70,6 +99,7 @@ export default function RdoConsolidadoPage({ params }: { params: Promise<{ id: s
     } catch { setLoading(false); setErro(MSG_CARREGAMENTO_FALHOU) }
   }, [id])
   useEffect(() => { void carregar() }, [carregar]) // eslint-disable-line react-hooks/set-state-in-effect
+  useEffect(() => { void carregarEmitidos() }, [carregarEmitidos]) // eslint-disable-line react-hooks/set-state-in-effect
 
   const osMap = useMemo(() => new Map(oss.map((o) => [o.id, o])), [oss])
   const rotuloOs = (osId: string) => { const o = osMap.get(osId); return o ? `OS ${o.numero ?? '—'}${o.descricao ? ` · ${o.descricao}` : ''}` : 'OS —' }
@@ -77,6 +107,14 @@ export default function RdoConsolidadoPage({ params }: { params: Promise<{ id: s
   const dias = filtrados.length
   const praticaveis = filtrados.filter((r) => r.praticavel).length
   const homemDia = filtrados.reduce((a, r) => a + (r.efetivo ?? 0), 0)
+  // Fotos do período (galeria cronológica · req 887660bf): total de fotos nos diários do período e, em cada dia, as
+  // fotos daquele registro. Bucket privado → a foto abre por URL assinada sob demanda (mesmo caminho do diário).
+  const totalFotos = filtrados.reduce((a, r) => a + r.fotos.length, 0)
+  const verFoto = async (path: string) => {
+    const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(path, 600)
+    if (error || !data) { setErro('Não foi possível abrir a foto. Tente de novo em instantes.'); return }
+    window.open(data.signedUrl, '_blank', 'noopener')
+  }
   // Resumo por serviço (OS) do período: para o relatório ao cliente ver, de relance, quais serviços tiveram diário
   // no período e o esforço de cada um (dias com registro, homem-dia e quantidade executada). Só leitura, agrega os
   // diários já filtrados — serve o req do blueprint 55677f26 ("lista os serviços/envolvidos do período"). Sem escrita.
@@ -110,6 +148,20 @@ export default function RdoConsolidadoPage({ params }: { params: Promise<{ id: s
 
   const vazio = !loading && !erro && filtrados.length === 0
 
+  // Registra no histórico que o relatório consolidado do período foi emitido ao cliente (req 55677f26).
+  const registrarEmitido = async () => {
+    if (vazio || !de || !ate || registrando) return
+    setRegistrando(true); setAviso(null); setErro(null)
+    const titulo = `Diário consolidado ${dataBR(de)} a ${dataBR(ate)}`
+    const { error } = await supabase.rpc('fn_obra_relatorio_emitido_registrar', {
+      p_obra_id: id, p_tipo: 'consolidado', p_periodo_inicio: de, p_periodo_fim: ate, p_titulo: titulo,
+    })
+    setRegistrando(false)
+    if (error) { setErro(erroAmigavel(error, 'Não foi possível registrar a emissão do relatório. Tente de novo em instantes.')); return }
+    setAviso('Emissão registrada no histórico de relatórios emitidos.')
+    void carregarEmitidos()
+  }
+
   return (
     <div style={{ background: BG, minHeight: '100vh', padding: '20px 16px', color: ESP }} data-rota={ROTA}>
       {/* Impressão: só o relatório; esconde navegação e controles. */}
@@ -121,6 +173,7 @@ export default function RdoConsolidadoPage({ params }: { params: Promise<{ id: s
         <div style={{ fontSize: 13, color: MUT, marginBottom: 14 }}>Reúne os registros do diário (RDO) num período para imprimir ou salvar em PDF e enviar ao cliente.</div>
 
         {erro && <div role="alert" data-testid="rdo-cons-erro" style={{ background: '#FBEAEA', color: VERM, borderRadius: 8, padding: 10, fontSize: 13, marginBottom: 12 }}>{erro}</div>}
+        {aviso && <div className="no-print" data-testid="rdo-cons-aviso" style={{ background: '#fff', color: ESP, border: `1px solid ${GOLD}`, borderRadius: 8, padding: 10, fontSize: 13, marginBottom: 12 }}>{aviso}</div>}
 
         {/* Cabeçalho do relatório (impresso): organização, obra, cliente, endereço, responsável, período. */}
         {obra && (
@@ -163,6 +216,13 @@ export default function RdoConsolidadoPage({ params }: { params: Promise<{ id: s
             style={{ padding: '7px 16px', borderRadius: 999, border: `1px solid ${ESP}`, background: '#fff', color: vazio ? MUT : ESP, fontSize: 13, fontWeight: 700, cursor: vazio ? 'default' : 'pointer' }}>
             Imprimir / PDF
           </button>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <button type="button" data-testid="rdo-cons-registrar-emitido" onClick={() => void registrarEmitido()} disabled={vazio || registrando}
+              style={{ padding: '7px 16px', borderRadius: 999, border: `1px solid ${GOLD}`, background: '#fff', color: (vazio || registrando) ? MUT : GOLD, fontSize: 13, fontWeight: 700, cursor: (vazio || registrando) ? 'default' : 'pointer' }}>
+              {registrando ? 'Registrando…' : 'Registrar relatório emitido'}
+            </button>
+            <AjudaCampo chave="projetos.obra_rdo.relatorio_emitido_registrar" rota={ROTA} />
+          </span>
         </div>
 
         {/* Indicadores do período. */}
@@ -179,6 +239,29 @@ export default function RdoConsolidadoPage({ params }: { params: Promise<{ id: s
             <div data-testid="rdo-cons-kpi-homem-dia">
               <div style={rotuloKpi}>Homem-dia (efetivo) <AjudaCampo chave="projetos.obra_rdo.consolidado_homem_dia" rota={ROTA} /></div>
               <div style={{ fontSize: 22, color: ESP, fontWeight: 700 }}>{homemDia}</div>
+            </div>
+            <div data-testid="rdo-cons-kpi-fotos">
+              <div style={rotuloKpi}>Fotos no período <AjudaCampo chave="projetos.obra_rdo.consolidado_fotos" rota={ROTA} /></div>
+              <div style={{ fontSize: 22, color: ESP, fontWeight: 700 }}>{totalFotos}</div>
+            </div>
+          </div>
+        )}
+
+        {/* Histórico de relatórios emitidos ao cliente (req 55677f26). Lista de gestão: fora da impressão. */}
+        {obra && !erro && emitidos.length > 0 && (
+          <div className="no-print" data-testid="rdo-cons-emitidos" style={{ ...card, marginBottom: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.6, color: MUT, fontWeight: 700, marginBottom: 10 }}>
+              Relatórios emitidos <AjudaCampo chave="projetos.obra_rdo.relatorios_emitidos" rota={ROTA} />
+            </div>
+            <div style={{ display: 'grid', gap: 8 }}>
+              {emitidos.map((e) => (
+                <div key={e.id} data-testid={`rdo-cons-emitido-${e.id}`} style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap', borderTop: `1px solid ${LINE}`, paddingTop: 8 }}>
+                  <span style={{ fontSize: 14, color: ESP, fontWeight: 600 }}>{e.titulo || `Relatório ${TIPO_ROTULO[e.tipo] ?? e.tipo}`}</span>
+                  <span style={{ fontSize: 12, color: MUT }}>{dataBR(e.periodo_inicio)} a {dataBR(e.periodo_fim)}</span>
+                  <div style={{ flex: 1 }} />
+                  <span style={{ fontSize: 12, color: MUT }}>emitido em {dataHoraBR(e.emitido_em)}</span>
+                </div>
+              ))}
             </div>
           </div>
         )}
@@ -243,6 +326,21 @@ export default function RdoConsolidadoPage({ params }: { params: Promise<{ id: s
                     <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT, fontWeight: 700 }}>Ocorrências</div>
                     <div style={{ fontSize: 14, color: ESP, whiteSpace: 'pre-wrap' }}>{r.ocorrencias}</div>
                   </>
+                )}
+                {r.fotos.length > 0 && (
+                  <div data-testid={`rdo-cons-dia-fotos-${r.id}`} style={{ marginTop: 8 }}>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT, fontWeight: 700 }}>
+                      Fotos ({r.fotos.length}) <AjudaCampo chave="projetos.os_obra.rdo_fotos" rota={ROTA_OS} />
+                    </div>
+                    <div className="no-print" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
+                      {r.fotos.map((p, i) => (
+                        <button key={p} type="button" onClick={() => void verFoto(p)} data-testid={`rdo-cons-dia-foto-${r.id}-${i}`}
+                          style={{ padding: '6px 12px', borderRadius: 999, border: `1px solid ${LINE}`, background: '#fff', color: ESP, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
+                          Ver foto {i + 1}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 )}
               </div>
             ))}
