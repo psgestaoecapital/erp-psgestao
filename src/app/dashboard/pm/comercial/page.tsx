@@ -171,7 +171,7 @@ export default function HubComercialPage() {
           {/* Corpo: lista os leads e as propostas recentes, com atalho para editar na tela própria. */}
           <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(300px,1fr))', gap: 'var(--ps-space-3)', marginTop: 'var(--ps-space-3)' }}>
             <Painel titulo="Leads recentes" ajuda="pm.comercial.kpi_pipeline" verTodos="/dashboard/pm/leads" verLabel="Abrir quadro de leads →">
-              {recentLeads.length === 0 ? <EstadoVazio titulo="Nenhum lead ainda" descricao="Use “+ Novo lead” para começar o pipeline." /> : (
+              {recentLeads.length === 0 ? <EstadoVazio titulo="Nenhum lead ainda" descricao="Comece o pipeline cadastrando o primeiro lead no quadro." acao={<Link href="/dashboard/pm/leads" style={btnGhost} data-testid="comercial-vazio-novo-lead">+ Novo lead</Link>} /> : (
                 <table style={tbl}>
                   <thead><tr><Th>Lead</Th><Th>Etapa</Th><Th style={{ textAlign: 'right' }}>Valor estimado</Th><Th /></tr></thead>
                   <tbody>
@@ -189,7 +189,7 @@ export default function HubComercialPage() {
             </Painel>
 
             <Painel titulo="Propostas recentes" ajuda="pm.comercial.kpi_propostas" verTodos="/dashboard/pm/propostas" verLabel="Abrir propostas →">
-              {recentProps.length === 0 ? <EstadoVazio titulo="Nenhuma proposta ainda" descricao="Use “+ Nova proposta” para registrar a primeira." /> : (
+              {recentProps.length === 0 ? <EstadoVazio titulo="Nenhuma proposta ainda" descricao="Registre a primeira proposta para começar a acompanhar a conversão." acao={<Link href="/dashboard/pm/propostas" style={btnPri} data-testid="comercial-vazio-nova-proposta">+ Nova proposta</Link>} /> : (
                 <table style={tbl}>
                   <thead><tr><Th>Proposta</Th><Th>Status</Th><Th style={{ textAlign: 'right' }}>Valor</Th><Th /></tr></thead>
                   <tbody>
