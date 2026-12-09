@@ -285,11 +285,11 @@ function LinhaMutuo({
   abrirTransferencia?: boolean; onTransferenciaAberta?: () => void;
 }) {
   const [busy, setBusy] = useState(false);
-  const [transf, setTransf] = useState<"liberacao" | "devolucao" | null>(null);
+  const [transfEscolhida, setTransf] = useState<"liberacao" | "devolucao" | null>(null);
   const [comunicadoAberto, setComunicadoAberto] = useState(false);
-  useEffect(() => {
-    if (abrirTransferencia && m.status === "ativo" && !m.desfeito_em) { setTransf("liberacao"); onTransferenciaAberta?.(); }
-  }, [abrirTransferencia, m.status, m.desfeito_em, onTransferenciaAberta]);
+  // contrato recém-criado: a transferência já abre nele (sem efeito: o modo é derivado do prop)
+  const transf = transfEscolhida ?? (abrirTransferencia && m.status === "ativo" && !m.desfeito_em ? "liberacao" : null);
+  const fecharTransf = () => { setTransf(null); onTransferenciaAberta?.(); };
   // devolução total "sem conta" do V1 só para o empréstimo antigo que nunca teve transferência com conta
   const devolucaoV1 = m.origem !== "contrato" && !(m.transferencias_com_conta ?? 0) && m.valor != null;
   const [confirmarDev, setConfirmarDev] = useState(false);
@@ -450,7 +450,7 @@ function LinhaMutuo({
         )}
       </div>
       {transf && (
-        <MutuoTransferencia mutuo={m} tipo={transf} onFechar={() => setTransf(null)} onFeito={onFeito} />
+        <MutuoTransferencia mutuo={m} tipo={transf} onFechar={fecharTransf} onFeito={onFeito} />
       )}
       {comunicadoAberto && (
         <MutuoComunicado mutuo={m} onFechar={() => setComunicadoAberto(false)} onFeito={onFeito} />

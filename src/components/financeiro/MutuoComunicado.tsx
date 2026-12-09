@@ -66,17 +66,23 @@ export function MutuoComunicado({
   const [busy, setBusy] = useState(false);
   const par = `${mutuo.nome_mutuante} -> ${mutuo.nome_mutuaria}`;
 
-  const carregar = useCallback(async () => {
+  const buscarLista = useCallback(async () => {
     const { data } = await supabase.from("erp_mutuo_comunicado")
       .select("id, evento, modelo_versao, hash, gerado_em, texto, conteudo, enviado_contador_em, enviado_juridico_em")
       .eq("mutuo_id", mutuo.id).order("gerado_em", { ascending: false });
-    setLista((data || []) as Comunicado[]);
+    return (data || []) as Comunicado[];
   }, [mutuo.id]);
-  const carregarHist = useCallback(async () => {
-    const { data } = await supabase.rpc("fn_mutuo_historico", { p_mutuante: mutuo.empresa_mutuante_id, p_mutuaria: mutuo.empresa_mutuaria_id, p_ate: null });
-    if (data?.ok) { setHist(data as Historico); setErro(null); } else setErro(data?.mensagem || "Não foi possível carregar o histórico.");
-  }, [mutuo.empresa_mutuante_id, mutuo.empresa_mutuaria_id]);
-  useEffect(() => { void carregar(); void carregarHist(); }, [carregar, carregarHist]);
+  const carregar = useCallback(async () => { setLista(await buscarLista()); }, [buscarLista]);
+  useEffect(() => {
+    let vivo = true;
+    void buscarLista().then((l) => { if (vivo) setLista(l); });
+    void Promise.resolve(supabase.rpc("fn_mutuo_historico", { p_mutuante: mutuo.empresa_mutuante_id, p_mutuaria: mutuo.empresa_mutuaria_id, p_ate: null }))
+      .then(({ data }) => {
+        if (!vivo) return;
+        if (data?.ok) setHist(data as Historico); else setErro(data?.mensagem || "Não foi possível carregar o histórico.");
+      });
+    return () => { vivo = false; };
+  }, [buscarLista, mutuo.empresa_mutuante_id, mutuo.empresa_mutuaria_id]);
 
   const emitir = async () => {
     setBusy(true);
@@ -305,15 +311,17 @@ function AbaContrato({ mutuo, onFeito }: { mutuo: MutuoParaComunicado; onFeito: 
           <span className={rotulo} style={{ color: cor.suave }}>Prazo de devolução (opcional) <AjudaCampo chave="mutuo.contrato.prazo" rota={ROTA} /></span>
           <input type="date" value={prazo} onChange={(e) => setPrazo(e.target.value)} className={campo} style={estilo} />
         </label>
-        <label className="block sm:col-span-2">
-          <span className={rotulo} style={{ color: cor.suave }}>Contrato anexado (opcional) <AjudaCampo chave="mutuo.contrato.anexo" rota={ROTA} /></span>
+        <div className="sm:col-span-2">
+          <label className="block">
+            <span className={rotulo} style={{ color: cor.suave }}>Contrato anexado (opcional) <AjudaCampo chave="mutuo.contrato.anexo" rota={ROTA} /></span>
+            <input type="file" accept="application/pdf,image/*" onChange={(e) => setArquivo(e.target.files?.[0] ?? null)} className="block w-full text-xs" />
+          </label>
           {mutuo.contrato_anexo_path && (
-            <button type="button" onClick={() => void verAnexo()} className="mb-1 inline-flex items-center gap-1 text-xs underline" style={{ color: cor.estrutura }}>
+            <button type="button" onClick={() => void verAnexo()} className="mt-1 inline-flex items-center gap-1 text-xs underline" style={{ color: cor.estrutura }} data-ajuda="mutuo.contrato.anexo">
               <Paperclip className="h-3.5 w-3.5" /> {mutuo.contrato_anexo_nome || "ver contrato"}
             </button>
           )}
-          <input type="file" accept="application/pdf,image/*" onChange={(e) => setArquivo(e.target.files?.[0] ?? null)} className="block w-full text-xs" />
-        </label>
+        </div>
       </div>
       {mesmo && (
         <p className="rounded-lg px-3 py-2 text-xs" style={{ background: cor.fundo, color: cor.texto }}>
