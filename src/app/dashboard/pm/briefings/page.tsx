@@ -29,10 +29,10 @@ type Briefing = {
   id: string; company_id: string; cliente_id: string | null; titulo: string
   descricao: string | null; objetivo: string | null; publico_alvo: string | null
   referencias: string | null; tipo_servico: string | null; prioridade: string | null
-  prazo_desejado: string | null; status: string; created_at: string; fee_id?: string | null; atendimento_id?: string | null
+  prazo_desejado: string | null; status: string; created_at: string; fee_id?: string | null; atendimento_id?: string | null; contato?: string | null
 }
-type Form = { cliente_id: string; cliente_nome: string; titulo: string; objetivo: string; descricao: string; publico_alvo: string; referencias: string; tipo_servico: string; prazo_desejado: string; fee_id: string; proposta_origem_id: string; atendimento_id: string }
-const VAZIO: Form = { cliente_id: '', cliente_nome: '', titulo: '', objetivo: '', descricao: '', publico_alvo: '', referencias: '', tipo_servico: '', prazo_desejado: '', fee_id: '', proposta_origem_id: '', atendimento_id: '' }
+type Form = { cliente_id: string; cliente_nome: string; titulo: string; objetivo: string; descricao: string; publico_alvo: string; referencias: string; tipo_servico: string; prazo_desejado: string; fee_id: string; proposta_origem_id: string; atendimento_id: string; contato: string }
+const VAZIO: Form = { cliente_id: '', cliente_nome: '', titulo: '', objetivo: '', descricao: '', publico_alvo: '', referencias: '', tipo_servico: '', prazo_desejado: '', fee_id: '', proposta_origem_id: '', atendimento_id: '', contato: '' }
 // #5461 · item "Disponível para briefing": serviço vendido de um contrato recorrente ativo (fn_pm_briefing_disponiveis).
 type Disponivel = {
   proposta_id: string; proposta_numero: string | null; contrato_id: string | null; contrato_numero: string | null
@@ -210,11 +210,12 @@ export default function BriefingsPage() {
       const { data: f } = await supabase.from('agency_contratos').select('id, cliente_id, proposta_id, responsavel_id').eq('id', feeId).eq('company_id', empresa).maybeSingle()
       if (!f) return
       const fee = f as { id: string; cliente_id: string | null; proposta_id: string | null; responsavel_id: string | null }
-      let nome = ''
+      let nome = ''; let contatoCli = ''
       if (fee.cliente_id) {
-        const { data: cl } = await supabase.from('agency_clientes').select('nome, nome_fantasia').eq('id', fee.cliente_id).maybeSingle()
-        const c = cl as { nome: string; nome_fantasia: string | null } | null
+        const { data: cl } = await supabase.from('agency_clientes').select('nome, nome_fantasia, contato_principal').eq('id', fee.cliente_id).maybeSingle()
+        const c = cl as { nome: string; nome_fantasia: string | null; contato_principal: string | null } | null
         nome = c ? (c.nome_fantasia || c.nome) : ''
+        contatoCli = c?.contato_principal ?? ''
       }
       // Escopo herdado do fee: vem do contrato da proposta, pela mesma fonte do botão "Iniciar briefing"
       // (fn_pm_briefing_disponiveis, SECURITY DEFINER com guarda de empresa). Sem escopo → campos vazios.
@@ -230,7 +231,8 @@ export default function BriefingsPage() {
       const mes = new Date().toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })
       // #12648: briefing do fee já sugere o atendimento = responsável do fee/contrato (o usuário pode trocar).
       // Z1 · e65d58a6: nasce pré-preenchido com o escopo do fee (objetivo/descrição herdados da proposta).
-      setForm({ ...VAZIO, fee_id: fee.id, cliente_id: fee.cliente_id ?? '', cliente_nome: nome, atendimento_id: fee.responsavel_id ?? '', objetivo, descricao, titulo: `Briefing do fee${nome ? ` — ${nome}` : ''} · ${mes}` })
+      // req acfa5bf5 · contato herdado do cliente (editável): evita redigitar o contato em todo documento.
+      setForm({ ...VAZIO, fee_id: fee.id, cliente_id: fee.cliente_id ?? '', cliente_nome: nome, atendimento_id: fee.responsavel_id ?? '', contato: contatoCli, objetivo, descricao, titulo: `Briefing do fee${nome ? ` — ${nome}` : ''} · ${mes}` })
       setEditId(null); setEditStatus(null); setNovo(true)
     })()
   }, [empresa])
@@ -273,7 +275,7 @@ export default function BriefingsPage() {
       cliente_id: b.cliente_id ?? '', cliente_nome: b.cliente_id ? (nomes[b.cliente_id] ?? '') : '', titulo: b.titulo,
       objetivo: b.objetivo ?? '', descricao: b.descricao ?? '', publico_alvo: b.publico_alvo ?? '', referencias: b.referencias ?? '',
       tipo_servico: b.tipo_servico ?? '', prazo_desejado: b.prazo_desejado?.slice(0, 10) ?? '', fee_id: b.fee_id ?? '', proposta_origem_id: '',
-      atendimento_id: b.atendimento_id ?? '',
+      atendimento_id: b.atendimento_id ?? '', contato: b.contato ?? '',
     })
     setEditId(b.id); setEditStatus(b.status); setNovo(true)
   }
@@ -309,6 +311,7 @@ export default function BriefingsPage() {
       publico_alvo: form.publico_alvo.trim() || null, referencias: form.referencias.trim() || null,
       tipo_servico: form.tipo_servico.trim() || null, prazo_desejado: form.prazo_desejado || null,
       atendimento_id: form.atendimento_id || null,  // #12648
+      contato: form.contato.trim() || null,  // req acfa5bf5 · contato herdado do cliente (editável)
       ...(form.fee_id ? { fee_id: form.fee_id } : {}),
     }
     if (editId && editStatus === 'novo') {
@@ -528,7 +531,15 @@ export default function BriefingsPage() {
                 </div>
               )}
               <ClienteBusca empresa={empresa} valorNome={form.cliente_nome} testId="briefing-cliente"
-                onEscolher={(id, nome) => setForm({ ...form, cliente_id: id, cliente_nome: nome })} onLimpar={() => setForm({ ...form, cliente_id: '', cliente_nome: '' })} />
+                onEscolher={(id, nome) => {
+                  setForm({ ...form, cliente_id: id, cliente_nome: nome })
+                  // req acfa5bf5 · herda o contato do cliente só quando o campo está vazio (nunca sobrescreve o que foi digitado).
+                  if (!form.contato.trim()) void (async () => {
+                    const { data: cl } = await supabase.from('agency_clientes').select('contato_principal').eq('id', id).maybeSingle()
+                    const contatoCli = (cl as { contato_principal: string | null } | null)?.contato_principal ?? ''
+                    if (contatoCli) setForm((f) => (f.cliente_id === id && !f.contato.trim() ? { ...f, contato: contatoCli } : f))
+                  })()
+                }} onLimpar={() => setForm({ ...form, cliente_id: '', cliente_nome: '' })} />
               <label className="block"><span className={rot}>Título *<AjudaCampo chave="pm.briefing.titulo" /></span>
                 <input className={inp} value={form.titulo} onChange={(e) => setForm({ ...form, titulo: e.target.value })} placeholder="Ex.: Campanha Dia das Crianças — carrossel + stories" data-testid="briefing-titulo" /></label>
               <label className="block"><span className={rot}>Objetivo<AjudaCampo chave="pm.briefing.objetivo" /></span>
@@ -556,6 +567,13 @@ export default function BriefingsPage() {
                   </select>
                   {roteado && form.atendimento_id && form.atendimento_id === autoAtendRef.current && (
                     <span className="mt-1 block text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]" data-testid="briefing-roteado">Roteado automaticamente pelo tipo de serviço — você pode trocar.</span>
+                  )}</label>
+                {/* req acfa5bf5 · Contato do cliente herdado (editável): pré-preenchido do cadastro do cliente/fee,
+                    editável só quando muda — evita redigitar o contato em todo documento. */}
+                <label className="block"><span className={rot}>Contato do cliente<AjudaCampo chave="pm.briefing.contato" /></span>
+                  <input className={inp} value={form.contato} onChange={(e) => setForm({ ...form, contato: e.target.value })} placeholder="quem fala pelo cliente (nome, e-mail ou telefone)" data-testid="briefing-contato" />
+                  {form.contato && form.cliente_id && (
+                    <span className="mt-1 block text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]" data-testid="briefing-contato-herdado">Herdado do cadastro do cliente — você pode trocar.</span>
                   )}</label>
               </div>
               {/* req 8c772726 · intake dinâmico: perguntas que aparecem conforme o tipo de serviço escolhido (só no briefing novo). */}

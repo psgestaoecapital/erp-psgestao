@@ -187,6 +187,17 @@ export default function ServicosPage() {
               { rotulo: 'Total no catálogo', valor: servicos.length, ajudaChave: 'pm.servico.lista' },
             ]}
           />
+          {/* tela 102 · req ae10a2b0 — fronteira P&M × GE no item de serviço: a tela diz o que é
+              produção da P&M (tempo, equipe, entregáveis) e o que vira dinheiro na GE (faturamento ao
+              cliente, títulos a receber e comissão). Não mexe em como o dinheiro se move. */}
+          <div style={{ marginBottom: 'var(--ps-space-4, 16px)', border: `1px solid ${BORDA}`, borderLeft: `3px solid ${DOURADO}`, borderRadius: 'var(--ps-raio-cartao, 12px)', background: 'var(--ps-superficie)', padding: '10px 12px' }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: 'var(--ps-texto)', marginBottom: 2 }}>
+              Produção na P&M, faturamento na GE<AjudaCampo chave="pm.servico.fronteira_ge" />
+            </div>
+            <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>
+              Este catálogo descreve o <strong>serviço de produção</strong>: tempo, equipe, entregáveis e etapas que o job herda. O <strong>valor base</strong> aqui é a referência de preço para montar a proposta — o <strong>faturamento ao cliente</strong>, os <strong>títulos a receber</strong> e a <strong>comissão</strong> ficam na GE. Editar o serviço não gera nem altera nenhum lançamento financeiro.
+            </div>
+          </div>
           <TabelaPremium<Servico>
             colunas={colunas}
             linhas={servicos}

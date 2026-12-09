@@ -769,6 +769,18 @@ export default function PropostasPage() {
           ]}
         />
 
+        {/* tela 101 · req 0a84bf80 — a proposta não mistura produção e faturamento: aqui é o orçamento
+            de produção da P&M; o que vira dinheiro (contrato, faturamento, comissão e repasse) dispara
+            evento para a GE na aprovação. Só texto — nenhuma regra nova, nenhum movimento de dinheiro. */}
+        <div style={{ margin: '0 0 12px', border: `1px solid ${BORDA}`, borderLeft: `3px solid ${DOURADO}`, borderRadius: 10, background: GOLD_PANEL, padding: '8px 12px' }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: ESPRESSO }}>
+            A proposta é o orçamento de produção<AjudaCampo chave="pm.propostas.fronteira_ge" />
+          </div>
+          <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>
+            Monte aqui o <strong>orçamento dos jobs</strong> (produção da P&M). Na <strong>aprovação</strong>, o que vira dinheiro segue para a GE: <strong>contrato, faturamento, comissão e repasse</strong> ficam lá.
+          </div>
+        </div>
+
         {loading ? <div style={{ padding: 40, textAlign: 'center', color: TEXTM }}>Carregando…</div>
           : propostas.length === 0 ? (
             <div style={{ padding: 40, textAlign: 'center', color: TEXTM, background: 'var(--ps-superficie)', border: `1px dashed ${BORDA}`, borderRadius: 12 }}>
@@ -1240,6 +1252,57 @@ export default function PropostasPage() {
                 </select>
               </label>
             </div>
+
+            {/* tela 101 · req c984224f — antes de aprovar, a tela diz o que acontece na GE (título? quando? quanto?).
+                Lido das regras que JÁ existem (fn_agency_proposta_aprovar): nasce um pedido de contrato de
+                receita (status "solicitado"); o financeiro da GE confirma e gera os títulos a receber.
+                Sem fee → nenhum lançamento recorrente. Nenhuma regra nova, nenhum movimento de dinheiro aqui. */}
+            {(() => {
+              const feeNum = moedaParaNumero(aprForm.fee) ?? 0
+              const valorProposta = num(apr.valor_final ?? apr.valor_total)
+              const pctNum = Number(String(aprForm.comPct).replace(',', '.')) || 0
+              const baseComissao = aprForm.comBase === 'fee' ? feeNum : valorProposta
+              const comissaoPrev = Math.round(baseComissao * pctNum) / 100
+              const periodicidadeLabel: Record<string, string> = { mensal: 'mensal', trimestral: 'trimestral', anual: 'anual' }
+              const fmtData = (s: string) => { const [y, m, d] = (s || '').split('-'); return d && m && y ? `${d}/${m}/${y}` : '' }
+              const linha = (k: string, v: string) => (
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '2px 0' }}>
+                  <span style={{ color: TEXTM }}>{k}</span>
+                  <span style={{ fontWeight: 600, color: ESPRESSO, textAlign: 'right' }}>{v}</span>
+                </div>
+              )
+              const venc1 = fmtData(aprForm.primeiroVenc)
+              return (
+                <div style={{ background: GOLD_PANEL, border: `1px solid ${BORDA}`, borderRadius: 8, padding: '10px 12px', marginTop: 14, fontSize: 'var(--ps-fs-xs)', color: ESPRESSO }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontWeight: 700, color: DOURADO, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>
+                    O que acontece ao aprovar<AjudaCampo chave="pm.propostas.previa_ge" />
+                  </div>
+                  {feeNum > 0 ? (
+                    <>
+                      <div style={{ marginBottom: 6 }}>
+                        Nasce na GE um <strong>pedido de contrato de receita</strong> (a receber). O financeiro confirma e gera os títulos a receber.
+                      </div>
+                      {linha('Título', `A receber · fee ${brl(feeNum)} (${periodicidadeLabel[aprForm.periodicidade] ?? aprForm.periodicidade})`)}
+                      {linha('Vencimento', `todo dia ${aprForm.dia || '—'}${venc1 ? ` · 1º em ${venc1}` : ' · defina o 1º vencimento'}`)}
+                      {linha('Parcelas', aprForm.nParcelas ? `${aprForm.nParcelas}x` : '—')}
+                      {linha('Vigência até', fmtData(aprForm.dataFim) || '—')}
+                      {linha('Comissão prevista', comissaoPrev > 0 ? `${brl(comissaoPrev)} (${pctNum}% sobre ${aprForm.comBase === 'fee' ? 'o fee' : 'o valor da proposta'})` : 'nenhuma')}
+                      <div style={{ color: TEXTM, marginTop: 6 }}>A conta e o boleto são definidos pela GE no cadastro do contrato.</div>
+                    </>
+                  ) : (
+                    <>
+                      <div><strong>Nenhum título a receber será gerado na GE</strong> (fee R$ 0 = sem contrato recorrente).</div>
+                      <div style={{ color: TEXTM, marginTop: 6 }}>
+                        {comissaoPrev > 0
+                          ? `Só a comissão prevista de ${brl(comissaoPrev)} é registrada.`
+                          : 'Nenhum lançamento será gerado.'}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )
+            })()}
+
             {(() => {
               const faltando = aprovarObrigatoriosFaltando(aprForm)
               return (
