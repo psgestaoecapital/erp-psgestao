@@ -35,11 +35,22 @@ CREATE TABLE IF NOT EXISTS public.agency_job_alteracao (
 CREATE INDEX IF NOT EXISTS idx_agency_job_alteracao_job ON public.agency_job_alteracao (job_id, alterado_em DESC);
 ALTER TABLE public.agency_job_alteracao ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.agency_job_alteracao FROM anon, PUBLIC;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public.agency_job_alteracao FROM authenticated, anon;
 GRANT SELECT ON TABLE public.agency_job_alteracao TO authenticated;
 DROP POLICY IF EXISTS agency_job_alteracao_sel ON public.agency_job_alteracao;
 CREATE POLICY agency_job_alteracao_sel ON public.agency_job_alteracao FOR SELECT TO authenticated
   USING (company_id IN (SELECT public.get_user_company_ids()) OR public.is_admin());
 -- (sem policy de escrita: só fn_pm_job_alterar grava)
+
+-- 3b) Aprovação: quem decidiu de dentro da agência fica MARCADO (não parece aprovação do cliente) e a aprovação aberta
+--     de um job que VOLTA de "Em aprovação" é cancelada com o motivo. Aditivo: 2 colunas + 'cancelada' no CHECK.
+ALTER TABLE public.agency_aprovacoes ADD COLUMN IF NOT EXISTS decisao_origem text;
+ALTER TABLE public.agency_aprovacoes ADD COLUMN IF NOT EXISTS decisao_motivo text;
+COMMENT ON COLUMN public.agency_aprovacoes.decisao_origem IS 'P&M #14618: quem decidiu — cliente (link) | interna (usuário da agência pela Pauta).';
+COMMENT ON COLUMN public.agency_aprovacoes.decisao_motivo IS 'P&M #14618: motivo da decisão interna (ex.: aprovação cancelada porque o job voltou para produção).';
+ALTER TABLE public.agency_aprovacoes DROP CONSTRAINT IF EXISTS agency_aprovacoes_decisao_check;
+ALTER TABLE public.agency_aprovacoes ADD CONSTRAINT agency_aprovacoes_decisao_check
+  CHECK (decisao IN ('aprovado', 'ajustar', 'vencido', 'cancelada'));
 
 -- 4) Rótulo da etapa do JOB (espelho de etapaJobPm em src/lib/pmStatus.ts — mantenha os dois em sincronia)
 CREATE OR REPLACE FUNCTION public.fn_pm_etapa_job_rotulo(p_status text)
@@ -93,9 +104,20 @@ BEGIN
     RETURN v_r || jsonb_build_object('mensagem', COALESCE(v_r->>'mensagem', 'Não foi possível mudar a etapa: ' || COALESCE(v_r->>'erro', 'motivo desconhecido') || '.'));
   END IF;
 
-  -- aprovado/publicado a partir de "Em aprovação": fecha a aprovação aberta (quem decidiu fica registrado)
+  -- aprovado/publicado a partir de "Em aprovação" por usuário da agência: fecha a aprovação aberta MARCADA como interna
+  -- (decidido_por = quem clicou; decisao_origem = 'interna'; o job fica com aprovacao_origem = 'interno') — não se
+  -- confunde com a aprovação do cliente pelo link (aprovacao_origem = 'cliente').
   IF j.status = 'em_aprovacao' AND p_status IN ('concluida', 'publicado') THEN
-    UPDATE agency_aprovacoes SET decisao = 'aprovado', decidido_em = now(), decidido_por = auth.uid()
+    UPDATE agency_aprovacoes
+       SET decisao = 'aprovado', decidido_em = now(), decidido_por = auth.uid(), decisao_origem = 'interna',
+           decisao_motivo = COALESCE(v_motivo, 'Aprovado pela agência na Pauta (' || public.fn_pm_etapa_job_rotulo(p_status) || ')')
+     WHERE job_id = p_job_id AND decisao IS NULL;
+    UPDATE agency_jobs SET aprovacao_origem = 'interno' WHERE id = p_job_id;
+  END IF;
+  -- voltou de "Em aprovação" para trás: a aprovação aberta é CANCELADA com o motivo (o cliente não aprova versão retirada)
+  IF j.status = 'em_aprovacao' AND v_para < 3 THEN
+    UPDATE agency_aprovacoes
+       SET decisao = 'cancelada', decidido_em = now(), decidido_por = auth.uid(), decisao_origem = 'interna', decisao_motivo = left(v_motivo, 1000)
      WHERE job_id = p_job_id AND decisao IS NULL;
   END IF;
   IF p_status IN ('concluida', 'publicado') THEN
@@ -175,7 +197,8 @@ BEGIN
   ELSE
     v_resp := j.responsavel_id;
   END IF;
-  IF v_prazo IS NOT NULL AND v_pub IS NOT NULL AND v_prazo > v_pub THEN
+  -- com post ligado e sem prazo no pedido, o prazo é recalculado pelo gatilho do post a partir da publicação: não confere aqui
+  IF v_prazo IS NOT NULL AND v_pub IS NOT NULL AND v_prazo > v_pub AND (NOT v_tem_post OR p_campos ? 'data_prazo') THEN
     RETURN jsonb_build_object('ok', false, 'erro', 'prazo_depois_publicacao',
       'mensagem', 'O prazo (' || to_char(v_prazo, fmt) || ') não pode ser depois do dia de publicar (' || to_char(v_pub, fmt) || '). Ajuste uma das duas datas.');
   END IF;
@@ -213,21 +236,26 @@ BEGIN
   -- grava: com post ligado, a fonte de publicação/texto/legenda é o post (o gatilho do post atualiza o briefing do job)
   IF v_tem_post AND (v_pub IS DISTINCT FROM v_pub_antes OR v_txt IS DISTINCT FROM v_txt_antes OR v_leg IS DISTINCT FROM v_leg_antes) THEN
     UPDATE agency_posts
-       SET publicar_em = CASE WHEN v_pub IS DISTINCT FROM v_pub_antes
+       SET publicar_em = CASE WHEN p_campos ? 'data_publicacao' AND v_pub IS DISTINCT FROM v_pub_antes
                               THEN CASE WHEN v_pub IS NULL THEN NULL
                                         ELSE (v_pub + COALESCE((p.publicar_em AT TIME ZONE 'America/Sao_Paulo')::time, time '12:00')) AT TIME ZONE 'America/Sao_Paulo' END
                               ELSE publicar_em END,
-           texto_arte = v_txt, legenda = v_leg, updated_at = now()
+           texto_arte = CASE WHEN p_campos ? 'texto_arte' THEN v_txt ELSE texto_arte END,
+           legenda    = CASE WHEN p_campos ? 'legenda' THEN v_leg ELSE legenda END,
+           updated_at = now()
      WHERE id = p.id;
   END IF;
+  -- revisor (#8284): só grava o que veio em p_campos. O gatilho do post (trg_agency_post_sincronizar_job) pode ter acabado
+  -- de recalcular o prazo a partir da publicação — reescrever o prazo antigo deixaria o feed dizendo o contrário do dado.
   UPDATE agency_jobs
-     SET titulo = v_titulo, data_prazo = v_prazo,
-         responsavel_id = v_resp,
-         responsavel_nome = CASE WHEN v_resp IS DISTINCT FROM j.responsavel_id THEN NULL ELSE responsavel_nome END,
-         data_publicacao = CASE WHEN v_tem_post THEN data_publicacao ELSE v_pub END,
-         texto_arte = CASE WHEN v_tem_post THEN texto_arte ELSE v_txt END,
-         legenda = CASE WHEN v_tem_post THEN legenda ELSE v_leg END,
-         updated_at = now()
+     SET titulo           = CASE WHEN p_campos ? 'titulo' THEN v_titulo ELSE titulo END,
+         data_prazo       = CASE WHEN p_campos ? 'data_prazo' THEN v_prazo ELSE data_prazo END,
+         responsavel_id   = CASE WHEN p_campos ? 'responsavel_id' THEN v_resp ELSE responsavel_id END,
+         responsavel_nome = CASE WHEN p_campos ? 'responsavel_id' AND v_resp IS DISTINCT FROM j.responsavel_id THEN NULL ELSE responsavel_nome END,
+         data_publicacao  = CASE WHEN NOT v_tem_post AND p_campos ? 'data_publicacao' THEN v_pub ELSE data_publicacao END,
+         texto_arte       = CASE WHEN NOT v_tem_post AND p_campos ? 'texto_arte' THEN v_txt ELSE texto_arte END,
+         legenda          = CASE WHEN NOT v_tem_post AND p_campos ? 'legenda' THEN v_leg ELSE legenda END,
+         updated_at       = now()
    WHERE id = j.id;
 
   INSERT INTO public.agency_job_alteracao (company_id, job_id, campo, antes, depois, alterado_por)
@@ -324,11 +352,11 @@ FROM (VALUES
  ('pm.job.alterar.legenda', 'Pauta', 'Legenda', 'O texto que acompanha o post na rede social.',
   'Quem publica copia daqui.', 'Conheça a nossa história em 5 cards. Link na bio!', 'Esquecer as hashtags combinadas com o cliente.', 58, '/dashboard/pm/pauta'),
  ('pm.job.alterar.responsavel', 'Pauta', 'Responsável', 'Quem vai produzir o job.',
-  'O novo responsável recebe um aviso no sistema com o link do job.', 'Trocar de Ana para Bruno porque Ana está de folga.',
+  'O novo responsável recebe um aviso no sistema com o link do job.', 'Trocar de Pessoa A → Pessoa B porque a Pessoa A está de folga.',
   'Trocar o responsável sem avisar o anterior: combine com a equipe.', 59, '/dashboard/pm/pauta'),
  ('pm.job.historico', 'Pauta', 'Histórico do job', 'Nada a preencher.',
   'Mostra cada mudança de etapa (com o motivo, quando voltou) e cada alteração do lançamento (antes → depois), com quem e quando.',
-  '09/12 14:02 · Ana · prazo 10/12 → 12/12', 'Procurar a mudança nos comentários: o histórico já junta tudo aqui.', 60, '/dashboard/pm/pauta')
+  '09/12 14:02 · Pessoa A · prazo 10/12 → 12/12', 'Procurar a mudança nos comentários: o histórico já junta tudo aqui.', 60, '/dashboard/pm/pauta')
 ) AS v(chave, grupo, rotulo, o_que, para_que, exemplo, erro, ordem, rota)
 WHERE EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'erp_ajuda_campo')
 ON CONFLICT (chave) DO UPDATE SET grupo = EXCLUDED.grupo, rotulo = EXCLUDED.rotulo, o_que_preencher = EXCLUDED.o_que_preencher,

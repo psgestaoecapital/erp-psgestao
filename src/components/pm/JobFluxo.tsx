@@ -180,7 +180,7 @@ export function JobFluxo({ jobId, motivos, situacoes, onMudou, onSituacao }: {
           </>
         ) : (
           <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_70%,transparent)]">
-            <span>{ultimaDecidida ? `Última: ${ultimaDecidida.decisao === "aprovado" ? "aprovada" : "pediu ajuste"} em ${dataHora(ultimaDecidida.decidido_em ?? ultimaDecidida.enviado_em)}` : "Ainda não enviado ao cliente."}</span>
+            <span>{ultimaDecidida ? `Última: ${({ aprovado: "aprovada", ajustar: "pediu ajuste", cancelada: "cancelada (o job voltou de etapa)", vencido: "venceu" } as Record<string, string>)[ultimaDecidida.decisao ?? ""] ?? "decidida"} em${dataHora(ultimaDecidida.decidido_em ?? ultimaDecidida.enviado_em)}` : "Ainda não enviado ao cliente."}</span>
             <button className={btn} disabled={ocupado} onClick={() => setForm(form === "aprovacao" ? "" : "aprovacao")} data-testid="job-enviar-aprovacao"><Send size={14} /> Enviar para aprovação</button>
           </div>
         )}

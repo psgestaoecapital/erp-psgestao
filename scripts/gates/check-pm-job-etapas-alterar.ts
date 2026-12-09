@@ -32,7 +32,17 @@ for (const [st, r] of [['nao_iniciada', 'Não iniciado'], ['em_producao', 'Em pr
   ok(new RegExp(`WHEN '${st}' THEN '${r}'`).test(cod), `banco e tela com o mesmo rótulo: ${st} → ${r}`)
 ok(/motivo_obrigatorio/.test(cod) && /IF v_para < v_de AND \(v_motivo IS NULL OR length\(v_motivo\) < 3\)/.test(cod), 'voltar etapa sem motivo é recusado')
 ok(/v_r := public\.fn_pm_job_mover_status\(p_job_id, p_status\);/.test(cod), 'mudar etapa reusa fn_pm_job_mover_status (auditoria, gatilhos e comissão iguais)')
-ok(/UPDATE agency_aprovacoes SET decisao = 'aprovado'/.test(cod), 'aprovado/publicado a partir de Em aprovação fecha a aprovação aberta')
+ok(/SET decisao = 'aprovado', decidido_em = now\(\), decidido_por = auth\.uid\(\), decisao_origem = 'interna'/.test(cod) && /SET aprovacao_origem = 'interno'/.test(cod),
+  'aprovado/publicado pela agência fecha a aprovação aberta MARCADA como interna (não parece aprovação do cliente)')
+ok(/IF j\.status = 'em_aprovacao' AND v_para < 3 THEN/.test(cod) && /SET decisao = 'cancelada'[^;]*decisao_motivo = left\(v_motivo, 1000\)/.test(cod)
+  && /CHECK \(decisao IN \('aprovado', 'ajustar', 'vencido', 'cancelada'\)\)/.test(cod), 'voltar de Em aprovação cancela a aprovação aberta com o motivo')
+// revisor #8284 (bloqueante): o UPDATE do job só grava o que veio em p_campos — o gatilho do post recalcula o prazo
+for (const c of ['titulo', 'data_prazo', 'responsavel_id'])
+  ok(new RegExp(`= CASE WHEN p_campos \\? '${c}' THEN`).test(cod), `Alterar: ${c} só é gravado quando veio no pedido`)
+ok(!/SET titulo = v_titulo, data_prazo = v_prazo/.test(cod) && /CASE WHEN NOT v_tem_post AND p_campos \? 'data_publicacao' THEN v_pub/.test(cod)
+  && /texto_arte = CASE WHEN p_campos \? 'texto_arte' THEN v_txt ELSE texto_arte END/.test(cod), 'Alterar: nada de reescrever campo que não veio (job e post)')
+ok(/REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public\.agency_job_alteracao FROM authenticated, anon;/.test(cod), 'histórico de alterações sem escrita direta para authenticated/anon')
+ok(!/\b(Ana|Bruno)\b/.test(mig), 'LGPD: sem nome de pessoa nos exemplos de ajuda')
 ok(/UPDATE agency_job_status_hist SET motivo/.test(cod) && /fn__pm_job_registrar/.test(cod), 'quem/quando/motivo no histórico e no feed do job')
 ok(/IF j\.status = 'publicado' THEN/.test(cod) && /job_publicado/.test(cod), 'Alterar: até Publicado')
 ok(/INSERT INTO public\.agency_job_alteracao/.test(cod) && /'antes'/.test(cod) && /'depois'/.test(cod), 'Alterar: histórico antes → depois')
