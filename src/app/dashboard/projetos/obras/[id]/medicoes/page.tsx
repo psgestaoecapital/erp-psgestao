@@ -297,31 +297,31 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
   }
 
   const card: React.CSSProperties = { background: '#fff', border: `1px solid ${LINE}`, borderRadius: 14, padding: 18 }
-  const lbl: React.CSSProperties = { fontSize: 12, fontWeight: 700, color: ESP, display: 'flex', alignItems: 'center', gap: 4 }
-  const inp: React.CSSProperties = { border: `1px solid ${LINE}`, borderRadius: 8, padding: '8px 10px', fontSize: 13, color: ESP, background: BG, width: '100%' }
-  const btn = (bg: string, fg = '#fff'): React.CSSProperties => ({ background: bg, color: fg, border: 'none', borderRadius: 9, padding: '8px 16px', fontSize: 13, fontWeight: 700, cursor: 'pointer' })
+  const lbl: React.CSSProperties = { fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: ESP, display: 'flex', alignItems: 'center', gap: 4 }
+  const inp: React.CSSProperties = { border: `1px solid ${LINE}`, borderRadius: 8, padding: '8px 10px', fontSize: 'var(--ps-fs-sm)', color: ESP, background: BG, width: '100%' }
+  const btn = (bg: string, fg = '#fff'): React.CSSProperties => ({ background: bg, color: fg, border: 'none', borderRadius: 9, padding: '8px 16px', fontSize: 'var(--ps-fs-sm)', fontWeight: 700, cursor: 'pointer' })
 
   return (
     <div style={{ minHeight: '100vh', background: BG, padding: '20px 16px 80px' }}>
       <div style={{ maxWidth: 1040, margin: '0 auto' }}>
-        <Link href={`/dashboard/projetos/obras/${id}/cockpit?area=hub`} style={{ fontSize: 12, color: GOLD, textDecoration: 'none', fontWeight: 600 }}>← Cockpit da obra</Link>
+        <Link href={`/dashboard/projetos/obras/${id}/cockpit?area=hub`} style={{ fontSize: 'var(--ps-fs-xs)', color: GOLD, textDecoration: 'none', fontWeight: 600 }}>← Cockpit da obra</Link>
 
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginTop: 10, flexWrap: 'wrap' }}>
-          <h1 style={{ fontSize: 24, fontWeight: 800, color: ESP, margin: 0 }}>Medições</h1>
-          {obra?.nome && <span style={{ fontSize: 14, color: MUT }}>{obra.nome}</span>}
+          <h1 style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 800, color: ESP, margin: 0 }}>Medições</h1>
+          {obra?.nome && <span style={{ fontSize: 'var(--ps-fs-sm)', color: MUT }}>{obra.nome}</span>}
         </div>
-        <p style={{ fontSize: 13, color: MUT, marginTop: 4, maxWidth: 680 }}>
+        <p style={{ fontSize: 'var(--ps-fs-sm)', color: MUT, marginTop: 4, maxWidth: 680 }}>
           Quanto do escopo contratado já foi executado e pode ser faturado. Cada medição soma por item, trava no contratado quando aprovada e fica no histórico (exclusão rastreável).
         </p>
 
-        {erro && <div style={{ ...card, borderColor: VERM, color: VERM, marginTop: 14, fontSize: 13 }}>{erro}</div>}
+        {erro && <div style={{ ...card, borderColor: VERM, color: VERM, marginTop: 14, fontSize: 'var(--ps-fs-sm)' }}>{erro}</div>}
 
         {emLiberacao ? (
-          <div style={{ ...card, marginTop: 16, color: MUT, fontSize: 13 }}>Recurso de medições sendo liberado para esta empresa. Atualize em instantes.</div>
+          <div style={{ ...card, marginTop: 16, color: MUT, fontSize: 'var(--ps-fs-sm)' }}>Recurso de medições sendo liberado para esta empresa. Atualize em instantes.</div>
         ) : carregando ? (
-          <div style={{ ...card, marginTop: 16, color: MUT, fontSize: 13 }}>Carregando…</div>
+          <div style={{ ...card, marginTop: 16, color: MUT, fontSize: 'var(--ps-fs-sm)' }}>Carregando…</div>
         ) : !obra ? (
-          <div style={{ ...card, marginTop: 16, color: MUT, fontSize: 13 }}>Obra não encontrada ou sem acesso.</div>
+          <div style={{ ...card, marginTop: 16, color: MUT, fontSize: 'var(--ps-fs-sm)' }}>Obra não encontrada ou sem acesso.</div>
         ) : (
           <>
             {/* Resumo das medições (painel, só leitura) — requisito ead5da04. Sempre o total da OBRA,
@@ -333,18 +333,18 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
               >
                 <div style={{ ...card, padding: 14 }}>
                   <div style={lbl}>Aprovadas <AjudaCampo chave="projetos.medicao.resumo_aprovado" rota={ROTA} /></div>
-                  <div style={{ fontSize: 15, fontWeight: 800, color: VERDE, marginTop: 6 }}>{brl(resumo.vAprov)}</div>
-                  <div style={{ fontSize: 12, color: MUT, marginTop: 2 }}>{resumo.nAprov} medição{resumo.nAprov === 1 ? '' : 'ões'} aprovada{resumo.nAprov === 1 ? '' : 's'}</div>
+                  <div style={{ fontSize: 'var(--ps-fs-base)', fontWeight: 800, color: VERDE, marginTop: 6 }}>{brl(resumo.vAprov)}</div>
+                  <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, marginTop: 2 }}>{resumo.nAprov} medição{resumo.nAprov === 1 ? '' : 'ões'} aprovada{resumo.nAprov === 1 ? '' : 's'}</div>
                 </div>
                 <div style={{ ...card, padding: 14 }}>
                   <div style={lbl}>Aguardando aprovação <AjudaCampo chave="projetos.medicao.resumo_rascunho" rota={ROTA} /></div>
-                  <div style={{ fontSize: 15, fontWeight: 800, color: resumo.nRasc > 0 ? GOLD : MUT, marginTop: 6 }}>{brl(resumo.vRasc)}</div>
-                  <div style={{ fontSize: 12, color: MUT, marginTop: 2 }}>{resumo.nRasc} em rascunho</div>
+                  <div style={{ fontSize: 'var(--ps-fs-base)', fontWeight: 800, color: resumo.nRasc > 0 ? GOLD : MUT, marginTop: 6 }}>{brl(resumo.vRasc)}</div>
+                  <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, marginTop: 2 }}>{resumo.nRasc} em rascunho</div>
                 </div>
                 <div style={{ ...card, padding: 14 }}>
                   <div style={lbl}>Conta a receber gerada <AjudaCampo chave="projetos.medicao.resumo_receber" rota={ROTA} /></div>
-                  <div style={{ fontSize: 15, fontWeight: 800, color: ESP, marginTop: 6 }}>{brl(resumo.vReceber)}</div>
-                  <div style={{ fontSize: 12, color: MUT, marginTop: 2 }}>{resumo.nReceber} título{resumo.nReceber === 1 ? '' : 's'} na Gestão Empresarial</div>
+                  <div style={{ fontSize: 'var(--ps-fs-base)', fontWeight: 800, color: ESP, marginTop: 6 }}>{brl(resumo.vReceber)}</div>
+                  <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, marginTop: 2 }}>{resumo.nReceber} título{resumo.nReceber === 1 ? '' : 's'} na Gestão Empresarial</div>
                 </div>
               </div>
             )}
@@ -373,7 +373,7 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
             {/* Formulário de nova medição */}
             {abrirForm && (
               <div style={{ ...card, marginTop: 12 }} data-testid="med-form">
-                {editId && <div style={{ fontSize: 14, fontWeight: 800, color: ESP, marginBottom: 10 }}>Editar rascunho — Medição nº {editNumero}</div>}
+                {editId && <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 800, color: ESP, marginBottom: 10 }}>Editar rascunho — Medição nº {editNumero}</div>}
                 <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
                   <div style={{ minWidth: 180 }} data-ajuda="projetos.medicao.tipo">
                     <div style={lbl}>Medir por <AjudaCampo chave="projetos.medicao.tipo" rota={ROTA} /></div>
@@ -390,10 +390,10 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
 
                 <div style={{ ...lbl, marginTop: 14 }}>Linhas da medição <AjudaCampo chave="projetos.medicao.linhas" rota={ROTA} /></div>
                 {itens.length === 0 ? (
-                  <p style={{ fontSize: 13, color: MUT, marginTop: 6 }}>Esta obra ainda não tem itens de escopo contratado. Cadastre o contrato/escopo da obra antes de medir.</p>
+                  <p style={{ fontSize: 'var(--ps-fs-sm)', color: MUT, marginTop: 6 }}>Esta obra ainda não tem itens de escopo contratado. Cadastre o contrato/escopo da obra antes de medir.</p>
                 ) : (
                   <div style={{ marginTop: 6, overflowX: 'auto' }}>
-                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }} data-ajuda="projetos.medicao.linhas">
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-sm)' }} data-ajuda="projetos.medicao.linhas">
                       <thead>
                         <tr style={{ color: MUT, textAlign: 'left' }}>
                           <th style={{ padding: '6px 8px' }}>Item</th>
@@ -435,7 +435,7 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 14, flexWrap: 'wrap' }}>
-                  <div style={{ fontSize: 13, color: ESP }}>
+                  <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESP }}>
                     <span style={{ color: MUT }}>Valor desta medição </span>
                     <AjudaCampo chave="projetos.medicao.valor_total" rota={ROTA} />
                     <strong style={{ marginLeft: 6 }}>{brl(previaValor)}</strong>
@@ -456,7 +456,7 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
             {/* Lista de medições */}
             <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
               {medicoesFiltradas.length === 0 ? (
-                <div style={{ ...card, color: MUT, fontSize: 13 }}>
+                <div style={{ ...card, color: MUT, fontSize: 'var(--ps-fs-sm)' }}>
                   {medicoes.length === 0 ? 'Nenhuma medição lançada nesta obra ainda. Use “+ Nova medição” para registrar quanto do escopo já foi executado.' : 'Nenhuma medição no filtro selecionado.'}
                 </div>
               ) : medicoesFiltradas.map((med) => {
@@ -465,24 +465,24 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
                 return (
                   <div key={med.id} style={card} data-testid={`med-row-${med.numero}`}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                      <strong style={{ color: ESP, fontSize: 15 }}>Medição nº {med.numero}</strong>
-                      <span style={{ fontSize: 12, fontWeight: 700, color: st.cor, border: `1px solid ${st.cor}`, borderRadius: 999, padding: '2px 10px' }}>{st.l}</span>
-                      <span style={{ fontSize: 12, color: MUT }}>Competência {fmtData(med.competencia)}</span>
-                      <span style={{ fontSize: 12, color: MUT }}>{med.tipo === 'percentual' ? 'Por %' : 'Por quantidade'}</span>
+                      <strong style={{ color: ESP, fontSize: 'var(--ps-fs-base)' }}>Medição nº {med.numero}</strong>
+                      <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: st.cor, border: `1px solid ${st.cor}`, borderRadius: 999, padding: '2px 10px' }}>{st.l}</span>
+                      <span style={{ fontSize: 'var(--ps-fs-xs)', color: MUT }}>Competência {fmtData(med.competencia)}</span>
+                      <span style={{ fontSize: 'var(--ps-fs-xs)', color: MUT }}>{med.tipo === 'percentual' ? 'Por %' : 'Por quantidade'}</span>
                       {med.status === 'rascunho' && med.criado_em && (
-                        <span style={{ fontSize: 12, color: GOLD, display: 'inline-flex', alignItems: 'center', gap: 4 }} data-testid={`med-dias-${med.numero}`}>
+                        <span style={{ fontSize: 'var(--ps-fs-xs)', color: GOLD, display: 'inline-flex', alignItems: 'center', gap: 4 }} data-testid={`med-dias-${med.numero}`}>
                           Aguardando há {diasDesde(med.criado_em)} dia{diasDesde(med.criado_em) === 1 ? '' : 's'}
                           <AjudaCampo chave="projetos.medicao.dias_parada" rota={ROTA} />
                         </span>
                       )}
                       <span style={{ flex: 1 }} />
-                      <strong style={{ color: ESP, fontSize: 15 }}>{brl(med.valor_total)}</strong>
+                      <strong style={{ color: ESP, fontSize: 'var(--ps-fs-base)' }}>{brl(med.valor_total)}</strong>
                     </div>
-                    {med.observacoes && <p style={{ fontSize: 13, color: MUT, margin: '8px 0 0' }}>{med.observacoes}</p>}
+                    {med.observacoes && <p style={{ fontSize: 'var(--ps-fs-sm)', color: MUT, margin: '8px 0 0' }}>{med.observacoes}</p>}
 
                     {/* Retenção na fonte aplicada: o título a receber nasce pelo líquido (bruto - INSS/ISS/IRRF). */}
                     {Number(med.valor_retido) > 0 && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, flexWrap: 'wrap', fontSize: 13, color: ESP }} data-testid={`med-retencao-${med.numero}`}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, flexWrap: 'wrap', fontSize: 'var(--ps-fs-sm)', color: ESP }} data-testid={`med-retencao-${med.numero}`}>
                         <span style={{ color: MUT }}>
                           Retenção na fonte: INSS {Number(med.inss_pct) || 0}% · ISS {Number(med.iss_pct) || 0}% · IRRF {Number(med.irrf_pct) || 0}% = <strong style={{ color: VERM }}>− {brl(med.valor_retido)}</strong>
                         </span>
@@ -493,8 +493,8 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
 
                     {/* Somente leitura: conta a receber gerada pela aprovação (núcleo, #4397). Critério b. */}
                     {med.status === 'aprovada' && recebiveis[med.id] && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 10, flexWrap: 'wrap', fontSize: 13 }} data-testid={`med-receber-${med.numero}`}>
-                        <span style={{ fontSize: 12, fontWeight: 700, color: VERDE, border: `1px solid ${VERDE}`, borderRadius: 999, padding: '2px 10px' }}>Conta a receber gerada</span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 10, flexWrap: 'wrap', fontSize: 'var(--ps-fs-sm)' }} data-testid={`med-receber-${med.numero}`}>
+                        <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: VERDE, border: `1px solid ${VERDE}`, borderRadius: 999, padding: '2px 10px' }}>Conta a receber gerada</span>
                         <span style={{ color: ESP }}>{brl(recebiveis[med.id].valor)}</span>
                         <span style={{ color: MUT }}>· {recebiveis[med.id].status}</span>
                         <Link href="/dashboard/financeiro/receber" style={{ color: GOLD, textDecoration: 'none', fontWeight: 600 }}>Ver no financeiro →</Link>
@@ -505,7 +505,7 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
                     {/* Medição aprovada SEM título a receber (ex.: aprovada antes do elo automático #4397):
                         ação para gerar o título uma vez, sem duplicar (RPC guardada do núcleo). Critério b. */}
                     {med.status === 'aprovada' && !recebiveis[med.id] && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 10, flexWrap: 'wrap', fontSize: 13 }} data-testid={`med-gerar-receber-${med.numero}`}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 10, flexWrap: 'wrap', fontSize: 'var(--ps-fs-sm)' }} data-testid={`med-gerar-receber-${med.numero}`}>
                         <span style={{ color: MUT }}>Sem conta a receber ainda.</span>
                         <button onClick={() => gerarReceber(med)} disabled={gerandoId === med.id} style={{ ...btn(VERDE), opacity: gerandoId === med.id ? 0.6 : 1, cursor: gerandoId === med.id ? 'default' : 'pointer' }}>
                           {gerandoId === med.id ? 'Gerando…' : 'Gerar conta a receber'}
@@ -538,8 +538,8 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
                     {/* Editor de retenção na fonte (só rascunho). O líquido é recalculado no banco. */}
                     {med.status === 'rascunho' && retId === med.id && (
                       <div style={{ marginTop: 12, padding: 14, border: `1px dashed ${LINE}`, borderRadius: 10, background: BG }} data-testid={`med-retencao-form-${med.numero}`}>
-                        <div style={{ fontSize: 13, fontWeight: 800, color: ESP, marginBottom: 4 }}>Retenção na fonte (opcional)</div>
-                        <p style={{ fontSize: 12, color: MUT, margin: '0 0 10px', maxWidth: 560 }}>
+                        <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 800, color: ESP, marginBottom: 4 }}>Retenção na fonte (opcional)</div>
+                        <p style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, margin: '0 0 10px', maxWidth: 560 }}>
                           Quando o cliente retém impostos na fonte, informe os percentuais. O título a receber nasce pelo líquido (bruto − retenções). Deixe em branco se não há retenção.
                         </p>
                         <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'flex-end' }}>
@@ -555,7 +555,7 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
                             <div style={lbl}>IRRF retido (%) <AjudaCampo chave="projetos.medicao.irrf_pct" rota={ROTA} /></div>
                             <input inputMode="decimal" value={retIrrf} onChange={(e) => setRetIrrf(e.target.value)} placeholder="0" style={{ ...inp, marginTop: 4, textAlign: 'right' }} data-testid={`med-ret-irrf-${med.numero}`} />
                           </div>
-                          <div style={{ fontSize: 13, color: ESP }} data-ajuda="projetos.medicao.valor_liquido">
+                          <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESP }} data-ajuda="projetos.medicao.valor_liquido">
                             <div style={{ color: MUT }}>Líquido estimado <AjudaCampo chave="projetos.medicao.valor_liquido" rota={ROTA} /></div>
                             <strong>{brl((Number(med.valor_total) || 0) * (1 - Math.min(100, (parseNumBR(retInss) ?? 0) + (parseNumBR(retIss) ?? 0) + (parseNumBR(retIrrf) ?? 0)) / 100))}</strong>
                           </div>
@@ -574,7 +574,7 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
                     {aberta && (
                       <div style={{ marginTop: 12, overflowX: 'auto' }}>
                         <div style={{ ...lbl, marginBottom: 4 }}>Acumulado × contratado <AjudaCampo chave="projetos.medicao.acumulado" rota={ROTA} /></div>
-                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-sm)' }}>
                           <thead>
                             <tr style={{ color: MUT, textAlign: 'left' }}>
                               <th style={{ padding: '6px 8px' }}>Item</th>
