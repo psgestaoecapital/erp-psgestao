@@ -4,7 +4,9 @@
 --   • o PRAZO é o maior vigencia_fim do catálogo (hoje 15/12/2026) e a data de referência é o dia seguinte;
 --   • "código válido" = ativo e vigente na data de referência; "vencido" = não vigente nela.
 --
--- O que esta migration cria (ADITIVA — só funções novas e textos de ajuda; não grava dado de cliente):
+-- O que esta migration cria (funções novas + 1 CREATE OR REPLACE pedido pelo Eng. Chefe; não grava dado de cliente):
+--   0) fn__esocial_tp_jornada_validar(p_cod) — regra ÚNICA de validade do código (catálogo, data de referência) usada
+--      pelo lote E pela ficha individual: inexistente / vencido / ainda não vigente → recusa com a mensagem do porquê.
 --   1) fn_rh_jornada_esocial_painel(p_company_id)  — lista os vínculos DIRETOS ativos com tipo de jornada atual, escala do
 --      ponto, se falta definir até o prazo e a SUGESTÃO calculada pelo padrão real das batidas (ind_ponto_dia, por CPF,
 --      últimos 60 dias). A sugestão NUNCA é gravada: o RH confirma pela tela (fn_..._definir_lote).
@@ -12,6 +14,11 @@
 --      empresa + perfil de RH/diretoria/admin, recusa código vencido/inexistente e registra auditoria por pessoa
 --      (audit_log_global: quem, quando, antes, depois, origem e o lote).
 --   3) Textos do "?" (RD-95) para as duas telas que usam o painel: lista de funcionários (EHS) e Quadro de pessoal (RH).
+--   4) CREATE OR REPLACE fn_rh_funcionario_jornada_definir(p_funcionario_id, p_tp_jornada) — a ficha individual passa a
+--      usar a MESMA validade do catálogo (item 0), a MESMA guarda (fn__rh_pode_definir_jornada) e grava auditoria
+--      (audit_log_global, acao 'tp_jornada_individual'). Assinatura, retorno (jsonb = fn_rh_funcionario_jornada_obter),
+--      SECURITY DEFINER, search_path e permissões (authenticated, service_role) preservados. Erros seguem por RAISE
+--      (como antes), agora com o texto do porquê.
 --
 -- Terceirizados (vinculo_tipo = 'terceirizado') ficam FORA da conta: o S-2200/S-2206 deles é da empresa prestadora.
 -- Prova (RD-38) no corpo da PR. RD-100: sem nome de terceiro. LGPD: o painel não devolve CPF nem salário.
@@ -34,6 +41,52 @@ AS $$
 $$;
 REVOKE ALL ON FUNCTION public.fn__rh_pode_definir_jornada(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn__rh_pode_definir_jornada(uuid) TO authenticated, service_role;
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- 0) Regra única de validade do código tpJornada (catálogo parametrizado, data de referência = dia seguinte ao prazo)
+-- ---------------------------------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.fn__esocial_tp_jornada_validar(p_cod text)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE SECURITY DEFINER
+SET search_path TO 'public'
+AS $$
+DECLARE
+  v_cod   text := NULLIF(btrim(COALESCE(p_cod, '')), '');
+  v_prazo date;
+  v_ref   date;
+  v_cat   record;
+BEGIN
+  SELECT max(j.vigencia_fim) INTO v_prazo FROM public.esocial_tp_jornada j WHERE j.ativo AND j.vigencia_fim IS NOT NULL;
+  v_ref := COALESCE(v_prazo + 1, current_date);
+
+  IF v_cod IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'erro', 'tipo_vazio', 'data_referencia', v_ref,
+      'mensagem', 'Escolha o tipo de jornada a aplicar.');
+  END IF;
+
+  SELECT j.codigo, j.descricao, j.vigencia_inicio, j.vigencia_fim INTO v_cat
+    FROM public.esocial_tp_jornada j WHERE j.codigo = v_cod AND j.ativo;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'erro', 'codigo_inexistente', 'data_referencia', v_ref,
+      'mensagem', format('O tipo de jornada %s não existe no catálogo do eSocial. Escolha um tipo da lista.', v_cod));
+  END IF;
+  IF v_cat.vigencia_fim IS NOT NULL AND v_cat.vigencia_fim < v_ref THEN
+    RETURN jsonb_build_object('ok', false, 'erro', 'codigo_vencido', 'data_referencia', v_ref,
+      'mensagem', format('O tipo %s deixa de ser aceito pelo eSocial depois de %s (EC 141/2026). Escolha um dos tipos válidos.',
+                         v_cod, to_char(v_cat.vigencia_fim, 'DD/MM/YYYY')));
+  END IF;
+  IF v_cat.vigencia_inicio IS NOT NULL AND v_cat.vigencia_inicio > v_ref THEN
+    RETURN jsonb_build_object('ok', false, 'erro', 'codigo_futuro', 'data_referencia', v_ref,
+      'mensagem', format('O tipo %s só passa a ser aceito pelo eSocial em %s. Escolha um dos tipos válidos hoje.',
+                         v_cod, to_char(v_cat.vigencia_inicio, 'DD/MM/YYYY')));
+  END IF;
+
+  RETURN jsonb_build_object('ok', true, 'codigo', v_cat.codigo, 'descricao', v_cat.descricao, 'data_referencia', v_ref);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.fn__esocial_tp_jornada_validar(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn__esocial_tp_jornada_validar(text) TO authenticated, service_role;
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- 1) Painel: vínculos + sugestão pelo ponto (uma consulta por empresa, sem função por linha)
@@ -260,9 +313,8 @@ AS $$
 DECLARE
   v_cod    text := NULLIF(btrim(COALESCE(p_tp, '')), '');
   v_origem text := CASE WHEN p_origem IN ('manual', 'sugestao_ponto') THEN p_origem ELSE 'manual' END;
-  v_prazo  date;
+  v_val    jsonb;
   v_ref    date;
-  v_cat    record;
   v_lote   uuid := gen_random_uuid();
   v_email  text;
   v_pedidos int := COALESCE(cardinality(p_ids), 0);
@@ -285,26 +337,12 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'erro', 'lote_grande',
       'mensagem', 'Lote acima de 2.000 funcionários. Filtre por setor ou cargo e aplique em partes.');
   END IF;
-  IF v_cod IS NULL THEN
-    RETURN jsonb_build_object('ok', false, 'erro', 'tipo_vazio',
-      'mensagem', 'Escolha o tipo de jornada a aplicar.');
+  -- mesma regra de validade da ficha individual (fn__esocial_tp_jornada_validar)
+  v_val := public.fn__esocial_tp_jornada_validar(v_cod);
+  IF NOT (v_val->>'ok')::boolean THEN
+    RETURN jsonb_build_object('ok', false, 'erro', v_val->>'erro', 'mensagem', v_val->>'mensagem');
   END IF;
-
-  SELECT max(j.vigencia_fim) INTO v_prazo FROM public.esocial_tp_jornada j WHERE j.ativo AND j.vigencia_fim IS NOT NULL;
-  v_ref := COALESCE(v_prazo + 1, current_date);
-
-  SELECT j.codigo, j.descricao, j.vigencia_inicio, j.vigencia_fim INTO v_cat
-    FROM public.esocial_tp_jornada j WHERE j.codigo = v_cod AND j.ativo;
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('ok', false, 'erro', 'codigo_inexistente',
-      'mensagem', format('O tipo de jornada %s não existe no catálogo do eSocial. Escolha um tipo da lista.', v_cod));
-  END IF;
-  IF NOT ((v_cat.vigencia_inicio IS NULL OR v_cat.vigencia_inicio <= v_ref)
-      AND (v_cat.vigencia_fim    IS NULL OR v_cat.vigencia_fim    >= v_ref)) THEN
-    RETURN jsonb_build_object('ok', false, 'erro', 'codigo_vencido',
-      'mensagem', format('O tipo %s deixa de ser aceito pelo eSocial depois de %s (EC 141/2026). Escolha um dos tipos válidos.',
-                         v_cod, to_char(v_cat.vigencia_fim, 'DD/MM/YYYY')));
-  END IF;
+  v_ref := (v_val->>'data_referencia')::date;
 
   SELECT u.email INTO v_email FROM auth.users u WHERE u.id = auth.uid();
 
@@ -342,7 +380,7 @@ BEGIN
     'ok', true,
     'lote_id', v_lote,
     'tp_jornada', v_cod,
-    'descricao', v_cat.descricao,
+    'descricao', v_val->>'descricao',
     'origem', v_origem,
     'pedidos', v_pedidos,
     'alterados', v_alt,
@@ -353,6 +391,69 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.fn_rh_funcionario_jornada_definir_lote(uuid, uuid[], text, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_rh_funcionario_jornada_definir_lote(uuid, uuid[], text, text) TO authenticated, service_role;
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- 4) Ficha individual: mesma validade (item 0), mesma guarda e auditoria. Assinatura/retorno/permissões preservados.
+-- ---------------------------------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.fn_rh_funcionario_jornada_definir(p_funcionario_id uuid, p_tp_jornada text)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $$
+DECLARE
+  v_company uuid;
+  v_antes   text;
+  v_cod     text := NULLIF(btrim(p_tp_jornada), '');
+  v_val     jsonb;
+  v_email   text;
+BEGIN
+  SELECT f.company_id, f.tp_jornada INTO v_company, v_antes
+  FROM public.compliance_funcionarios f
+  WHERE f.id = p_funcionario_id
+    AND f.company_id IN (SELECT get_user_company_ids())
+  FOR UPDATE;
+  IF v_company IS NULL THEN
+    RAISE EXCEPTION 'Funcionário não encontrado nesta empresa ou sem permissão.'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF NOT public.fn__rh_pode_definir_jornada(v_company) THEN
+    RAISE EXCEPTION 'Só o perfil de RH, sócio, diretoria ou administrador define o tipo de jornada. Peça a quem tem esse perfil.'
+      USING ERRCODE = '42501';
+  END IF;
+
+  -- limpar (NULL) continua permitido; código informado passa pela MESMA regra do lote
+  IF v_cod IS NOT NULL THEN
+    v_val := public.fn__esocial_tp_jornada_validar(v_cod);
+    IF NOT (v_val->>'ok')::boolean THEN
+      RAISE EXCEPTION '%', v_val->>'mensagem' USING ERRCODE = '22023';
+    END IF;
+  END IF;
+
+  IF v_antes IS DISTINCT FROM v_cod THEN
+    UPDATE public.compliance_funcionarios
+       SET tp_jornada = v_cod,
+           tp_jornada_atualizado_em  = now(),
+           tp_jornada_atualizado_por = auth.uid(),
+           updated_at = now()
+     WHERE id = p_funcionario_id;
+
+    SELECT u.email INTO v_email FROM auth.users u WHERE u.id = auth.uid();
+    INSERT INTO public.audit_log_global (company_id, user_id, user_email, tabela, registro_id, acao, valor_anterior, valor_novo, created_at)
+    VALUES (v_company, auth.uid(), v_email, 'compliance_funcionarios', p_funcionario_id::text, 'tp_jornada_individual',
+            jsonb_build_object('tp_jornada', v_antes),
+            jsonb_build_object('tp_jornada', v_cod, 'origem', 'ficha',
+                               'norma', 'EC 141/2026 · eSocial tpJornada',
+                               'data_referencia', v_val->>'data_referencia'),
+            now());
+  END IF;
+
+  RETURN (SELECT to_jsonb(o) FROM public.fn_rh_funcionario_jornada_obter(p_funcionario_id) o);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.fn_rh_funcionario_jornada_definir(uuid, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_rh_funcionario_jornada_definir(uuid, text) TO authenticated, service_role;
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- 3) Ajuda "?" (RD-95) — mesmas chaves nas duas telas que usam o painel (prefixo por tela, chave única por rota)
