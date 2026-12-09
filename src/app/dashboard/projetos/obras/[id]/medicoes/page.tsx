@@ -20,7 +20,8 @@ import { MedicaoEtapas } from '@/components/hub/MedicaoEtapas'
 import { MedicaoPainelFluxo } from '@/components/hub/MedicaoPainelFluxo'
 
 const ROTA = '/dashboard/projetos/obras/[id]/medicoes'
-const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', LINE = 'rgba(61,35,20,0.18)', MUT = 'rgba(61,35,20,0.55)', VERM = '#A32D2D', VERDE = '#2E7D32'
+// RD-106: cores sempre pelos tokens do padrão de tela (--ps-*), nunca hex cravado na tela.
+const ESP = 'var(--ps-texto)', BG = 'var(--ps-fundo)', GOLD = 'var(--ps-destaque)', LINE = 'var(--ps-borda)', MUT = 'var(--ps-texto-suave)', VERM = 'var(--ps-vermelho)', VERDE = 'var(--ps-verde)'
 
 // A camada de dados pode chegar à produção depois desta tela; enquanto não chegar, PostgREST
 // responde "relation does not exist". RD-98: degrada para aviso de "recurso sendo liberado".
@@ -296,10 +297,10 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
     await carregar()
   }
 
-  const card: React.CSSProperties = { background: '#fff', border: `1px solid ${LINE}`, borderRadius: 14, padding: 18 }
+  const card: React.CSSProperties = { background: 'var(--ps-superficie)', border: `1px solid ${LINE}`, borderRadius: 14, padding: 18 }
   const lbl: React.CSSProperties = { fontSize: 12, fontWeight: 700, color: ESP, display: 'flex', alignItems: 'center', gap: 4 }
   const inp: React.CSSProperties = { border: `1px solid ${LINE}`, borderRadius: 8, padding: '8px 10px', fontSize: 13, color: ESP, background: BG, width: '100%' }
-  const btn = (bg: string, fg = '#fff'): React.CSSProperties => ({ background: bg, color: fg, border: 'none', borderRadius: 9, padding: '8px 16px', fontSize: 13, fontWeight: 700, cursor: 'pointer' })
+  const btn = (bg: string, fg = 'var(--ps-superficie)'): React.CSSProperties => ({ background: bg, color: fg, border: 'none', borderRadius: 9, padding: '8px 16px', fontSize: 13, fontWeight: 700, cursor: 'pointer' })
 
   return (
     <div style={{ minHeight: '100vh', background: BG, padding: '20px 16px 80px' }}>
@@ -334,7 +335,7 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
                 <div style={{ ...card, padding: 14 }}>
                   <div style={lbl}>Aprovadas <AjudaCampo chave="projetos.medicao.resumo_aprovado" rota={ROTA} /></div>
                   <div style={{ fontSize: 15, fontWeight: 800, color: VERDE, marginTop: 6 }}>{brl(resumo.vAprov)}</div>
-                  <div style={{ fontSize: 12, color: MUT, marginTop: 2 }}>{resumo.nAprov} medição{resumo.nAprov === 1 ? '' : 'ões'} aprovada{resumo.nAprov === 1 ? '' : 's'}</div>
+                  <div style={{ fontSize: 12, color: MUT, marginTop: 2 }}>{resumo.nAprov} {resumo.nAprov === 1 ? 'medição aprovada' : 'medições aprovadas'}</div>
                 </div>
                 <div style={{ ...card, padding: 14 }}>
                   <div style={lbl}>Aguardando aprovação <AjudaCampo chave="projetos.medicao.resumo_rascunho" rota={ROTA} /></div>
