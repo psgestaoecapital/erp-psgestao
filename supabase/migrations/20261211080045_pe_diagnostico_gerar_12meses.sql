@@ -353,5 +353,10 @@ $$;
 REVOKE ALL ON public.pe_diagnostico FROM anon;
 REVOKE ALL ON public.pe_diagnostico FROM authenticated;
 
-GRANT EXECUTE ON FUNCTION public.fn_pe_diagnostico_gerar(uuid) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.fn_pe_diagnostico_ler(uuid)   TO authenticated;
+-- Funções SECURITY DEFINER: nunca para quem não está logado (anon/PUBLIC); só usuário logado e o serviço.
+REVOKE ALL ON FUNCTION public.fn_pe_diagnostico_gerar(uuid) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.fn_pe_diagnostico_ler(uuid)   FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.fn_pe_ciclo_criar(uuid, integer) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_pe_diagnostico_gerar(uuid) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.fn_pe_diagnostico_ler(uuid)   TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.fn_pe_ciclo_criar(uuid, integer) TO authenticated, service_role;
