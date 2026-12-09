@@ -8,6 +8,7 @@ import { ClienteBusca } from '@/components/pm/ClienteBusca'
 import { BriefingEditor } from '@/components/pm/BriefingEditor'
 import { BriefingLigado } from '@/components/pm/BriefingLigado'
 import { CopiarJob, JobsParecidos, type ResultadoCopia } from '@/components/pm/CopiarJob'
+import { JobModelos, SalvarModeloJob, type ConteudoModeloJob } from '@/components/pm/JobModelos'
 import { MarcaDoCliente } from '@/components/pm/MarcaDoCliente'
 import { StatusBadgePm } from '@/components/pm/StatusBadgePm'
 import { statusPm, statusCanonicoPm } from '@/lib/pmStatus'
@@ -176,6 +177,8 @@ function ProducaoPageInner() {
   const [previaContratado, setPreviaContratado] = useState<string | null>(null)
   // "Copiar de um job pronto" (CEO 03/10): null = fechado; '' = busca; id = já na prévia desse job
   const [copiar, setCopiar] = useState<string | null>(null)
+  // chamado #14613: "Modelos salvos" (padrão do sistema + da empresa); versão recarrega a lista depois de salvar um modelo
+  const [versaoModelos, setVersaoModelos] = useState(0)
 
   useEffect(() => { void loadCompanies() }, [])
   useEffect(() => { if (sel) void loadAll() }, [sel]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -348,6 +351,18 @@ function ProducaoPageInner() {
     setMaisDetalhesJob(false); setEditId(j.id); setShowForm('job')
   }
   // job criado a partir de um pronto: fecha o Novo Job e abre o job novo para revisar
+  // chamado #14613: aplicar um modelo preenche a peça, o título e o briefing SÓ no que está vazio (nunca apaga o que já foi escrito)
+  function aplicarModelo(c: ConteudoModeloJob, nome: string) {
+    const tinhaBriefing = !!String(form.descricao ?? '').trim()
+    setForm((f) => ({
+      ...f,
+      tipo: (f.tipo as string) || c.tipo || null,
+      titulo: String(f.titulo ?? '').trim() ? f.titulo : (c.titulo ?? ''),
+      descricao: String(f.descricao ?? '').trim() ? f.descricao : (c.descricao ?? ''),
+    }))
+    setToast(tinhaBriefing ? `Modelo "${nome}" aplicado — o briefing que você já escreveu foi mantido.` : `Modelo "${nome}" aplicado — complete o briefing e escolha cliente, prazo e responsável.`)
+  }
+
   async function aposCopiar(r: ResultadoCopia) {
     setCopiar(null)
     setToast(`Job ${r.numero ?? ''} criado a partir do ${r.origem_numero ?? 'job pronto'}${r.tarefas ? ` (${r.tarefas} tarefa${r.tarefas === 1 ? '' : 's'})` : ''}.`)
@@ -705,6 +720,8 @@ function ProducaoPageInner() {
       {showForm === 'job' && (
         <Modal titulo={editId ? 'Editar job' : 'Novo job'} onClose={() => { setShowForm(null); setEditId(null); setForm({}); setMaisDetalhesJob(false) }}>
           {/* #144 (Pdois · CEO 01/10): ordem do SIGA — Cliente → Peça/tipo → Título (grande) → Prazo → Responsável → Briefing */}
+          {/* chamado #14613: "Modelos salvos" no topo do Novo job — padrão do sistema + da minha empresa */}
+          {!editId && sel && <JobModelos empresa={sel} onAplicar={aplicarModelo} versao={versaoModelos} />}
           {!editId && (
             <button type="button" onClick={() => setCopiar('')} data-testid="job-copiar-abrir" style={copiarBtn}>
               <span style={{ fontSize: 'var(--ps-fs-base, 16px)' }}>⧉</span>
@@ -826,6 +843,14 @@ function ProducaoPageInner() {
               Quando o job for marcado como <b>publicado</b>, a comissão será lançada em <b>Contas a Pagar</b> da GE (em PR futuro — sem gravação automática nesta versão).
             </p>
           ) : null}
+          {/* chamado #14613: o job do formulário vira modelo da empresa (peça, título e briefing; sem cliente/prazo/responsável) */}
+          {sel && (
+            <div style={{ marginTop: 12 }}>
+              <SalvarModeloJob empresa={sel}
+                conteudo={{ tipo: (form.tipo as string) || null, titulo: (form.titulo as string) || null, descricao: (form.descricao as string) || null }}
+                onSalvo={(msg) => { setToast(msg); setVersaoModelos((v) => v + 1) }} />
+            </div>
+          )}
           <div style={actions}>
             <button onClick={() => { setShowForm(null); setEditId(null); setForm({}); setMaisDetalhesJob(false) }} style={btnGhost}>Cancelar</button>
             <button onClick={saveJob} style={btnPrimary}>{editId ? 'SALVAR' : 'CRIAR'}</button>
