@@ -58,13 +58,11 @@ if (!temFerramentas()) {
   console.log('… cenários pulados: jq ou git ausente neste ambiente (a parte 1 continua valendo)')
 } else {
   comFilaSimulada((rodar) => {
-    // Modelo CEO 21/10: a VIA RÁPIDA (Mundo 1) não consulta mais o @pos — a janela da linha-de-base governa só a VIA
-    // REVISADA (Mundo 2). Por isso as migrations destes cenários são revisadas (etiqueta + autorização + aceitação verde),
-    // que é o que faz a PR chegar ao estado_main onde o @pos é avaliado.
-    // Conteúdo CRÍTICO por si (ALTER em tabela existente): a janela da linha-de-base governa a serialização do @pos, que
-    // só vale para migration CRÍTICA. Após o item A (CEO 25/11), uma migration ADITIVA (o `select 1;` padrão) de PR
-    // autorizada é rebaixada p/ aditiva e não espera o @pos — por isso os cenários abaixo usam conteúdo crítico.
-    const MIG_CRIT = 'alter table erp_clientes add column z int;\n'
+    // DEMO-PRIMEIRO (CEO 08/12): só a migration SOLO (conserto-main / escrita de nível superior em DADO DE CLIENTE REAL)
+    // vai pela via revisada e chega ao estado_main onde o @pos (e a janela da linha-de-base) é avaliado. A crítica
+    // BATELÁVEL e a aditiva seguem pela via rápida (só o deploy) e não esperam o @pos. Por isso os cenários abaixo usam
+    // uma migration SOLO (UPDATE de nível superior em erp_clientes, sem guarda is_demo) — é o que exercita a janela.
+    const MIG_CRIT = 'update erp_clientes set ativo = true;\n'
     const mig = { n: 1, migration: true as const, labels: ['revisao-eng-chefe'], autorizada: true, aceitacao: 'success' as const, sqlMigration: MIG_CRIT }
     const naJanela = (b: string) => ({ FILA_AGORA_EPOCH: ANTES, FILA_POS_BASELINE: b })
 

@@ -263,14 +263,28 @@ Depois do merge: veredito `@pos-migration`, Gold nas telas tocadas e prova leve 
   **LOTE DE CRÍTICAS (CEO 01/11; teto 5→10 em CEO 25/11 item B):** a fila crítica chegou a **44** com vazão de **2-3/h**
   (cada crítica saía sozinha e esperava ~20 min de `@pos`). O CEO aprovou batelar até **`LOTE_MIG_CRIT_MAX`** migrations
   **CRÍTICAS** num **mesmo `@pos`** (padrão subiu de 5 para **10**; pior caso da bissecção ~4 rodadas de `@pos`), desde que
-  INDEPENDENTES. **CARVE-OUT — publicam SOZINHAS (1 por `@pos`, "como hoje"):** migrations de **NR-36,
-  fiscal, financeiro de cliente, RLS/permissão/LGPD** e **qualquer `conserto-main`**. O `conserto-main` é detectado pela
-  etiqueta; o resto pelo classificador puro e testado `scripts/merge/critica-solo.ts` (viés de SEGURANÇA: migration
-  ilegível/dúvida → SOLO). Prioridade segue valendo (`FILA_PRIORIDADE` / `MERGE AUTORIZADO` vão primeiro). No script:
-  `n_critica_solo`. **SE O `@pos` DO LOTE FALHAR, o guardião (`gilberto-esteira`) BISSECTA** (ver PROTOCOLO DE MAIN
-  VERMELHA do guardião): reverte metade do lote, roda o `@pos`, repete até ISOLAR a PR culpada, reverte só ela (PR com
-  `conserto-main`) e republica as inocentes. Gate: `scripts/gates/check-fila-lote-critico.ts` (teto 5, carve-out SOLO,
-  encerra a rodada no SOLO e o caminho de falha). Nunca afrouxe o crítico para drenar.
+  INDEPENDENTES. **DEMO-PRIMEIRO PÓS-MERGE (CEO 08/12, `erp_contexto_projeto` f98d8964) — ACABOU O CARVE-OUT POR
+  CATEGORIA:** a prova é nas empresas **DEMO de PRODUÇÃO, DEPOIS do merge**, seguida de reauditoria. O `@pos` já roda
+  pós-deploy, então esperá-lo não protege o cliente (a migration já está no ar), só isola a culpada — e a bissecção já faz
+  isso. Logo **fiscal, financeiro, RLS, NR-36 e LGPD DEIXAM de ser SOLO por categoria**: entram no **LOTE DE CRÍTICAS**
+  (independentes, até `LOTE_MIG_MAX`) e **NÃO esperam o `@pos` da crítica anterior**. Continuam bloqueando: `deploy-migrations`
+  não-verde, `gates`, build/Vercel, conflito e `MERGE AUTORIZADO` válido. **Continuam SOZINHAS (1 por `@pos`), SÓ:** (a)
+  `conserto-main` (pela etiqueta); (b) migration com **ESCRITA DE NÍVEL SUPERIOR** (fora de corpo de função/`DO`) em **DADO
+  DE CLIENTE REAL** — `UPDATE`/`DELETE`/`INSERT` no topo, sem guarda `is_demo`/ids `b0700000` (backfill/correção que um
+  revert NÃO desfaz; ex.: `#7487` UPDATE agency_contratos, `#6355` UPDATE psgc_job_queue). Detecção: classificador puro e
+  testado `scripts/merge/critica-solo.ts` (remove corpos entre dólares e procura DML de nível superior; viés de SEGURANÇA:
+  ilegível/dúvida → SOLO). No script: `n_critica_solo`. **O `@pos` continua rodando PÓS-lote, na DEMO de produção. VERMELHO
+  NÃO segura o lote seguinte** — a esteira (`gilberto-esteira`) **BISSECTA e reverte só a culpada (`conserto-main`) em até
+  1 h** e avisa o Eng. Chefe. **ÚNICA EXCEÇÃO:** spec VERMELHO de **fiscal ou financeiro** segura as próximas **fiscais e
+  financeiras** até a culpada sair (`pos_ff_vermelho` + `scripts/merge/area-fiscal-financeiro.ts`). Gate:
+  `scripts/gates/check-fila-lote-critico.ts` (fiscal/RLS/NR-36 batelam; backfill em dado real segue SOLO; conserto-main SOLO;
+  spec fiscal vermelho segura só fiscal). Nunca afrouxe o crítico para drenar.
+  **FILA QUE SE REACORDA (CEO 08/12, `8d7caefc` item 1):** o `schedule */5` do GitHub é descartado sob carga, então ao fim de
+  uma rodada que **publicou e parou por teto** (lote cheio / SOLO / `LOTE_MAX` → ainda há backlog elegível) a fila chama
+  `workflow_dispatch` **nela mesma** com o `FILA_MERGE_TOKEN` (espera `FILA_REDISPARO_ESPERA`, padrão 90 s). O tick de 5 min
+  vira real sem cron externo; o `schedule */5` segue como rede. **Anti-tempestade:** no máximo **1 dispatch por rodada** e
+  **nenhum com a cota do PAT < 1000**; a concorrência do workflow garante no máx. 1 rodada pendente. Desliga com
+  `FILA_AUTO_REDISPARO=0`. No script: `auto_redisparo` (no trap EXIT). Gate: `scripts/gates/check-fila-lote-critico.ts`.
   **SÓ-DEMO deixa de publicar SOZINHA (CEO 21/11 20:18) — label `so-demo` + lote de críticas:** migration que SÓ mexe em
   empresa DEMO (toda escrita guardada por `companies.is_demo = true` ou pelos ids `b0700000-…`) caía no CARVE-OUT acima e
   publicava SOZINHA (1 por `@pos` de ~45 min), travando a fila (ex.: `#5747` limpeza da DEMO GE, `#5779` bot P&M atrás de
