@@ -169,6 +169,13 @@ quebrou em 31/08–01/09/2026 (10 órfãos de SIC-F1/DEMO-F1/NF-e/estoque).
 
 ## Aceitação que depende de migration → tag `@pos-migration` (CEO 26/09)
 
+**Bancos de teste DESLIGADOS (CEO 08/12):** projetos e segredos excluídos; prova na DEMO de produção pós-merge + reauditoria do
+Eng. Chefe; religar = `BANCO_TESTES_ATIVO=true` + reprovisionar projetos/segredos. No código, nada foi apagado: os jobs de
+`montar-banco-testes`, `esteira-reset-3h`, `aceitacao-main` e `reconciliar-vaga` só rodam com a variável `BANCO_TESTES_ATIVO=true`
+(desligada, um job `banco-desligado` dá o aviso de como religar); o `montar-banco-testes` ficou só com disparo manual; a
+aceitação de PR é dispensada com aviso (nunca roda contra a produção). Gate: `scripts/gates/check-banco-testes-desligado.ts`.
+O texto abaixo descreve o banco de testes quando religado.
+
 Banco de testes (CEO 06/10 17:38): o `montar-banco-testes` copia da produção só os DADOS das tabelas globais da
 whitelist `scripts/banco-testes/catalogos.txt` (sem coluna de dono, sem dado pessoal) antes do `fn_demo_reset`.
 Tabela nova de referência global que as specs precisem → acrescente na whitelist (o script recusa se tiver dono).
