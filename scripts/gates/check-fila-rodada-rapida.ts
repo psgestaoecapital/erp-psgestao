@@ -38,7 +38,8 @@ if (!temFerramentas()) {
       const crit = (n: number, extra: string[] = []) => ({ n, labels: ['revisao-eng-chefe'], autorizada: true, migration: true,
         sqlMigration: `create or replace view public.v_${n} as select ${n} as x;`, comentarios: extra })
       const lidos = (c: string[], re: RegExp) => c.filter((l) => l.startsWith('GET ') && re.test(l)).length
-      const env = { FILA_CACHE_DIR: cacheDir }
+      // P0 COTA: FILA_FP_MAX_MIN=0 desliga a saída cedo da rodada idêntica (provada em check-fila-cota-rodada) — aqui se mede o cache por PR
+      const env = { FILA_CACHE_DIR: cacheDir, FILA_FP_MAX_MIN: '0' }
       // 1) cache entre rodadas — @pos vermelho: as 3 críticas esperam; 1ª rodada calcula, 2ª lê do cache
       let x = rodar([crit(1), crit(2), crit(3)], false, 5000, env, pos)
       const arq1 = lidos(x.chamadas, /pulls\/[123]\/files/), sql1 = lidos(x.chamadas, /contents\/supabase\/migrations/)
@@ -66,7 +67,7 @@ if (!temFerramentas()) {
       // 3) PR parada > 14 dias (FILA_AGORA_EPOCH do simulador = 25/10; PRs criadas em 07/10): NUNCA vira rascunho
       const paradaDir = mkdtempSync(join(tmpdir(), 'fila-parada-gate-'))
       try {
-        const on = { FILA_INATIVA_DIAS: '14', FILA_CACHE_DIR: paradaDir }
+        const on = { FILA_INATIVA_DIAS: '14', FILA_CACHE_DIR: paradaDir, FILA_FP_MAX_MIN: '0' }
         const prs = [crit(1), { ...crit(2), ativoEm: '2026-10-20T10:00:00Z' }, { ...crit(3), titulo: 'fix(rh · NR-23): saídas de emergência' }]
         x = rodar(prs, false, 5000, on, pos)
         ok(!x.chamadas.some((l) => /convertPullRequestToDraft/.test(l)) && !x.escritas.join('\n').includes('rascunho'),
@@ -93,7 +94,7 @@ if (!temFerramentas()) {
       // 5) autorização em cache presa ao patch-id do comentário
       const pinDir = mkdtempSync(join(tmpdir(), 'fila-pin-gate-'))
       try {
-        const envPin = { FILA_CACHE_DIR: pinDir }
+        const envPin = { FILA_CACHE_DIR: pinDir, FILA_FP_MAX_MIN: '0' }
         x = rodar([crit(1)], false, 5000, envPin, pos)
         const arqCls = readdirSync(pinDir).filter((f) => f.startsWith('cls-'))
         const conteudo = arqCls.length ? readFileSync(join(pinDir, arqCls[0]), 'utf8') : ''

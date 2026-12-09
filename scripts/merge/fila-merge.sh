@@ -132,6 +132,13 @@ CACHE=${FILA_CACHE_DIR:-}
 # poda: o cache só guarda o que é útil por alguns dias (SHA antigo não volta); sem isso ele cresceria a cada rodada
 [ -z "$CACHE" ] || find "$CACHE" -type f -mtime +"${FILA_CACHE_DIAS:-7}" -delete 2> /dev/null || true
 cache_ler() { [ -n "$CACHE" ] && [ -f "$CACHE/$1" ] && cat "$CACHE/$1"; }
+# P0 COTA: "quantos commits atrás da main do início" só depende de (MAIN0, head SHA) → cache entre rodadas.
+atras_de() {
+  local k="atras-${MAIN0:0:12}-$1" v
+  v=$(cache_ler "$k" 2> /dev/null) && [ -n "$v" ] && { echo "$v"; return 0; }
+  v=$(api "repos/$REPO/compare/$MAIN0...$1" --jq '.behind_by') || return 1
+  cache_gravar "$k" "$v"; echo "$v"
+}
 cache_gravar() { [ -n "$CACHE" ] || return 0; printf '%s\n' "$2" > "$CACHE/$1.tmp" 2> /dev/null && mv "$CACHE/$1.tmp" "$CACHE/$1" 2> /dev/null; return 0; }
 # comentários da PR lidos UMA vez por rodada (cada corpo numa linha, em JSON) — a fila agora olha todas as PRs Ready
 # FRENTE C — FILA QUE SE REACORDA (Eng. Chefe 09/12; mesmo desenho da #8193): no fim da rodada grava quantas PRs publicou
@@ -141,9 +148,27 @@ gravar_redisparo() {
   [ -n "${FILA_REDISPARO_ARQ:-}" ] || return 0
   printf 'merges=%s\n' "${merges:-0}" > "$FILA_REDISPARO_ARQ" 2> /dev/null || true
 }
-TMPF=$(mktemp -d); trap 'gravar_redisparo; flush_estado; rm -rf "$TMPF"' EXIT
+# P0 COTA: no fim de toda rodada, quantas chamadas ela gastou (GET /rate_limit não conta na cota).
+cota_fim() {
+  [ -n "${cota:-}" ] && [ "$cota" != 99999 ] || return 0
+  local depois; depois=$(api rate_limit --jq '.resources.core.remaining' 2> /dev/null || true)
+  [ -n "$depois" ] && [ "$depois" -eq "$depois" ] 2> /dev/null && log "cota: a rodada gastou $((cota - depois)) chamada(s) da API (cota antes $cota, depois $depois)"
+  return 0
+}
+TMPF=$(mktemp -d); trap 'cota_fim; gravar_redisparo; flush_estado; rm -rf "$TMPF"' EXIT
+# P0 COTA (Eng. Chefe 09/12 20:53Z, rodada 48402781681 adiada com 874 < 1000): ~1 chamada por PR só de comentários em
+# TODA rodada completa (~115). Cache ENTRE rodadas por (PR, updated_at da lista): comentário novo (ou etiqueta, ou commit)
+# muda o updated_at da PR → relê. PR fora da lista (sem updated_at conhecido) → lê sempre, como antes.
+upd_de() { [ -f "$TMPF/upd" ] && awk -v n="$1" '$1 == n {print $2; exit}' "$TMPF/upd"; return 0; }
 comentarios() {
-  [ -f "$TMPF/c-$1" ] || api "repos/$REPO/issues/$1/comments" --paginate --jq '.[].body | @json' > "$TMPF/c-$1"
+  if [ ! -f "$TMPF/c-$1" ]; then
+    local u; u=$(upd_de "$1")
+    if [ -n "$u" ] && cache_ler "com-$1-$u" > "$TMPF/c-$1" 2> /dev/null; then :
+    else
+      api "repos/$REPO/issues/$1/comments" --paginate --jq '.[].body | @json' > "$TMPF/c-$1"
+      [ -n "$u" ] && [ -n "$CACHE" ] && { cp "$TMPF/c-$1" "$CACHE/com-$1-$u" 2> /dev/null || true; }
+    fi
+  fi
   cat "$TMPF/c-$1"
 }
 # comenta só se a marca escondida <!-- fila:CHAVE --> ainda não está na PR (a fila roda a cada evento: sem spam)
@@ -1014,6 +1039,31 @@ if [ "${cota:-0}" -lt "$COTA_MINIMA" ]; then log "cota da API baixa ($cota < $CO
 # A lista já traz draft, labels, SHA e título: sem uma chamada por PR para isso (cota da API).
 api "repos/$REPO/pulls?state=open&base=main&per_page=100" --paginate \
     --jq ".[] | select(.draft == false and .head.repo.full_name == \"$REPO\") | tojson" > "$TMPF/lista"
+jq -r 'select(.updated_at != null) | "\(.number) \(.updated_at)"' "$TMPF/lista" > "$TMPF/upd" 2> /dev/null || : > "$TMPF/upd"
+# P0 COTA — RODADA SEM NADA A FAZER SAI CEDO. Impressão digital = PRs da lista (número, updated_at, head SHA, etiquetas) +
+# main do início (MAIN0) + último run do deploy-migrations e do @pos (as mesmas leituras do estado_main, pela api_rodada).
+# Se for IGUAL à da última rodada COMPLETA e QUIETA (sem publicar, sem preparar commit, sem PR esperando checks/compilação)
+# e ela tem menos de FILA_FP_MAX_MIN (15) min, nada mudou: encerra aqui (≈ cota + lista + deploy + @pos). Nunca sai cedo no
+# evento "build da PR verde" (o check muda sem mudar o updated_at) nem sem cache.
+FILA_FP_MAX_MIN=${FILA_FP_MAX_MIN:-15}
+fp_rodada=$( { jq -r '"\(.number) \(.updated_at) \(.head.sha) \([.labels[].name] | sort | join(","))"' "$TMPF/lista" | sort; echo "$MAIN0";
+  api_rodada "repos/$REPO/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.id) \(.status) \(.conclusion)"';
+  api_rodada "repos/$REPO/actions/workflows/aceitacao-pos-migration.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.id) \(.status) \(.conclusion)"'; } 2> /dev/null | md5sum | cut -c1-32) \
+  || fp_rodada="ilegivel-$$-$RANDOM"   # leitura falhou → impressão única: nunca casa, a rodada segue completa
+evento_build=0
+[ "${GITHUB_EVENT_NAME:-}" = workflow_run ] && [ -n "${GITHUB_EVENT_PATH:-}" ] && [ "$(jq -r '.workflow_run.name // empty' "$GITHUB_EVENT_PATH" 2> /dev/null)" = 'Build da PR (compilação)' ] && evento_build=1
+if [ -n "$CACHE" ] && [ "$evento_build" = 0 ] && fp_ant=$(cache_ler "rodada-quieta"); then
+  agora_fp=${FILA_AGORA_EPOCH:-$(date -u +%s)}; fp_ts=${fp_ant##* }
+  if [[ "$fp_ts" =~ ^[0-9]+$ ]] && [ "${fp_ant%% *}" = "$fp_rodada" ] && [ $((agora_fp - fp_ts)) -lt $((FILA_FP_MAX_MIN * 60)) ]; then
+    log "nada mudou desde a última rodada completa (PRs, main, deploy e @pos iguais; há $(( (agora_fp - fp_ts) / 60 )) min): rodada encerrada cedo"
+    exit 0
+  fi
+fi
+rodada_quieta=1   # vira 0 se a rodada publicar, preparar commit ou deixar PR esperando checks/compilação
+gravar_rodada_quieta() {
+  [ "$rodada_quieta" = 1 ] && [ "${merges:-0}" = 0 ] && [ "${em_preparo:-0}" = 0 ] || return 0
+  cache_gravar "rodada-quieta" "$fp_rodada ${FILA_AGORA_EPOCH:-$(date -u +%s)}"
+}
 # FRENTE B — PR PARADA: SAÍDA ANTECIPADA BARATA, SEM MUDAR A PR (Eng. Chefe 09/12, ajuste da #8302 — opção b). NADA vira
 # rascunho: mudar o estado da PR de outro Code é decisão do CEO, e PR autorizada "parada" quase sempre só está esperando
 # a vez (as 4 medidas em 09/12 tinham MERGE AUTORIZADO; uma era NR-23). PR Ready criada há mais de FILA_INATIVA_DIAS (14)
@@ -1071,12 +1121,18 @@ fi
 fila=$(while read -r linha; do
     n=$(jq -r .number <<< "$linha"); t=
     if jq -e --arg l "$LABEL" '.labels | map(.name) | index($l)' <<< "$linha" > /dev/null; then
-      t=$(api "repos/$REPO/issues/$n/events?per_page=100" --paginate \
-          --jq ".[] | select(.event == \"labeled\" and .label.name == \"$LABEL\") | .created_at" | tail -1)
+      # P0 COTA: a hora da etiqueta só muda com evento na PR (muda o updated_at) → cache entre rodadas por (PR, updated_at)
+      u=$(upd_de "$n"); t=
+      [ -n "$u" ] && { t=$(cache_ler "etq-$n-$u" 2> /dev/null) || t=; }
+      if [ -z "$t" ]; then
+        t=$(api "repos/$REPO/issues/$n/events?per_page=100" --paginate \
+            --jq ".[] | select(.event == \"labeled\" and .label.name == \"$LABEL\") | .created_at" | tail -1)
+        [ -n "$t" ] && [ -n "$u" ] && cache_gravar "etq-$n-$u" "$t"
+      fi
     fi
     echo "${t:-$(jq -r .created_at <<< "$linha")} $n"
   done < "$TMPF/lista" | sort | awk '{print $2}')
-[ -n "$fila" ] || { log "fila vazia"; exit 0; }
+[ -n "$fila" ] || { log "fila vazia"; gravar_rodada_quieta; exit 0; }
 # Prioridade (CEO 23/10, cliente FC Pisos/Diego — Hub pra terça): a VIA EXPRESSA DO HUB vai na frente de TUDO — toda PR
 # com a label 'hub' (não só as de hoje; vale para as próximas ondas conforme ficarem prontas). Depois a FILA_PRIORIDADE
 # fixa (FC/FCR #2100) e o resto por ordem de entrada. A label 'hub' também dá via rápida e lote aditivo mais abaixo
@@ -1515,7 +1571,7 @@ for n in $fila; do
       # a main já corrigida depois do commit da PR; como a fila não atualiza PR vermelha, ela nunca re-rodava. Atualiza uma vez
       # (o novo commit re-roda os guardas); se continuar vermelho com a PR em dia, cai na recusa normal.
       if [[ "${c#vermelho:check vermelho: }" =~ ^(check_fn_guards|check_menu|check_migrations)(,(check_fn_guards|check_menu|check_migrations))*$ ]] \
-         && [ "$(api "repos/$REPO/compare/$MAIN0...$sha" --jq '.behind_by')" -gt 0 ] && [ "$em_preparo" -lt "$ATUALIZA_NA_VEZ" ]; then
+         && [ "$(atras_de "$sha")" -gt 0 ] && [ "$em_preparo" -lt "$ATUALIZA_NA_VEZ" ]; then
         if api -X PUT "repos/$REPO/pulls/$n/update-branch" -f expected_head_sha="$sha" > /dev/null 2>&1; then
           em_preparo=$((em_preparo + 1))
           log "#$n vermelha só de guarda (${c#vermelho:}) e atrás da main: atualizada para re-rodar os guardas — segue para a próxima"; continue
@@ -1525,7 +1581,8 @@ for n in $fila; do
     # Stall 13/10: PR estagnada (aberta antes do gates.yml) nunca teve o check "gates"; como a fila só atualiza PR verde, ela
     # esperava para sempre. Atrás da main e com vaga → update-branch (o novo commit roda os gates), como no deadlock acima.
     esperar:'gates ainda não rodaram')
-      if [ "$(api "repos/$REPO/compare/$MAIN0...$sha" --jq '.behind_by')" -gt 0 ] && [ "$em_preparo" -lt "$ATUALIZA_NA_VEZ" ]; then
+      rodada_quieta=0
+      if [ "$(atras_de "$sha")" -gt 0 ] && [ "$em_preparo" -lt "$ATUALIZA_NA_VEZ" ]; then
         # Stall 13/10 14:00: só gasta vaga se o update-branch FUNCIONOU (PR velha com conflito falhava e queimava as 4 vagas).
         if api -X PUT "repos/$REPO/pulls/$n/update-branch" -f expected_head_sha="$sha" > /dev/null 2>&1; then
           em_preparo=$((em_preparo + 1))
@@ -1537,6 +1594,7 @@ for n in $fila; do
     # não rodaram", que é PR estagnada). A aceitação (demo-e2e, serial/lenta) das PRs via REVISADA NÃO é preparo da fila —
     # contá-la inflava o em_preparo (13-14 no run 9299) e esfomeava as via-rápida atrás da main. (Correção da regressão do #2361.)
     esperar:*)
+      rodada_quieta=0   # P0 COTA: check/compilação que termina NÃO muda o updated_at da PR — a próxima rodada tem de olhar
       # ITEM 2 (CEO 02/12): CI que NÃO disparou (push de sessão não gera `pull_request`) → reacende com close+reopen
       # (guardas: 1×/SHA persistente, idade >= 20 min, teto/rodada, reabre com retry). so_docs não chega aqui.
       if [ "${c#esperar:}" = 'compilação (build-pr) ainda não rodou' ]; then reacender_ci_parado "$n" "$sha" || true; fi
@@ -1555,7 +1613,7 @@ for n in $fila; do
   # "moedor" em que cada publicação deixava as de trás atrás e forçava re-update (era o que limitava migration a ~1 por @pos).
   # Só atualiza antes quando NÃO está comprovadamente limpa (conflito, ou o GitHub ainda calculando o mergeable): aí vale o
   # caminho seguro de sempre (update-first, teto ATUALIZA_NA_VEZ). Conflito real cai na recusa do merge mais abaixo.
-  atras=$(api "repos/$REPO/compare/$MAIN0...$sha" --jq '.behind_by')
+  atras=$(atras_de "$sha")
   if [ "$atras" -gt 0 ]; then
     mergeavel=$(mergeavel_de "$n")
     if [ "$mergeavel" = true ]; then
@@ -1666,3 +1724,4 @@ for n in $fila; do
   tirar_da_fila "$n" "o GitHub recusou o merge: $(tr '\n' ' ' <<< "$out" | cut -c1-300)" "$sha"
 done
 log "nenhuma PR pronta para merge nesta rodada"
+gravar_rodada_quieta

@@ -72,9 +72,13 @@ ok(rodar({ merges: 1, queued: 1 }).dispatches === 0, 'cenário 4: rodada queued 
 ok(rodar({ merges: 1, pending: 1 }).dispatches === 0, 'cenário 4b: rodada pending já existe')
 // 5) rodada entrou na fila DURANTE a espera → não dispara
 ok(rodar({ merges: 1, queued: 0, queuedDepois: 1 }).dispatches === 0, 'cenário 5: rodada nova durante a espera')
-// 6) cota baixa (<= 1000) → não dispara
+// 6) cota baixa (<= 2000) → não dispara
 ok(rodar({ merges: 1, cota: 900 }).dispatches === 0, 'cenário 6: cota 900 não pode redisparar')
 ok(rodar({ merges: 1, cota: 1000 }).dispatches === 0, 'cenário 6b: cota 1000 (não acima) não redispara')
+// 6c) P0 COTA (09/12, rodada 48402781681 adiada com 874): o redisparo exige cota ACIMA de 2000 — sobra para as de evento
+ok(rodar({ merges: 1, cota: 1500 }).dispatches === 0, 'cenário 6c: cota 1500 (abaixo de 2000) não redispara')
+ok(rodar({ merges: 1, cota: 2000 }).dispatches === 0, 'cenário 6d: cota 2000 (não acima) não redispara')
+ok(rodar({ merges: 1, cota: 2001 }).dispatches === 1, 'cenário 6e: cota 2001 redispara')
 // 7) dispatch falhou → passo segue verde, sem retentar (máx. 1)
 { const r = rodar({ merges: 1, despachoFalha: true }); ok(r.status === 0 && r.dispatches === 1, `cenário 7: falha no dispatch não retenta nem quebra (${r.dispatches})`) }
 
@@ -85,7 +89,7 @@ ok(/run: scripts\/merge\/fila-merge\.sh[\s\S]*name: Reacordar a fila[\s\S]*if: a
   'fila-merge.yml: passo "Reacordar a fila" após a rodada, com FILA_MERGE_TOKEN e o mesmo FILA_REDISPARO_ARQ')
 ok((wf.match(/FILA_REDISPARO_ARQ: \/tmp\/fila-redisparo/g) || []).length === 2, 'fila-merge.yml: o fila-merge.sh também recebe FILA_REDISPARO_ARQ')
 const sh = readFileSync('scripts/merge/fila-merge.sh', 'utf8')
-ok(/trap 'gravar_redisparo; flush_estado/.test(sh), 'fila-merge.sh: o trap EXIT grava o arquivo do redisparo')
+ok(/trap '(cota_fim; )?gravar_redisparo; flush_estado/.test(sh), 'fila-merge.sh: o trap EXIT grava o arquivo do redisparo')
 ok(/printf 'merges=%s\\n' "\$\{merges:-0\}"/.test(sh), 'fila-merge.sh: gravar_redisparo escreve merges=<n>')
 
 // FRENTE C — gatilhos: sem pull_request_target (bloqueado pelo GitHub desde 02/12); build-pr VERDE acorda a fila

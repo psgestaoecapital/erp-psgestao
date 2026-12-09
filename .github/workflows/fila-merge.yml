@@ -159,7 +159,7 @@ jobs:
           key: fila-cache-${{ github.run_id }}-${{ github.run_attempt }}
       # FRENTE C — FILA QUE SE REACORDA (Eng. Chefe 744cc3b6/c3a500fd; desenho do redisparo reaproveitado da #8193): se a
       # rodada PUBLICOU ou parou no meio (estourou o tempo), ainda há PR Ready elegível, não há outra rodada queued/pending
-      # e a cota do PAT está acima de 1000, espera 60–90 s (debounce) e dispara a própria fila (workflow_dispatch) 1×.
+      # e a cota do PAT está acima de 2000 (P0 cota 09/12), espera 60–90 s (debounce) e dispara a própria fila (workflow_dispatch) 1×.
       # Nunca falha o job. O schedule */5 continua como rede de segurança.
       - name: Reacordar a fila (redisparo)
         if: always()

@@ -2,6 +2,7 @@
 // scripts/merge/fila-merge.sh DE VERDADE contra um `gh` falso (fixtures em JSON), num repositório git temporário.
 // Fica fora de scripts/gates/ (o rodar-gates executa todo arquivo daquela pasta como gate).
 import { execFileSync, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -36,6 +37,8 @@ export type PrSimulada = {
   titulo?: string              // título da PR (RD-107/RADAR na frente da fila, CEO 05/12/07/12); padrão: `PR N`
   corpo?: string               // corpo/body da PR (a detecção RD-107/RADAR olha título + corpo); padrão: ''
   ativoEm?: string             // FRENTE B: data (ISO) do último commit do AUTOR (o merge da main feito pela fila é sempre recente e não conta)
+  atualizadoEm?: string        // P0 COTA: updated_at da PR na lista. Padrão: derivado de comentários + etiquetas + conteúdo (como no GitHub,
+                               // comentário/etiqueta/commit novo muda o updated_at) — a fila usa (n, updated_at) como chave de cache
 }
 // Estado do @pos-migration da main (janela da linha-de-base, CEO 15/10). Com conclusion='failure', a fila lê o log do
 // job falho e compara os specs com a linha-de-base (FILA_POS_BASELINE).
@@ -113,6 +116,7 @@ esac
       put(`${R}/actions/workflows/aceitacao-main.yml/runs?branch=main&status=completed&per_page=10`, { workflow_runs: [] })
       put(`${R}/pulls?state=open&base=main&per_page=100`, prs.map((p, i) => ({
         number: p.n, title: p.titulo ?? `PR ${p.n}`, body: p.corpo ?? '', draft: !!p.draft, created_at: `2026-10-07T09:${String(i).padStart(2, '0')}:00Z`, base: { ref: 'main' },
+        updated_at: p.atualizadoEm ?? `2026-10-07T11:00:00.${createHash('md5').update(JSON.stringify([p.comentarios, p.autorizada, p.labels, p.sqlMigration, p.migration, p.okSocio])).digest('hex').slice(0, 8)}Z`,
         head: { ref: `pr${p.n}`, sha: sha[p.n], repo: { full_name: 'o/r' } }, labels: (p.labels ?? ['fila-merge']).map((name) => ({ name })) })))
       prs.forEach((p, i) => {
         const labels = p.labels ?? ['fila-merge']

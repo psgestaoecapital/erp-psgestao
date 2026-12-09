@@ -28,7 +28,7 @@ ok(/MERGEADA[^\n]*tem migration[\s\S]*?exit 0/.test(laco), 'migration: merge seg
 ok(/merges" -ge "\$LOTE_MAX" \][\s\S]*?exit 0/.test(laco) && /MERGEADA[^\n]*lote[\s\S]*?continue/.test(laco),
   'lote: merge sem migration faz continue (segue o lote); o 2º exit 0 é só no teto LOTE_MAX')
 // MAIN0: o `atras` é medido contra a main do início da rodada, não contra a main viva (que anda a cada merge do lote)
-ok(/MAIN0=\$\(git rev-parse origin\/main\)/.test(sh) && /compare\/\$MAIN0\.\.\.\$sha/.test(sh),
+ok(/MAIN0=\$\(git rev-parse origin\/main\)/.test(sh) && /compare\/\$MAIN0\.\.\.\$1/.test(sh) && /atras=\$\(atras_de "\$sha"\)/.test(sh),   // P0 cota: compare em cache por (MAIN0, SHA) no atras_de
   'lote: o `atras` é medido contra MAIN0 (a PR em dia no começo não vira "atrás" sozinha depois de um merge do lote)')
 // incidente 07/10: a #2118 (migration, via revisada esperando a aceitação) travou a #2133 e todas as PRs com migration.
 // Só a PR com migration que espera a MAIN (estado_main) segura as outras com migration; esperar os próprios checks ou

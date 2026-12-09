@@ -9,13 +9,14 @@
 #   2. ainda há PR Ready ELEGÍVEL (aberta, não-draft, na main, do próprio repo, sem `nao-publicar`);
 #   3. não há outra rodada da fila `queued`/`pending` (o push na main do merge costuma já ter acordado uma) — conferido
 #      antes E depois da espera;
-#   4. a cota do PAT está ACIMA de COTA_MINIMA (padrão 1000).
+#   4. a cota do PAT está ACIMA de REDISPARO_COTA_MINIMA (padrão 2000 — P0 COTA 09/12: sobra cota para as rodadas de
+#      EVENTO; a própria rodada adia abaixo de 1000).
 # Debounce: espera REDISPARO_ESPERA_MIN..MAX (padrão 60–90 s) antes de disparar. Nunca falha o job: erro = não dispara.
 set -uo pipefail
 REPO=${REPO:?REPO}
 ARQ=${FILA_REDISPARO_ARQ:-}
 WF=${FILA_WORKFLOW:-fila-merge.yml}
-COTA_MINIMA=${COTA_MINIMA:-1000}
+COTA_MINIMA=${REDISPARO_COTA_MINIMA:-2000}
 ESPERA_MIN=${REDISPARO_ESPERA_MIN:-60}
 ESPERA_MAX=${REDISPARO_ESPERA_MAX:-90}
 LABEL_FORA=${LABEL_NAO_PUBLICAR:-nao-publicar}
