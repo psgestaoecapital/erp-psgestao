@@ -132,6 +132,90 @@ export type NotaEmitidaRow = {
   payload_enviado: Record<string, unknown> | null
 }
 
+/** Linha de erp_nfe_recebidas (colunas usadas pelo DANFE da nota RECEBIDA do fornecedor). */
+export type NotaRecebidaRow = {
+  numero: string | null; serie: string | null; chave_acesso: string | null; modelo: string | null
+  natureza_operacao: string | null; data_emissao: string | null; status: string | null
+  emitente_cnpj: string | null; emitente_razao: string | null; emitente_ie: string | null; emitente_uf: string | null
+  valor_total: number | null; valor_produtos: number | null; valor_frete: number | null; valor_seguro: number | null
+  valor_outras: number | null; valor_desconto: number | null; valor_bc_icms: number | null; valor_icms: number | null
+  valor_bc_st: number | null; valor_st: number | null; valor_ipi: number | null; valor_pis: number | null; valor_cofins: number | null
+  observacoes: string | null
+}
+
+/** Linha de erp_nfe_recebidas_itens (colunas usadas pelo DANFE). */
+export type NotaRecebidaItemRow = {
+  codigo_produto: string | null; descricao: string | null; ncm: string | null; cfop: string | null
+  unidade: string | null; quantidade: number | null; valor_unitario: number | null; valor_total: number | null
+}
+
+/**
+ * DANFE da nota RECEBIDA do fornecedor — reusa o MESMO gerador (gerarDanfePdf) do DANFE emitido.
+ * Fonte dos dados: o que já foi parseado do XML para o banco (cabeçalho + itens + totais de erp_nfe_recebidas*),
+ * que é o XML em forma estruturada. O EMITENTE do DANFE é o FORNECEDOR (emitente_* da nota); o DESTINATÁRIO é a
+ * MINHA empresa (carregada com carregarEmitenteDanfe e passada em `destinatario`). O endereço do fornecedor e o
+ * protocolo de autorização, que não têm coluna, chegam em `extra` (extraídos best-effort do xml_raw na rota); sem
+ * eles o DANFE ainda sai (endereço parcial; sem protocolo → marca d'água de conferência). Puro (sem rede/banco).
+ */
+export function danfeDeNotaRecebida(
+  n: NotaRecebidaRow,
+  itens: NotaRecebidaItemRow[],
+  destinatario: (Partial<Emitente> & { nome?: string; documento?: string | null }) | null,
+  extra: { emitenteEndereco?: Partial<Emitente> | null; protocolo?: string | null; protocoloDataISO?: string | null } = {},
+): DanfeDados {
+  const emissao = n.data_emissao ? isoBrasilia(new Date(n.data_emissao)).slice(0, 16) : null
+  const end = extra.emitenteEndereco ?? null
+  const dest = destinatario ?? null
+  const valorProdutos = n.valor_produtos ?? (itens ?? []).reduce((a, i) => a + (Number(i.valor_total) || 0), 0)
+  return {
+    emitente: {
+      razaoSocial: n.emitente_razao ?? '',
+      cnpj: n.emitente_cnpj ?? null,
+      ie: n.emitente_ie ?? null,
+      ieSt: null,
+      endereco: end?.endereco ?? null, bairro: end?.bairro ?? null, cep: end?.cep ?? null,
+      municipio: end?.municipio ?? null, uf: end?.uf ?? n.emitente_uf ?? null, fone: end?.fone ?? null, logo: null,
+    },
+    numero: n.numero, serie: n.serie,
+    // Nota de compra: o fornecedor emitiu uma SAÍDA (tpNF=1). O indicador do DANFE é a visão do EMITENTE.
+    tipoOperacao: 1,
+    chave: n.chave_acesso, protocolo: extra.protocolo ?? null,
+    protocoloDataISO: extra.protocoloDataISO ?? null,
+    naturezaOperacao: n.natureza_operacao ?? '',
+    dataEmissaoISO: emissao, dataSaidaISO: emissao, horaSaida: emissao ? emissao.slice(11, 16) : null,
+    destinatario: {
+      nome: dest?.nome ?? dest?.razaoSocial ?? '',
+      documento: dest?.documento ?? dest?.cnpj ?? null,
+      ie: dest?.ie ?? null,
+      endereco: dest?.endereco ?? null, bairro: dest?.bairro ?? null, cep: dest?.cep ?? null,
+      municipio: dest?.municipio ?? null, uf: dest?.uf ?? null,
+    },
+    totais: {
+      baseIcms: n.valor_bc_icms ?? null, valorIcms: n.valor_icms ?? null,
+      baseSt: n.valor_bc_st ?? null, valorSt: n.valor_st ?? null,
+      valorPis: n.valor_pis ?? null, valorCofins: n.valor_cofins ?? null, valorIpi: n.valor_ipi ?? null,
+      valorProdutos, frete: n.valor_frete ?? 0, seguro: n.valor_seguro ?? 0,
+      desconto: n.valor_desconto ?? 0, outrasDespesas: n.valor_outras ?? 0,
+      valorNota: n.valor_total ?? undefined,
+    },
+    transporte: { modalidade: 9 },
+    itens: (itens ?? []).map((it) => ({
+      codigo: it.codigo_produto ?? null,
+      descricao: it.descricao ?? '',
+      ncm: it.ncm ?? null,
+      origem: null, cst: null,
+      cfop: it.cfop ?? null,
+      un: it.unidade ?? null,
+      quantidade: num(it.quantidade),
+      valorUnitario: num(it.valor_unitario),
+      valorTotal: Number(it.valor_total) || 0,
+      baseIcms: null, valorIcms: null, valorIpi: null, aliqIcms: null, aliqIpi: null,
+    })),
+    informacoesComplementares: n.observacoes ?? '',
+    simples: undefined,
+  }
+}
+
 /** DANFE da nota AUTORIZADA: o que ficou gravado na emissão (itens, valores, chave, protocolo). */
 export function danfeDeNotaEmitida(n: NotaEmitidaRow, emitente: Partial<Emitente> | null, opt: { simples?: boolean } = {}): DanfeDados {
   const itens = Array.isArray(n.itens) ? n.itens : []
