@@ -17,6 +17,7 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { parseNumBR } from '@/lib/num'
 import { MedicaoEtapas } from '@/components/hub/MedicaoEtapas'
+import { MedicaoPainelFluxo } from '@/components/hub/MedicaoPainelFluxo'
 
 const ROTA = '/dashboard/projetos/obras/[id]/medicoes'
 const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', LINE = 'rgba(61,35,20,0.18)', MUT = 'rgba(61,35,20,0.55)', VERM = '#A32D2D', VERDE = '#2E7D32'
@@ -347,6 +348,10 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
                 </div>
               </div>
             )}
+
+            {/* Painel de fluxo: em que etapa cada medição está, há quantos dias, com quem, previsto por
+                semana e devolvidas com motivo (requisito ead5da04 — complementa o resumo por status). */}
+            <MedicaoPainelFluxo obraId={id} />
 
             {/* Barra de ações + filtro */}
             <div style={{ display: 'flex', gap: 10, marginTop: 16, alignItems: 'center', flexWrap: 'wrap' }}>
