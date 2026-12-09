@@ -4,7 +4,7 @@
 // Le fn_nfe_item_depara_sugerir e grava via fn_nfe_item_vincular.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Receipt, RotateCcw, Plus, Trash2, Check, AlertTriangle, Wallet, History } from 'lucide-react'
+import { Receipt, RotateCcw, Plus, Trash2, Check, AlertTriangle, Wallet, History, Package, Ban, CheckCircle2, PencilLine } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { parseNumBR } from '@/lib/num'
 import AnexosCard from '@/components/crm/AnexosCard'
@@ -50,6 +50,20 @@ type ItemExtra = {
 }
 const EXTRA0: ItemExtra = { cfop_entrada: null, categoria_codigo: null, custo_unitario_real: null, quantidade_recebida: null, divergencia_motivo: null, gera_financeiro: true, unidade: null }
 const MOTIVOS = ['faltou', 'avaria', 'sobra', 'recusado']
+
+// tela 437 · CFOP de ENTRADA de uso/consumo ou ativo imobilizado (final 406/407 c/ ST, 551–557): fica fora do estoque.
+// Mesma régua do servidor (tg_nfe_item_cfop_entrada / fn_nfe_recebida_concluir) para a tela não divergir do banco.
+const FORA_ESTOQUE_CFOP = ['406', '407', '551', '552', '553', '554', '555', '556', '557']
+function cfopForaDoEstoque(cfopEntrada: string | null | undefined): boolean {
+  if (!cfopEntrada) return false
+  return FORA_ESTOQUE_CFOP.includes(String(cfopEntrada).replace(/\D/g, '').slice(-3))
+}
+// PADRÃO = movimenta estoque; sem decisão (null) o destino vem do CFOP de entrada (uso/consumo → fora do estoque).
+function movimentaEstoqueDe(entra: boolean | null, cfopEntrada: string | null | undefined): boolean {
+  if (entra === true) return true
+  if (entra === false) return false
+  return !cfopForaDoEstoque(cfopEntrada)
+}
 
 // linguagem humana (RD inviolável): nunca "de-para", "match", "trigram"
 const CRITERIO_LABEL: Record<string, string> = {
@@ -102,9 +116,11 @@ interface Props {
   onConcluida?: () => void
 }
 
-// #1692 · item resolvido = destino decidido: "não movimenta" OU "vai para o estoque" já com produto
-function itemResolvido(it: { entra_estoque: boolean | null; produto_id: string | null }): boolean {
-  return it.entra_estoque === false || (it.entra_estoque === true && !!it.produto_id)
+// #1692 · item resolvido = destino decidido: "não movimenta" (fora do estoque) OU "movimenta" já com produto.
+// tela 437 · com o PADRÃO = movimenta, o item sem decisão também conta pelo CFOP de entrada.
+function itemResolvido(it: { entra_estoque: boolean | null; produto_id: string | null }, cfopEntrada?: string | null): boolean {
+  const mov = movimentaEstoqueDe(it.entra_estoque, cfopEntrada)
+  return !mov || !!it.produto_id
 }
 
 export function ItensNfeRecebida({ nfeId, companyId, onChange, onConcluida }: Props) {
@@ -123,7 +139,7 @@ export function ItensNfeRecebida({ nfeId, companyId, onChange, onConcluida }: Pr
   const [osSel, setOsSel] = useState<{ itemId: string; os: OSLite } | null>(null)
   const [diagLivres, setDiagLivres] = useState<DiagLite[]>([])
   // #11b · ações da nota (entrada de estoque / enviar pro financeiro / concluir) + feedback
-  const [acaoBusy, setAcaoBusy] = useState<'estoque' | 'financeiro' | 'concluir' | 'estornar' | null>(null)
+  const [acaoBusy, setAcaoBusy] = useState<'concluir' | 'estornar' | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
   // #5730 · "Estornar entrada": desfaz estoque + título a pagar + vínculos de uma entrada lançada por engano.
   // null = painel fechado; string = painel aberto com o motivo (obrigatório) em digitação.
@@ -144,6 +160,8 @@ export function ItensNfeRecebida({ nfeId, companyId, onChange, onConcluida }: Pr
   const [contas, setContas] = useState<{ id: string; nome: string }[]>([])
   // #1692 · itens recolhidos em uma linha (resolvidos já abrem recolhidos; o usuário abre/recolhe à vontade)
   const [recolhido, setRecolhido] = useState<Record<string, boolean>>({})
+  // tela 437 · "recebido" é só leitura (= qtd da nota) e só abre para edição em "Registrar divergência"
+  const [divAberta, setDivAberta] = useState<Record<string, boolean>>({})
   const jaCarregou = useRef(false)
 
   const carregar = useCallback(async () => {
@@ -158,19 +176,28 @@ export function ItensNfeRecebida({ nfeId, companyId, onChange, onConcluida }: Pr
     if (error) { setErro(error.message); return }
     const r = data as SugerirResp | null
     if (!r?.ok) { setErro(r?.erro ?? 'Erro ao sugerir'); setItens([]); return }
-    setItens(r.itens ?? [])
+    // colunas do item (F0 cfop/categoria · F1 custo real · F2 recebido/motivo/fator/gera_financeiro)
+    // AJUSTE #8254 · a DECISÃO salva de "movimenta/não movimenta" é a coluna entra_estoque do item, não um cálculo
+    // do CFOP. A fn_nfe_item_depara_sugerir devolve entra_estoque calculado do CFOP de venda e IGNORA o override
+    // salvo: por isso itens já marcados "não movimenta" voltavam como "movimenta" (contador "0 de N", botão
+    // "Marcar N restantes" vivo), e cada recarga reescrevia o valor certo — o botão parecia morto. A coluna vence.
+    const { data: ex } = await supabase.from('erp_nfe_recebidas_itens')
+      .select('id, entra_estoque, cfop_entrada, categoria_codigo, custo_unitario_real, quantidade_recebida, divergencia_motivo, gera_financeiro, unidade').eq('nfe_recebida_id', nfeId)
+    const m: Record<string, ItemExtra> = {}
+    const entraSalvo: Record<string, boolean | null> = {}
+    for (const row of (ex ?? []) as (ItemExtra & { id: string; entra_estoque: boolean | null })[]) {
+      m[row.id] = { cfop_entrada: row.cfop_entrada, categoria_codigo: row.categoria_codigo, custo_unitario_real: row.custo_unitario_real, quantidade_recebida: row.quantidade_recebida, divergencia_motivo: row.divergencia_motivo, gera_financeiro: row.gera_financeiro ?? true, unidade: row.unidade }
+      entraSalvo[row.id] = row.entra_estoque
+    }
+    // a coluna salva do item vence o entra_estoque calculado do CFOP pela RPC (item sem linha → mantém o da RPC)
+    const itensBase = (r.itens ?? []).map((it) => (it.item_id in entraSalvo ? { ...it, entra_estoque: entraSalvo[it.item_id] } : it))
+    setItens(itensBase)
+    setExtras(m)
+    // #1692 · resolvidos já abrem recolhidos (destino do CFOP de entrada entra na conta — tela 437)
     if (!jaCarregou.current) {
       jaCarregou.current = true
-      setRecolhido(Object.fromEntries((r.itens ?? []).filter(itemResolvido).map((x) => [x.item_id, true])))
+      setRecolhido(Object.fromEntries(itensBase.filter((x) => itemResolvido(x, m[x.item_id]?.cfop_entrada)).map((x) => [x.item_id, true])))
     }
-    // colunas do item (F0 cfop/categoria · F1 custo real · F2 recebido/motivo/fator/gera_financeiro)
-    const { data: ex } = await supabase.from('erp_nfe_recebidas_itens')
-      .select('id, cfop_entrada, categoria_codigo, custo_unitario_real, quantidade_recebida, divergencia_motivo, gera_financeiro, unidade').eq('nfe_recebida_id', nfeId)
-    const m: Record<string, ItemExtra> = {}
-    for (const row of (ex ?? []) as (ItemExtra & { id: string })[]) {
-      m[row.id] = { cfop_entrada: row.cfop_entrada, categoria_codigo: row.categoria_codigo, custo_unitario_real: row.custo_unitario_real, quantidade_recebida: row.quantidade_recebida, divergencia_motivo: row.divergencia_motivo, gera_financeiro: row.gera_financeiro ?? true, unidade: row.unidade }
-    }
-    setExtras(m)
     // NFE-F2 · nota (fornecedor p/ fator, valor p/ parcelas) + parcelas do XML
     const { data: n } = await supabase.from('erp_nfe_recebidas').select('emitente_cnpj, valor_total, lancado_pagar, estoque_status, transportadora, frete_modalidade, peso_bruto, data_emissao').eq('id', nfeId).maybeSingle()
     const nota = n as { emitente_cnpj: string | null; valor_total: number | null; lancado_pagar: boolean | null; estoque_status: string | null; data_emissao: string | null } | null
@@ -392,53 +419,22 @@ export function ItensNfeRecebida({ nfeId, companyId, onChange, onConcluida }: Pr
     onChange?.()
   }
 
-  // §2 · lote: marca TODOS os itens ainda "a decidir" como "não movimenta estoque" — por item,
-  // sem RPC nova (reusa fn_nfe_item_set_entra_estoque). Uma nota de uso/consumo vira dois toques.
+  // §2 · lote (tela 437): marca de uma vez os itens que AINDA iriam ao estoque sem produto vinculado
+  // (os que travariam o "Concluir") como "não movimenta estoque". Reusa fn_nfe_item_set_entra_estoque por item.
+  // Uma nota inteira de uso/consumo vira um toque. Atualiza a tela ao fim.
   async function marcarRestantesNaoMovimenta() {
-    const restantes = itens.filter((x) => x.entra_estoque == null)
+    const restantes = itens.filter((x) => movimentaEstoqueDe(x.entra_estoque, extras[x.item_id]?.cfop_entrada) && !x.produto_id)
     if (restantes.length === 0) return
     setBusy(true); setErro(null); setMsg(null)
+    let feitos = 0
     for (const it of restantes) {
       const { data, error } = await supabase.rpc('fn_nfe_item_set_entra_estoque', { p_item_id: it.item_id, p_entra: false })
       const r = data as { ok?: boolean } | null
       if (error || !r?.ok) { setBusy(false); setErro('Não consegui marcar todos — tente item a item.'); await carregar(); return }
+      feitos++
     }
     setBusy(false)
-    setMsg(`🚫 ${restantes.length} item(ns) marcados como "não movimenta estoque".`)
-    await carregar(); onChange?.()
-  }
-
-  // #11b · dar entrada no estoque (respeita entra_estoque por item; local único resolvido no servidor)
-  async function darEntradaEstoque() {
-    setAcaoBusy('estoque'); setErro(null); setMsg(null)
-    const { data, error } = await supabase.rpc('fn_nfe_recebida_dar_entrada_estoque', {
-      p_nfe_recebida_id: nfeId,
-    })
-    setAcaoBusy(null)
-    if (error) { setErro(error.message); return }
-    const r = data as { ok: boolean; erro?: string; itens_movidos?: number; pendentes_vinculo?: number } | null
-    if (!r?.ok) { setErro(r?.erro ?? 'Não consegui dar entrada'); return }
-    const partes = [`${r.itens_movidos ?? 0} item(ns) deram entrada no estoque`]
-    if ((r.pendentes_vinculo ?? 0) > 0) {
-      partes.push(`${r.pendentes_vinculo} marcado(s) p/ estoque ainda SEM produto vinculado — vincule e repita`)
-    }
-    setMsg('✅ ' + partes.join(' · '))
-    await carregar(); onChange?.()
-  }
-
-  // #11b · enviar pro financeiro (gera a pagar) — independente da entrada de estoque, decisão do operador
-  async function enviarFinanceiro() {
-    setAcaoBusy('financeiro'); setErro(null); setMsg(null)
-    const { data, error } = await supabase.rpc('fn_nfe_recebida_enviar_financeiro', {
-      p_nfe_recebida_id: nfeId,
-    })
-    setAcaoBusy(null)
-    if (error) { setErro(error.message); return }
-    const r = data as { ok: boolean; erro?: string; pagar_criadas?: number; ja_lancado?: boolean } | null
-    if (!r?.ok) { setErro(r?.erro ?? 'Não consegui enviar pro financeiro'); return }
-    setMsg(r.ja_lancado
-      ? 'Esta nota já tinha sido enviada ao financeiro.'
-      : `✅ ${r.pagar_criadas ?? 0} conta(s) a pagar criada(s).`)
+    setMsg(`${feitos} ${feitos === 1 ? 'item marcado' : 'itens marcados'} como "não movimenta estoque".`)
     await carregar(); onChange?.()
   }
 
@@ -560,12 +556,15 @@ export function ItensNfeRecebida({ nfeId, companyId, onChange, onConcluida }: Pr
     return <div className="text-[12px] text-[#3D2314]/55 py-2 italic">Sem itens — nota ainda sem XML completo.</div>
   }
 
-  // §2 · três estados por destino de estoque (linguagem humana)
-  const vaiEstoque = itens.filter((x) => x.entra_estoque === true).length
-  const naoMovimenta = itens.filter((x) => x.entra_estoque === false).length
-  const aDecidir = itens.filter((x) => x.entra_estoque == null).length
+  // tela 437 · decisão de estoque: PADRÃO = movimenta; "não movimenta" é a exceção (uso/consumo). Acabou o "a decidir".
+  const movDe = (it: Item) => movimentaEstoqueDe(it.entra_estoque, extras[it.item_id]?.cfop_entrada)
+  const resolvidoDe = (it: Item) => itemResolvido(it, extras[it.item_id]?.cfop_entrada)
+  const vaiEstoque = itens.filter((x) => movDe(x)).length
+  const naoMovimenta = itens.filter((x) => !movDe(x)).length
+  // os que ainda travam o "Concluir": vão ao estoque mas falta vincular o produto
+  const faltaVincular = itens.filter((x) => movDe(x) && !x.produto_id)
   // #1692 · resolvidos × pendentes; parcelas só aparecem se algum item gera financeiro
-  const resolvidos = itens.filter(itemResolvido)
+  const resolvidos = itens.filter(resolvidoDe)
   const geraAlgumFinanceiro = itens.some((x) => (extras[x.item_id]?.gera_financeiro ?? true) !== false)
 
   return (
@@ -575,13 +574,10 @@ export function ItensNfeRecebida({ nfeId, companyId, onChange, onConcluida }: Pr
           Conferência de entrada — {itens.length} {itens.length === 1 ? 'item' : 'itens'}
         </div>
         {vaiEstoque > 0 && (
-          <span className="text-[10.5px] px-2 py-0.5 rounded-full bg-[#E8F4DC] text-[#3F7012] font-medium">📦 {vaiEstoque} para o estoque</span>
+          <span className="inline-flex items-center gap-1 text-[10.5px] px-2 py-0.5 rounded-full bg-[#E8F4DC] text-[#3F7012] font-medium"><Package size={12} strokeWidth={1.75} /> {vaiEstoque} no estoque</span>
         )}
         {naoMovimenta > 0 && (
-          <span className="text-[10.5px] px-2 py-0.5 rounded-full bg-[#3D2314]/8 text-[#3D2314]/65 font-medium">🚫 {naoMovimenta} não movimenta(m)</span>
-        )}
-        {aDecidir > 0 && (
-          <span className="text-[10.5px] px-2 py-0.5 rounded-full bg-[#FAEEDA] text-[#BA7517] font-medium">⚪ {aDecidir} a decidir</span>
+          <span className="inline-flex items-center gap-1 text-[10.5px] px-2 py-0.5 rounded-full bg-[#FCEBEB] text-[#A32D2D] font-medium"><Ban size={12} strokeWidth={1.75} /> {naoMovimenta} fora do estoque</span>
         )}
         <span className="text-[10.5px] px-2 py-0.5 rounded-full bg-white text-[#3D2314]/75 font-medium border border-[#3D2314]/10" data-testid="nfe-itens-resolvidos">
           ✓ {resolvidos.length} de {itens.length} resolvido(s)
@@ -594,11 +590,11 @@ export function ItensNfeRecebida({ nfeId, companyId, onChange, onConcluida }: Pr
           </button>
         )}
       </div>
-      {/* §2 · lote: uma nota de uso/consumo vira dois toques */}
-      {aDecidir > 0 && (
+      {/* §2 · lote: nota de uso/consumo vira um toque — exclui do estoque o que ainda falta vincular */}
+      {faltaVincular.length > 0 && (
         <button type="button" disabled={busy} onClick={() => void marcarRestantesNaoMovimenta()}
-          className="text-[11px] px-3 py-1.5 rounded-md bg-[#3D2314] text-[#FAF7F2] font-medium min-h-[36px] disabled:opacity-50 hover:bg-[#5A3520]">
-          🚫 Marcar os {aDecidir} restantes como &quot;não movimenta estoque&quot;
+          className="inline-flex items-center gap-1.5 text-[11px] px-3 py-1.5 rounded-md border border-[#A32D2D]/35 text-[#A32D2D] font-medium min-h-[36px] disabled:opacity-50 hover:bg-[#FCEBEB]">
+          <Ban size={13} strokeWidth={2} /> Marcar {faltaVincular.length} {faltaVincular.length === 1 ? 'restante' : 'restantes'} como &quot;não movimenta estoque&quot;
         </button>
       )}
       {/* E4 · navegação item a item (viável com 40 itens) */}
@@ -615,12 +611,12 @@ export function ItensNfeRecebida({ nfeId, companyId, onChange, onConcluida }: Pr
         // #1692 · item recolhido: uma linha só, com a situação e o botão para abrir
         <div key={it.item_id} ref={(el) => { itemRefs.current[it.item_id] = el }} data-testid={`nfe-item-recolhido-${it.item_id}`}
           className="rounded-lg border border-[#3D2314]/10 bg-white/70 px-3 py-1.5 flex items-center gap-2 text-[11.5px]">
-          <span className={'text-[10.5px] px-2 py-0.5 rounded-full font-medium ' + (itemResolvido(it) ? 'bg-[#E8F4DC] text-[#3F7012]' : 'bg-[#FAEEDA] text-[#BA7517]')}>
-            {itemResolvido(it) ? '✓ resolvido' : 'pendente'}
+          <span className={'inline-flex items-center gap-1 text-[10.5px] px-2 py-0.5 rounded-full font-medium ' + (resolvidoDe(it) ? 'bg-[#E8F4DC] text-[#3F7012]' : 'bg-[#FAEEDA] text-[#BA7517]')}>
+            {resolvidoDe(it) ? <><Check size={11} strokeWidth={2.5} /> resolvido</> : 'pendente'}
           </span>
           <span className="truncate flex-1 min-w-0 text-[#3D2314]">#{it.numero_item} {it.descricao}</span>
-          <span className="text-[10.5px] text-[#3D2314]/55 truncate max-w-[40%]">
-            {it.entra_estoque === false ? '🚫 não movimenta' : it.produto_nome ? `📦 ${it.produto_nome}` : ''}
+          <span className="inline-flex items-center gap-1 text-[10.5px] text-[#3D2314]/55 truncate max-w-[40%]">
+            {!movDe(it) ? <><Ban size={11} strokeWidth={1.75} /> não movimenta</> : it.produto_nome ? <><Package size={11} strokeWidth={1.75} /> {it.produto_nome}</> : ''}
           </span>
           <button type="button" onClick={() => setRecolhido((m) => ({ ...m, [it.item_id]: false }))}
             className="text-[10.5px] px-2 py-0.5 rounded-md border border-[#3D2314]/15 text-[#3D2314]/70 hover:bg-[#3D2314]/5">abrir</button>
@@ -637,23 +633,28 @@ export function ItensNfeRecebida({ nfeId, companyId, onChange, onConcluida }: Pr
                 <div className="text-[12.5px] font-medium text-[#3D2314] truncate flex-1 min-w-0">
                   {it.descricao}
                 </div>
-                {itemResolvido(it) && <span className="text-[10.5px] px-2 py-0.5 rounded-full font-medium bg-[#E8F4DC] text-[#3F7012]">✓ resolvido</span>}
+                {resolvidoDe(it) && <span className="inline-flex items-center gap-1 text-[10.5px] px-2 py-0.5 rounded-full font-medium bg-[#E8F4DC] text-[#3F7012]"><Check size={11} strokeWidth={2.5} /> resolvido</span>}
                 <button type="button" title="Recolher este item em uma linha" data-testid={`nfe-recolher-${it.item_id}`}
                   onClick={() => setRecolhido((m) => ({ ...m, [it.item_id]: true }))}
                   className="text-[10.5px] px-2 py-0.5 rounded-md border border-[#3D2314]/15 text-[#3D2314]/70 hover:bg-[#3D2314]/5">recolher</button>
               </div>
-              <div className="text-[10.5px] text-[#3D2314]/60 mt-0.5">
+              <div className="text-[10.5px] text-[#3D2314]/55 mt-0.5">
                 cód {it.codigo_produto} · NCM {it.ncm ?? '—'} · CFOP {it.cfop ?? '—'}
                 {extras[it.item_id]?.cfop_entrada ? <> <span className="text-[#3F7012] font-medium">→ entrada {extras[it.item_id]!.cfop_entrada}</span></> : null}
-                {' · '}{Number(it.quantidade ?? 0).toLocaleString('pt-BR')}× R${' '}
-                {Number(it.valor_unitario ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+              </div>
+              {/* dado da NOTA (informativo, não editável): o que o fornecedor emitiu, separado da decisão do operador */}
+              <div className="mt-1 inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded-md bg-[#3D2314]/[0.04] px-2 py-1 text-[10.5px] text-[#3D2314]/70">
+                <span className="font-semibold uppercase tracking-wide text-[9.5px] text-[#3D2314]/45">Nota</span>
+                <span className="text-[#3D2314]">{Number(it.quantidade ?? 0).toLocaleString('pt-BR')} {extras[it.item_id]?.unidade || 'un'} × R$ {Number(it.valor_unitario ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
+                <span className="text-[#3D2314]/40">= R$ {(Number(it.quantidade ?? 0) * Number(it.valor_unitario ?? 0)).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
               </div>
               {extras[it.item_id]?.categoria_codigo && (
                 <div className="text-[10.5px] text-[#3D2314]/60 mt-0.5">
                   categoria sugerida <span className="font-medium text-[#3D2314]">{extras[it.item_id]!.categoria_codigo}</span>
                 </div>
               )}
-              {/* NFE-F1 · E5 · custo real (item + tributos que são custo + rateio) com memória */}
+              {/* NFE-F1 · E5 · custo real (item + tributos + rateio) com memória — só quando o item movimenta estoque */}
+              {movDe(it) && (<>
               <div className="text-[10.5px] text-[#3D2314]/60 mt-0.5 flex items-center gap-2 flex-wrap">
                 {extras[it.item_id]?.custo_unitario_real != null && (
                   <span>custo real <span className="font-medium text-[#3D2314]">R$ {Number(extras[it.item_id]!.custo_unitario_real).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>/un</span>
@@ -671,32 +672,51 @@ export function ItensNfeRecebida({ nfeId, companyId, onChange, onConcluida }: Pr
                   </div>
                 )
               })()}
-              {/* NFE-F2 · E1/E2/E6 · conferência: recebido, motivo, fator, gera financeiro */}
+              </>)}
+              {/* NFE-F2 · conferência (tela 437): recebido só-leitura + "Registrar divergência"; gera financeiro;
+                  CFOP de entrada (sempre); conversão só quando o item movimenta estoque */}
               {(() => {
                 const ex = extras[it.item_id] ?? EXTRA0
                 const rec = ex.quantidade_recebida ?? it.quantidade
                 const div = Number(rec) !== Number(it.quantidade)
+                const mov = movDe(it)
+                const aberto = div || !!divAberta[it.item_id]   // já com divergência abre sozinho
                 return (
-                  <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] text-[#3D2314]/70">
-                    <span className="flex items-center gap-1">recebido<AjudaCampo chave="compras.docs_recebidos.item_qtd_recebida" />
-                      <input type="number" step="any" defaultValue={rec}
-                        onBlur={(e) => { const q = Number(e.target.value); if (q !== Number(rec)) void conferir(it.item_id, { qtd: q, motivo: div ? ex.divergencia_motivo : null }) }}
-                        className="w-16 border border-[#3D2314]/15 rounded px-1 py-0.5 text-[11px] text-[#3D2314]" />
-                      <span className="text-[#3D2314]/45">de {Number(it.quantidade).toLocaleString('pt-BR')}</span>
-                    </span>
-                    {div && (
-                      <span className="flex items-center gap-1 text-[#BA7517] font-medium">⚠️ divergência<AjudaCampo chave="compras.docs_recebidos.item_divergencia_motivo" />
-                        <select defaultValue={ex.divergencia_motivo ?? ''} onChange={(e) => void conferir(it.item_id, { qtd: rec, motivo: e.target.value })}
-                          className="border border-[#BA7517]/40 rounded px-1 py-0.5 text-[10.5px] text-[#3D2314]">
-                          <option value="">motivo…</option>
-                          {MOTIVOS.map((mo) => <option key={mo} value={mo}>{mo}</option>)}
-                        </select>
+                  <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[10.5px] text-[#3D2314]/70">
+                    {!aberto ? (
+                      <span className="flex items-center gap-1">recebido<AjudaCampo chave="compras.docs_recebidos.item_qtd_recebida" />
+                        <span className="font-medium text-[#3D2314]">{Number(rec).toLocaleString('pt-BR')}</span>
+                        <span className="text-[#3D2314]/40">(= nota)</span>
+                        <button type="button" onClick={() => setDivAberta((m) => ({ ...m, [it.item_id]: true }))}
+                          className="inline-flex items-center gap-1 text-[#BA7517] font-medium hover:underline"><PencilLine size={12} strokeWidth={1.75} /> Registrar divergência</button>
+                        <AjudaCampo chave="compras.docs_recebidos.item_registrar_divergencia" />
                       </span>
+                    ) : (
+                      <>
+                        <span className="flex items-center gap-1">recebido<AjudaCampo chave="compras.docs_recebidos.item_qtd_recebida" />
+                          <input type="number" step="any" defaultValue={rec}
+                            onBlur={(e) => { const q = Number(e.target.value); if (q !== Number(rec)) void conferir(it.item_id, { qtd: q, motivo: Number(q) !== Number(it.quantidade) ? ex.divergencia_motivo : null }) }}
+                            className="w-16 border border-[#A32D2D]/30 rounded px-1 py-0.5 text-[11px] text-[#3D2314]" />
+                          <span className="text-[#3D2314]/45">de {Number(it.quantidade).toLocaleString('pt-BR')}</span>
+                        </span>
+                        {div ? (
+                          <span className="flex items-center gap-1 text-[#A32D2D] font-medium"><AlertTriangle size={12} strokeWidth={1.75} /> motivo<AjudaCampo chave="compras.docs_recebidos.item_divergencia_motivo" />
+                            <select defaultValue={ex.divergencia_motivo ?? ''} onChange={(e) => void conferir(it.item_id, { qtd: rec, motivo: e.target.value })}
+                              className="border border-[#A32D2D]/40 rounded px-1 py-0.5 text-[10.5px] text-[#3D2314]">
+                              <option value="">motivo…</option>
+                              {MOTIVOS.map((mo) => <option key={mo} value={mo}>{mo}</option>)}
+                            </select>
+                          </span>
+                        ) : (
+                          <button type="button" onClick={() => setDivAberta((m) => ({ ...m, [it.item_id]: false }))}
+                            className="text-[#3D2314]/50 hover:underline">cancelar</button>
+                        )}
+                      </>
                     )}
                     <label className="flex items-center gap-1 cursor-pointer">
                       <input type="checkbox" checked={ex.gera_financeiro !== false} onChange={(e) => void conferir(it.item_id, { gera: e.target.checked })} /> gera financeiro<AjudaCampo chave="compras.docs_recebidos.item_gera_financeiro" />
                     </label>
-                    {/* #5730 · CFOP de entrada editável (uso/consumo × comercialização) */}
+                    {/* #5730 · CFOP de entrada editável — define uso/consumo × comercialização (sempre visível) */}
                     <span className="flex items-center gap-1" data-testid={`nfe-cfop-entrada-${it.item_id}`}>CFOP entrada<AjudaCampo chave="compras.docs_recebidos.item_cfop_entrada" />
                       <input key={`cfe-${it.item_id}-${ex.cfop_entrada ?? ''}`} type="text" inputMode="numeric" maxLength={4}
                         defaultValue={ex.cfop_entrada ?? ''} disabled={busy} placeholder={it.cfop ? `${it.cfop[0] === '5' ? '1' : '2'}${it.cfop.slice(1)}` : '1xxx'}
@@ -704,7 +724,8 @@ export function ItensNfeRecebida({ nfeId, companyId, onChange, onConcluida }: Pr
                         onBlur={(e) => { const c = e.target.value.trim(); if (c && c !== (ex.cfop_entrada ?? '')) void setCfopEntrada(it.item_id, c) }}
                         className="w-16 border border-[#3D2314]/15 rounded px-1 py-0.5 text-[11px] text-[#3D2314] disabled:opacity-50" />
                     </span>
-                    {/* E2 · fator de conversão (CX→UN) — pergunta uma vez, vale sempre */}
+                    {/* conversão (fator CX→UN + unidade de estoque) — só quando o item MOVIMENTA estoque (tela 437) */}
+                    {mov && (
                     <span className="flex items-center gap-1" data-testid={`nfe-conversao-${it.item_id}`}>1 {ex.unidade || 'emb.'} da nota =<AjudaCampo chave="compras.docs_recebidos.item_fator_conversao" />
                       <input key={`f-${it.produto_id}-${fatorSalvo[it.produto_id ?? ''] ?? 1}`} type="number" step="any" min="0.000001"
                         defaultValue={fatorSalvo[it.produto_id ?? ''] ?? 1} data-testid={`nfe-fator-${it.item_id}`}
@@ -724,8 +745,9 @@ export function ItensNfeRecebida({ nfeId, companyId, onChange, onConcluida }: Pr
                       </select>
                       {ex.custo_unitario_real != null && <span className="text-[#3D2314]/45">custo/un divide pelo fator</span>}
                     </span>
+                    )}
                     {/* memória por fornecedor+item: CFOP/unidade/fator lembrados, sempre editáveis (nunca travam) */}
-                    {it.produto_id && (
+                    {mov && it.produto_id && (
                       <span className="basis-full flex items-center gap-1 text-[10px] text-[#3D2314]/45">
                         <History size={12} strokeWidth={1.5} className="text-[#C8941A] shrink-0" />
                         CFOP de entrada, unidade e fator ficam lembrados para este fornecedor + item e voltam nas próximas notas — troque quando precisar.
@@ -734,8 +756,8 @@ export function ItensNfeRecebida({ nfeId, companyId, onChange, onConcluida }: Pr
                   </div>
                 )
               })()}
-              {/* #2710 · preço de venda sugerido pelo markup padrão do produto (ou o geral), editável antes de gravar */}
-              {it.produto_id && it.entra_estoque !== false && (
+              {/* #2710 · preço de venda sugerido pelo markup padrão do produto — só quando o item movimenta estoque */}
+              {it.produto_id && movDe(it) && (
                 <PrecoVendaEntradaNota companyId={companyId} produtoId={it.produto_id}
                   custo={custoProdutoDaNota(extras[it.item_id]?.custo_unitario_real, it.valor_unitario, fatorSalvo[it.produto_id])}
                   motivo="Entrada da nota de compra (markup padrão)" />
@@ -743,56 +765,56 @@ export function ItensNfeRecebida({ nfeId, companyId, onChange, onConcluida }: Pr
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-1.5 mt-2">
-            {/* §2 · três destinos EXPLÍCITOS do item, um toque cada. Linguagem humana (inviolável):
-                nunca "entra_estoque", true/false. "Não movimenta estoque" é um toque, SEM produto. */}
-            <div className="flex items-center gap-1 flex-wrap" role="group" aria-label="Destino do estoque deste item">
-              <button
-                type="button" disabled={busy}
-                onClick={() => void setEntra(it.item_id, true)}
-                aria-pressed={it.entra_estoque === true}
-                title="Este item vai movimentar o estoque — escolha ou crie o produto abaixo."
-                className={
-                  'text-[11px] px-2.5 py-1 rounded-full font-medium min-h-[32px] disabled:opacity-50 ' +
-                  (it.entra_estoque === true ? 'bg-[#3F7012] text-white' : 'bg-[#E8F4DC]/60 text-[#3F7012] hover:brightness-95')
-                }
-              >📦 Vai para o estoque</button>
-              <button
-                type="button" disabled={busy}
-                onClick={() => void setEntra(it.item_id, false)}
-                aria-pressed={it.entra_estoque === false}
-                title="Uso/consumo — não movimenta o estoque. Um toque, sem precisar cadastrar produto."
-                className={
-                  'text-[11px] px-2.5 py-1 rounded-full font-medium min-h-[32px] disabled:opacity-50 ' +
-                  (it.entra_estoque === false ? 'bg-[#3D2314] text-[#FAF7F2]' : 'bg-[#3D2314]/8 text-[#3D2314]/70 hover:brightness-95')
-                }
-              >🚫 Não movimenta estoque</button>
-              {it.entra_estoque == null && (
-                <span className="text-[10.5px] px-2 py-0.5 rounded-full bg-[#FAEEDA] text-[#BA7517] font-medium">⚪ a decidir</span>
+            {/* tela 437 · decisão de estoque: PADRÃO = movimenta; UM toggle "Não movimenta estoque" (vermelho quando ativo).
+                Nada de limbo "a decidir": o item nasce movimenta, ou fora do estoque se o CFOP for de uso/consumo. */}
+            <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label="Decisão de estoque deste item">
+              {movDe(it) ? (
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#3F7012]"><Package size={14} strokeWidth={1.75} /> Movimenta estoque</span>
+              ) : (
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#A32D2D]"><Ban size={14} strokeWidth={1.75} /> Fora do estoque (uso/consumo)</span>
               )}
+              <button
+                type="button" disabled={busy}
+                onClick={() => void setEntra(it.item_id, !movDe(it))}
+                aria-pressed={!movDe(it)}
+                title={movDe(it) ? 'Marcar como uso/consumo — fica fora do estoque, sem precisar de produto' : 'Voltar a movimentar o estoque'}
+                className={
+                  'inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-full font-medium min-h-[32px] disabled:opacity-50 ' +
+                  (!movDe(it) ? 'bg-[#A32D2D] text-white' : 'border border-[#A32D2D]/35 text-[#A32D2D] hover:bg-[#FCEBEB]')
+                }
+              >{!movDe(it) ? <Check size={13} strokeWidth={2.5} /> : <Ban size={13} strokeWidth={2} />} Não movimenta estoque</button>
+              <AjudaCampo chave="compras.docs_recebidos.item_nao_movimenta" />
             </div>
-            {chipVinculo(it)}
-            {it.vinculo_origem?.startsWith('os:') && (
-              <span className="text-[10.5px] px-2 py-0.5 rounded-full bg-[#E8EEF9] text-[#2F5AA8] font-medium">✓ vinculado à OS</span>
+            {/* ações de ESTOQUE (vínculo de produto/OS) — só quando o item movimenta estoque */}
+            {movDe(it) ? (
+              <>
+                {chipVinculo(it)}
+                {it.vinculo_origem?.startsWith('os:') && (
+                  <span className="inline-flex items-center gap-1 text-[10.5px] px-2 py-0.5 rounded-full bg-[#E8EEF9] text-[#2F5AA8] font-medium"><Check size={11} strokeWidth={2.5} /> vinculado à OS</span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => { setBuscaItem(it.item_id); setQ(''); setRes([]) }}
+                  className="text-[10.5px] px-2.5 py-1 rounded-md bg-[#C8941A] text-white font-medium hover:bg-[#A87810]"
+                >
+                  {it.produto_id ? 'Trocar produto' : 'Vincular produto'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setBuscaOS(it.item_id); setQOS(''); setResOS([]) }}
+                  className="text-[10.5px] px-2.5 py-1 rounded-md border border-[#2F5AA8] text-[#2F5AA8] font-medium hover:bg-[#E8EEF9]"
+                  title="Vincular esta peça a uma OS — no faturamento da OS o estoque baixa automático"
+                >
+                  {it.vinculo_origem?.startsWith('os:') ? 'Trocar OS' : 'Vincular à OS'}
+                </button>
+              </>
+            ) : (
+              <span className="text-[10.5px] text-[#3D2314]/55">Uso/consumo ou serviço — não entra no estoque e não precisa de produto vinculado.</span>
             )}
-            <button
-              type="button"
-              onClick={() => { setBuscaItem(it.item_id); setQ(''); setRes([]) }}
-              className="text-[10.5px] px-2.5 py-1 rounded-md bg-[#C8941A] text-white font-medium hover:bg-[#A87810]"
-            >
-              {it.produto_id ? 'Trocar produto' : 'Vincular produto'}
-            </button>
-            <button
-              type="button"
-              onClick={() => { setBuscaOS(it.item_id); setQOS(''); setResOS([]) }}
-              className="text-[10.5px] px-2.5 py-1 rounded-md border border-[#2F5AA8] text-[#2F5AA8] font-medium hover:bg-[#E8EEF9]"
-              title="Vincular esta peça a uma OS — no faturamento da OS o estoque baixa automático"
-            >
-              {it.vinculo_origem?.startsWith('os:') ? 'Trocar OS' : 'Vincular à OS'}
-            </button>
           </div>
 
-          {/* COM-1 · sugestão de produto (nunca vincula sozinho — o humano confirma) */}
-          {!it.produto_id && it.sugestao && (
+          {/* COM-1 · sugestão de produto (nunca vincula sozinho — o humano confirma); só p/ item que movimenta */}
+          {movDe(it) && !it.produto_id && it.sugestao && (
             <div
               className={
                 it.auto_exato
@@ -839,7 +861,7 @@ export function ItensNfeRecebida({ nfeId, companyId, onChange, onConcluida }: Pr
               )}
             </div>
           )}
-          {!it.produto_id && !it.sugestao && (
+          {movDe(it) && !it.produto_id && !it.sugestao && (
             <div className="mt-2 flex items-center gap-2 text-[10.5px] text-[#3D2314]/60">
               <span>Nenhum parecido no seu estoque.</span>
               <button
@@ -852,7 +874,7 @@ export function ItensNfeRecebida({ nfeId, companyId, onChange, onConcluida }: Pr
               </button>
             </div>
           )}
-          {!it.produto_id && it.sugestao && (
+          {movDe(it) && !it.produto_id && it.sugestao && (
             <button
               type="button"
               disabled={busy}
@@ -863,7 +885,7 @@ export function ItensNfeRecebida({ nfeId, companyId, onChange, onConcluida }: Pr
             </button>
           )}
 
-          {buscaItem === it.item_id && (
+          {movDe(it) && buscaItem === it.item_id && (
             <div className="mt-2 rounded-md bg-white border border-[#3D2314]/10 p-2">
               <div className="flex items-center gap-1 text-[10.5px] text-[#3D2314]/55 mb-1">Buscar produto</div>
               <AjudaCampo chave="compras.docs_recebidos.item_buscar_produto" />
@@ -905,7 +927,7 @@ export function ItensNfeRecebida({ nfeId, companyId, onChange, onConcluida }: Pr
             </div>
           )}
 
-          {buscaOS === it.item_id && (
+          {movDe(it) && buscaOS === it.item_id && (
             <div className="mt-2 rounded-md bg-white border border-[#2F5AA8]/30 p-2">
               <div className="flex items-center gap-1 text-[10.5px] text-[#3D2314]/55 mb-1">Buscar ordem de serviço</div>
               <AjudaCampo chave="compras.docs_recebidos.item_buscar_os" />
@@ -1015,41 +1037,32 @@ export function ItensNfeRecebida({ nfeId, companyId, onChange, onConcluida }: Pr
           }} />
       )}
 
-      {/* #11b · ações da nota: entrada de estoque e/ou financeiro (independentes, decisão do operador) */}
+      {/* tela 437 · integração só na CONCLUSÃO: um caminho único (estoque + financeiro juntos, sem duplicar o a pagar).
+          Acabaram os botões soltos "Dar entrada" e "Enviar pro financeiro" — e, com eles, o estado "lançada mas não concluída". */}
       {msg && (
         <div className="text-[11.5px] px-3 py-2 rounded-md bg-[#E8F4DC] text-[#1B3608] border border-[#3F7012]/20">
           {msg}
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2 pt-1">
-        <button
-          type="button"
-          disabled={acaoBusy !== null}
-          onClick={() => void darEntradaEstoque()}
-          title="Movimenta o estoque só dos itens marcados 'entra no estoque' e com produto vinculado."
-          className="inline-flex items-center gap-1.5 text-[11.5px] px-3 py-1.5 rounded-md bg-[#3F7012] text-white font-medium hover:bg-[#2F5510] disabled:opacity-50 min-h-[36px]"
-        >
-          {acaoBusy === 'estoque' ? 'Dando entrada…' : '📦 Dar entrada no estoque'}
-        </button>
-        <button
-          type="button"
-          disabled={acaoBusy !== null}
-          onClick={() => void enviarFinanceiro()}
-          title="Gera as contas a pagar desta nota (duplicatas). Independente da entrada de estoque."
-          className="inline-flex items-center gap-1.5 text-[11.5px] px-3 py-1.5 rounded-md bg-[#3D2314] text-[#FAF7F2] font-medium hover:bg-[#5A3520] disabled:opacity-50 min-h-[36px]"
-        >
-          {acaoBusy === 'financeiro' ? 'Enviando…' : '💰 Enviar pro financeiro'}
-        </button>
-        {/* NFE-F0 · E1 · um clique: estoque + financeiro (atômico). Bloqueia se algum item não estiver resolvido. */}
-        <button
-          type="button"
-          disabled={acaoBusy !== null}
-          onClick={() => void concluir()}
-          title="Faz a entrada no estoque e gera o financeiro de uma vez. Exige todos os itens resolvidos (vinculados ou 'não entra')."
-          className="inline-flex items-center gap-1.5 text-[11.5px] px-3 py-1.5 rounded-md bg-[#3F7012] text-white font-medium hover:bg-[#2F5510] disabled:opacity-50 min-h-[36px]"
-        >
-          {acaoBusy === 'concluir' ? 'Concluindo…' : '✅ Concluir nota'}
-        </button>
+        {/* NFE-F0 · E1 · caminho único: dá entrada no estoque E gera o contas a pagar de uma vez (sem duplicar título ativo) */}
+        <span className="inline-flex items-center">
+          <button
+            type="button"
+            disabled={acaoBusy !== null}
+            onClick={() => void concluir()}
+            title="Dá entrada no estoque dos itens que movimentam e gera o contas a pagar da nota, de uma vez."
+            className="inline-flex items-center gap-1.5 text-[12px] px-4 py-2 rounded-md bg-[#3F7012] text-white font-semibold hover:bg-[#2F5510] disabled:opacity-50 min-h-[38px]"
+          >
+            <CheckCircle2 size={15} strokeWidth={2} /> {acaoBusy === 'concluir' ? 'Concluindo…' : 'Concluir nota'}
+          </button>
+          <AjudaCampo chave="compras.docs_recebidos.acao_concluir" />
+        </span>
+        {faltaVincular.length > 0 && (
+          <span className="text-[10.5px] text-[#BA7517]">
+            {faltaVincular.length} {faltaVincular.length === 1 ? 'item vai' : 'itens vão'} ao estoque sem produto — vincule ou marque &quot;não movimenta&quot; antes de concluir.
+          </span>
+        )}
         {/* #5730 · só aparece quando há algo a desfazer: estoque dado e/ou título lançado */}
         {(notaInfo?.lancado_pagar || ['completo', 'parcial'].includes(notaInfo?.estoque_status ?? '')) && (
           <span className="inline-flex items-center">

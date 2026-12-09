@@ -12,7 +12,9 @@
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import {
   Target, CheckCircle2, Circle, Clock, Compass, LineChart, ListChecks,
-  Map as MapIcon, Sparkles, Users, CalendarDays, FileText, Presentation, X, Plus, Trash2,
+  Map as MapIcon, Users, CalendarDays, FileText, Presentation, X, Plus, Trash2,
+  Lock, RefreshCw, TrendingUp, TrendingDown, Minus, ArrowUpRight, ExternalLink, BarChart3,
+  BookOpen, ArrowRight, Save, ClipboardList,
 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
@@ -20,6 +22,7 @@ import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { EstadoVazio, ErroAmigavel, Esqueleto } from '@/components/comum/EstadosTela'
 import { ConteudoEmBreve } from '@/components/comum/EmBreveTela'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { ROTEIRO, ENCONTROS, roteiroDa, proximaEtapa, type RoteiroEtapa } from '@/lib/planejamento/metodo'
 
 // A ajuda "?" foi semeada (migration da fundação) na rota compartilhada; aponte sempre para ela, monte onde montar.
 const AJUDA_ROTA = '/dashboard/_compartilhado/planejamento'
@@ -45,6 +48,17 @@ type CicloLer = {
   identidade: Identidade | null; diagnostico: unknown
   swot: Swot[]; ambiente: Ambiente[]; objetivos: Objetivo[]; relacoes: Relacao[]; kpis: Kpi[]; encontros: Encontro[]
 }
+
+// ---- diagnóstico automático (fn_pe_diagnostico_gerar/ler) ----
+type SeriePonto = { mes: string; valor: number | null }
+type Bloco = {
+  chave: string; titulo: string; fonte?: string | null; unidade?: string | null
+  serie: SeriePonto[]; total: number | null; media: number | null; variacao: number | null
+  dado_ate?: string | null; melhor_mes?: string | null; pior_mes?: string | null
+  status: string; leitura: string; restrito?: string | null
+  ano_anterior?: { total: number | null; variacao: number | null } | null
+}
+type DiagResult = { ok?: boolean; erro?: string; periodo_de?: string; periodo_ate?: string; gerado_em?: string; blocos?: Bloco[] }
 
 const JORNADA: { n: number; titulo: string; fase: 1 | 2 | 3; pronta: boolean }[] = [
   { n: 0, titulo: 'Preparar o ciclo', fase: 1, pronta: true },
@@ -91,6 +105,59 @@ function Campo({ chave, rotulo, children }: { chave: string; rotulo: string; chi
   )
 }
 
+// ---- diagnóstico: formatação e microvisuais (espelha fn__pe_fmt do banco; só leitura, sem IA) ----
+function fmtNum(v: number | null | undefined, u?: string | null): string {
+  if (v === null || v === undefined || Number.isNaN(Number(v))) return '—'
+  const n = Number(v)
+  const br = (x: number, d = 0) => x.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d })
+  switch (u) {
+    case 'rs': return 'R$ ' + br(Math.round(n))
+    case 'pct': return br(n, 1) + '%'
+    case 'kg': return br(Math.round(n)) + ' kg'
+    case 'cab': return br(Math.round(n)) + ' cab'
+    default: return br(Math.round(n))
+  }
+}
+function fmtData(s?: string | null): string {
+  if (!s) return '—'
+  const m = /^(\d{4})-(\d{2})(?:-(\d{2}))?/.exec(String(s))
+  if (!m) return String(s)
+  return m[3] ? `${m[3]}/${m[2]}/${m[1]}` : `${m[2]}/${m[1]}`
+}
+// Headline: taxas (%) mostram a média do período; volumes e valores mostram o acumulado de 12 meses.
+function headline(b: Bloco): { valor: number | null; legenda: string } {
+  if (b.unidade === 'pct') return { valor: b.media, legenda: 'média no período' }
+  return { valor: b.total, legenda: '12 meses' }
+}
+function Sparkline({ serie }: { serie: SeriePonto[] }) {
+  const vals = serie.map((p) => Number(p.valor) || 0)
+  if (vals.length < 2) return null
+  const max = Math.max(...vals), min = Math.min(...vals), rng = max - min || 1
+  const W = 132, H = 34, pad = 2
+  const pts = vals.map((v, i) => `${pad + (i / (vals.length - 1)) * (W - 2 * pad)},${H - pad - ((v - min) / rng) * (H - 2 * pad)}`).join(' ')
+  return (
+    <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden style={{ display: 'block' }}>
+      <polyline points={pts} fill="none" stroke="var(--ps-destaque, #C8941A)" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+// Verde/amarelo/vermelho só pelo semáforo (RD-106); seta neutra quando a variação é ~0.
+function Variacao({ v }: { v: number | null }) {
+  if (v === null || v === undefined) return null
+  const Icone = v > 0.5 ? TrendingUp : v < -0.5 ? TrendingDown : Minus
+  const cor = v > 0.5 ? 'var(--ps-semaforo-verde, #2E7D32)' : v < -0.5 ? 'var(--ps-semaforo-vermelho, #C0392B)' : 'var(--ps-texto-suave, #6B5D50)'
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: cor, fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600 }}>
+      <Icone size={15} />{v > 0 ? '+' : ''}{fmtNum(v, 'pct')}
+      <span style={{ ...suave, fontWeight: 400 }}>vs. 6 meses anteriores</span>
+    </span>
+  )
+}
+// Para blocos sem dado, um atalho para onde o número nasce (só rotas que já existem).
+const LINK_FONTE: Record<string, { rotulo: string; href: string }> = {
+  producao: { rotulo: 'Abrir o BI da planta', href: '/dashboard/industrial/bi-planta' },
+}
+
 export default function PlanejamentoView() {
   const { companyIds, selInfo } = useCompanyIds()
   const empresa = selInfo.tipo === 'empresa' && companyIds.length === 1 ? companyIds[0] : (companyIds[0] ?? null)
@@ -102,6 +169,11 @@ export default function PlanejamentoView() {
   const [etapaAtiva, setEtapaAtiva] = useState(0)
   const [reuniao, setReuniao] = useState(false)
   const [salvando, setSalvando] = useState(false)
+  const [diag, setDiag] = useState<DiagResult | null>(null)
+  const [diagCarregando, setDiagCarregando] = useState(false)
+  const [grafico, setGrafico] = useState<Bloco | null>(null)
+  const [fofaDraft, setFofaDraft] = useState<{ quadrante: Quadrante; texto: string; evidencia: unknown } | null>(null)
+  const [metodoEtapa, setMetodoEtapa] = useState<number | null>(null)
 
   const carregar = useCallback(async () => {
     if (!empresa) { setCarregando(false); return }
@@ -119,6 +191,20 @@ export default function PlanejamentoView() {
   }, [empresa])
   useEffect(() => { void carregar() }, [carregar])
 
+  // Diagnóstico automático: lê o último retrato (gera na hora se o ciclo ainda não tem um).
+  const cicloIdAtivo = dados?.ciclo?.id ?? null
+  useEffect(() => {
+    let vivo = true
+    if (!cicloIdAtivo) { setDiag(null); return }
+    setDiagCarregando(true)
+    void supabase.rpc('fn_pe_diagnostico_ler', { p_ciclo_id: cicloIdAtivo }).then(({ data, error }) => {
+      if (!vivo) return
+      setDiagCarregando(false)
+      if (!error && data) setDiag(data as DiagResult)
+    })
+    return () => { vivo = false }
+  }, [cicloIdAtivo])
+
   const cicloId = dados?.ciclo?.id ?? null
   const podeEditar = !!dados?.pode_editar
   const statusEtapa = (n: number) => dados?.etapas.find((e) => e.etapa === n)?.status ?? 'nao_iniciada'
@@ -132,6 +218,41 @@ export default function PlanejamentoView() {
     if (error) { setErro(error.message); return }
     if (r && r.ok === false) { setErro(r.erro ?? 'Não foi possível salvar.'); return }
     setMsg(okMsg); await carregar()
+  }
+
+  // Recalcula os números de 12 meses na hora (reusa os BIs no banco; respeita o papel de quem pede).
+  async function atualizarDiagnostico() {
+    if (!cicloId) return
+    setDiagCarregando(true); setErro(null); setMsg(null)
+    const { data, error } = await supabase.rpc('fn_pe_diagnostico_gerar', { p_ciclo_id: cicloId })
+    setDiagCarregando(false)
+    if (error) { setErro(error.message); return }
+    const r = data as DiagResult
+    if (r && r.ok === false) { setErro(r.erro === 'sem_permissao' ? 'Você não participa deste planejamento.' : (r.erro ?? 'Não foi possível atualizar os números.')); return }
+    setDiag(r); setMsg('Números atualizados.')
+  }
+
+  // Transforma um bloco do diagnóstico num ponto da FOFA, com a evidência e o quadrante sugerido (editável).
+  function virarFofa(b: Bloco) {
+    const h = headline(b)
+    const sugestao: Quadrante = (b.variacao ?? 0) >= 0 ? 'forca' : 'fraqueza'
+    const parte = b.variacao !== null && b.variacao !== undefined ? ` (${b.variacao > 0 ? '+' : ''}${fmtNum(b.variacao, 'pct')} vs. 6 meses)` : ''
+    setFofaDraft({
+      quadrante: sugestao,
+      texto: `${b.titulo}: ${fmtNum(h.valor, b.unidade)}${parte}`,
+      evidencia: { origem: 'diagnostico', bloco: b.chave, total: b.total, media: b.media, variacao: b.variacao, dado_ate: b.dado_ate ?? null, fonte: b.fonte ?? null },
+    })
+  }
+  async function salvarFofa() {
+    if (!fofaDraft || !cicloId) return
+    if (!fofaDraft.texto.trim()) { setErro('Escreva o ponto da FOFA.'); return }
+    await rpc('fn_pe_swot_salvar', { p_ciclo_id: cicloId, p_item: { quadrante: fofaDraft.quadrante, texto: fofaDraft.texto.trim(), evidencia: fofaDraft.evidencia, origem: 'diagnostico', status: 'aceito' } }, 'Ponto da FOFA criado a partir do diagnóstico.')
+    setFofaDraft(null)
+  }
+
+  // Grava as anotações da reunião na etapa (fn_pe_etapa_anotar → pe_etapa.observacao). rpc() recarrega o ciclo.
+  async function anotarEtapa(etapa: number, texto: string) {
+    await rpc('fn_pe_etapa_anotar', { p_ciclo_id: cicloId, p_etapa: etapa, p_texto: texto }, 'Anotações da reunião salvas.')
   }
 
   async function criarCiclo() {
@@ -171,6 +292,7 @@ export default function PlanejamentoView() {
       <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', ...suave }}>
         <b style={{ color: 'var(--ps-texto, #2A1E16)' }}>{c.nome}</b> · {c.status} · v{c.versao}
       </div>
+      <button style={botaoSec} onClick={() => setMetodoEtapa(etapaAtiva)}><BookOpen size={16} />Como fazer esta etapa</button>
       <button style={botaoSec} onClick={() => setReuniao(true)}><Presentation size={16} />Apresentar (modo reunião)</button>
       <button style={botaoSec} onClick={cadernoPdf}><FileText size={16} />Caderno do planejamento</button>
     </div>
@@ -180,6 +302,8 @@ export default function PlanejamentoView() {
     <PaginaPremium titulo="Planejamento estratégico" subtitulo="Onde estamos · Aonde queremos chegar · Como vamos chegar" ajudaChave="pe.ciclo.nome" acaoPrincipal={cabecalho}>
       {erro && <div role="alert" style={{ ...cartao, borderColor: 'var(--ps-semaforo-vermelho, #C0392B)', marginBottom: 12 }}>{erro}</div>}
       {msg && <div style={{ ...cartao, borderColor: 'var(--ps-semaforo-verde, #2E7D32)', marginBottom: 12, ...suave }}>{msg}</div>}
+
+      <ProximoPasso />
 
       {/* Stepper das 12 etapas */}
       <nav aria-label="Etapas do planejamento" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 'var(--ps-space-4, 20px)' }}>
@@ -193,7 +317,7 @@ export default function PlanejamentoView() {
                 border: `1px solid ${ativo ? 'var(--ps-destaque, #C8941A)' : 'var(--ps-borda, #ECE7E1)'}`,
                 background: ativo ? 'var(--ps-destaque, #C8941A)' : 'var(--ps-superficie, #fff)',
                 color: ativo ? '#fff' : j.pronta ? 'var(--ps-texto, #2A1E16)' : 'var(--ps-texto-suave, #6B5D50)' }}>
-              <Icone size={14} />{j.n}. {j.titulo}{!j.pronta && <span style={{ fontSize: 'var(--ps-fs-xs, 13px)', opacity: 0.8 }}> · em breve</span>}
+              <Icone size={14} />{j.n}. {j.titulo}{!j.pronta && <span style={{ fontSize: 'var(--ps-fs-xs, 13px)', opacity: 0.8 }}> · roteiro</span>}
             </button>
           )
         })}
@@ -212,8 +336,73 @@ export default function PlanejamentoView() {
           <div style={{ fontSize: 'var(--ps-fs-lg, 18px)' }}><Painel n={etapaAtiva} /></div>
         </div>
       )}
+
+      {grafico && <GraficoBloco b={grafico} aoFechar={() => setGrafico(null)} />}
+
+      <DrawerMetodo />
+
+      {fofaDraft && (
+        <div role="dialog" aria-label="Virar ponto da FOFA" style={{ position: 'fixed', inset: 0, background: 'rgba(42,30,22,.45)', zIndex: 60, display: 'grid', placeItems: 'center', padding: 16 }}>
+          <div style={{ ...cartao, maxWidth: 520, width: '100%', display: 'grid', gap: 12 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h2 style={titSecao}>Virar ponto da FOFA</h2>
+              <button style={{ ...botaoSec, border: 'none' }} onClick={() => setFofaDraft(null)}><X size={16} /></button>
+            </div>
+            <p style={suave}>Sai do diagnóstico com a evidência anexada. Ajuste o quadrante e o texto antes de salvar.</p>
+            <Campo chave="pe.swot.quadrante" rotulo="Quadrante">
+              <select style={inputBase} value={fofaDraft.quadrante} onChange={(e) => setFofaDraft({ ...fofaDraft, quadrante: e.target.value as Quadrante })}>
+                {QUADRANTES.map((qd) => <option key={qd.id} value={qd.id}>{qd.rotulo}</option>)}
+              </select>
+            </Campo>
+            <Campo chave="pe.swot.texto" rotulo="Ponto">
+              <textarea style={{ ...inputBase, minHeight: 64 }} value={fofaDraft.texto} onChange={(e) => setFofaDraft({ ...fofaDraft, texto: e.target.value })} />
+            </Campo>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button style={botaoSec} onClick={() => setFofaDraft(null)}>Cancelar</button>
+              <button style={botaoPrim} onClick={() => void salvarFofa()} disabled={salvando}><Plus size={16} />Salvar na FOFA</button>
+            </div>
+          </div>
+        </div>
+      )}
     </PaginaPremium>
   )
+
+  // Gráfico grande de um bloco (modo reunião): barras mês a mês, sem lib extra.
+  function GraficoBloco({ b, aoFechar }: { b: Bloco; aoFechar: () => void }) {
+    const vals = b.serie.map((p) => Number(p.valor) || 0)
+    const max = Math.max(...vals, 0) || 1
+    const W = 760, H = 320, padL = 8, padB = 44, padT = 8
+    const n = Math.max(vals.length, 1)
+    const bw = (W - padL * 2) / n
+    return (
+      <div role="dialog" aria-label={`Gráfico de ${b.titulo}`} style={{ position: 'fixed', inset: 0, background: 'var(--ps-fundo, #fff)', zIndex: 60, padding: 'var(--ps-space-5, 24px)', overflow: 'auto' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
+          <div>
+            <div style={{ fontSize: 'var(--ps-fs-xl, 24px)', fontWeight: 700, color: 'var(--ps-texto, #2A1E16)' }}>{b.titulo}</div>
+            <div style={suave}>{headline(b).valor !== null ? `${fmtNum(headline(b).valor, b.unidade)} · ${headline(b).legenda}` : ''}{b.fonte ? ` · fonte: ${b.fonte}` : ''} · dado até {fmtData(b.dado_ate)}</div>
+          </div>
+          <button style={botaoSec} onClick={aoFechar}><X size={16} />Fechar</button>
+        </div>
+        <div style={{ ...cartao, overflowX: 'auto' }}>
+          <svg width="100%" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Série mensal de ${b.titulo}`} style={{ minWidth: 520, maxWidth: W }}>
+            {vals.map((v, i) => {
+              const bh = ((H - padB - padT) * v) / max
+              const x = padL + i * bw
+              const mes = b.serie[i]?.mes ?? ''
+              const rot = /^(\d{4})-(\d{2})/.exec(mes)
+              return (
+                <g key={i}>
+                  <rect x={x + bw * 0.12} y={H - padB - bh} width={bw * 0.76} height={Math.max(bh, 0)} rx={3} fill="var(--ps-destaque, #C8941A)" />
+                  <text x={x + bw / 2} y={H - padB + 16} textAnchor="middle" fontSize={11} fill="var(--ps-texto-suave, #6B5D50)">{rot ? `${rot[2]}/${rot[1].slice(2)}` : ''}</text>
+                </g>
+              )
+            })}
+          </svg>
+          <div style={{ ...suave, marginTop: 8 }}><BarChart3 size={14} style={{ verticalAlign: 'text-bottom', marginRight: 4 }} />{b.leitura}</div>
+        </div>
+      </div>
+    )
+  }
 
   // =================== PAINÉIS POR ETAPA ===================
   function Painel({ n }: { n: number }) {
@@ -224,17 +413,7 @@ export default function PlanejamentoView() {
       case 3: return <EtapaMapa />
       case 4: return <EtapaMetas />
       case 11: return <EtapaPlanoAcao />
-      default: {
-        const j = JORNADA.find((x) => x.n === n)!
-        return (
-          <ConteudoEmBreve
-            icone={Sparkles}
-            resumo={`A etapa "${j.titulo}" entra na Fase ${j.fase} do planejamento, depois dos primeiros encontros.`}
-            previsao={`Fase ${j.fase}`}
-            vaiExistir={textoFuturo(n)}
-          />
-        )
-      }
+      default: return <RoteiroPainel n={n} />
     }
   }
 
@@ -275,15 +454,112 @@ export default function PlanejamentoView() {
   function EtapaDiagnostico() {
     return (
       <div style={{ display: 'grid', gap: 'var(--ps-space-5, 24px)' }}>
-        <ConteudoEmBreve
-          icone={LineChart}
-          resumo="O diagnóstico automático — receita, preço médio/kg, concentração de clientes, R$/@, abate/dia, devolução — abre com os números reais e o 'dado até' assim que a geração entrar no banco (próxima fatia)."
-          previsao="Fase 1 · parte 2 do banco"
-          vaiExistir={['Cartões por bloco com o número, a variação e a série de 12 meses', 'FOFA sugerida pela IA, com a evidência de cada item', 'Toque no número → de onde veio (BI)']}
-          hoje={[{ rotulo: 'Abrir o BI da Indústria', descricao: 'Ver os números reais hoje', href: '/dashboard/industrial/bi-planta' }]}
-        />
+        <Diagnostico12Meses />
         <EditorSwot />
         <EditorAmbiente />
+      </div>
+    )
+  }
+
+  // "Onde estamos — os últimos 12 meses": os números reais da empresa, prontos para a reunião.
+  function Diagnostico12Meses() {
+    const blocos = diag?.blocos ?? []
+    const temRetrato = diag?.ok !== false && blocos.length > 0
+    return (
+      <div style={{ display: 'grid', gap: 'var(--ps-space-3, 16px)' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--ps-space-2, 12px)', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div>
+            <h2 style={titSecao}>
+              <LineChart size={18} style={{ verticalAlign: 'text-bottom', marginRight: 6 }} />
+              Onde estamos — os últimos 12 meses
+              <AjudaCampo chave="pe.diagnostico.painel" rota={AJUDA_ROTA} />
+            </h2>
+            <p style={{ ...suave, margin: '4px 0 0' }}>
+              {temRetrato
+                ? <>Os números reais da empresa, mês a mês. Toque num cartão para ver o gráfico grande.{diag?.periodo_de && diag?.periodo_ate ? ` Período: ${fmtData(diag.periodo_de)} a ${fmtData(diag.periodo_ate)}.` : ''}</>
+                : 'Gere o retrato dos últimos 12 meses com os números reais da empresa — sem começar em planilha branca.'}
+            </p>
+          </div>
+          <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+            <button style={botaoSec} onClick={() => void atualizarDiagnostico()} disabled={diagCarregando}>
+              <RefreshCw size={15} />{diagCarregando ? 'Atualizando…' : temRetrato ? 'Atualizar números' : 'Gerar os números'}
+            </button>
+            <AjudaCampo chave="pe.diagnostico.atualizar" rota={AJUDA_ROTA} />
+          </span>
+        </div>
+
+        {diagCarregando && !temRetrato && <Esqueleto linhas={3} />}
+        {!diagCarregando && !temRetrato && (
+          <EstadoVazio
+            icone={<LineChart size={26} />}
+            titulo="Ainda não geramos o retrato de 12 meses"
+            descricao="Clique em “Gerar os números” para trazer receita, produção, pessoas e mais, já com a variação e o 'dado até'. Nada é digitado à mão."
+          />
+        )}
+
+        {temRetrato && (
+          <div style={{ display: 'grid', gap: 'var(--ps-space-3, 16px)', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))' }}>
+            {blocos.map((b) => <CartaoBloco key={b.chave} b={b} />)}
+          </div>
+        )}
+        {temRetrato && diag?.gerado_em && (
+          <p style={{ ...suave, fontSize: 'var(--ps-fs-xs, 13px)', margin: 0 }}>Retrato gerado em {fmtData(diag.gerado_em)}. Os blocos restritos só aparecem para quem decide (direção).</p>
+        )}
+      </div>
+    )
+  }
+
+  function CartaoBloco({ b }: { b: Bloco }) {
+    const restrito = b.status === 'restrito'
+    const semDado = b.status === 'sem_dado'
+    const parcial = b.status === 'parcial'
+    const h = headline(b)
+    const link = LINK_FONTE[b.chave]
+    const clicavel = !restrito && !semDado
+    return (
+      <div style={{ ...cartao, padding: 'var(--ps-space-3, 16px)', display: 'grid', gap: 8, alignContent: 'start', opacity: restrito || semDado ? 0.92 : 1 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <span style={{ fontWeight: 600, color: 'var(--ps-texto, #2A1E16)', fontSize: 'var(--ps-fs-sm, 14px)' }}>{b.titulo}</span>
+          {restrito && <Lock size={14} style={{ color: 'var(--ps-texto-suave, #6B5D50)' }} aria-label="Restrito à direção" />}
+        </div>
+
+        {restrito && <div style={{ ...suave }}>Restrito à direção. Peça a quem decide para abrir o planejamento.</div>}
+
+        {semDado && (
+          <div style={{ display: 'grid', gap: 6 }}>
+            <div style={{ ...suave }}>{b.leitura || 'Sem dado no período para este bloco.'}</div>
+            {link && <a href={link.href} style={{ ...botaoSec, textDecoration: 'none', width: 'fit-content' }}><ExternalLink size={14} />{link.rotulo}</a>}
+          </div>
+        )}
+
+        {clicavel && (
+          <button type="button" onClick={() => setGrafico(b)} aria-label={`Ver o gráfico de ${b.titulo}`}
+            style={{ display: 'grid', gap: 6, textAlign: 'left', border: 'none', background: 'transparent', padding: 0, cursor: 'pointer', width: '100%' }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
+              <span style={{ fontFamily: 'var(--ps-font-title), system-ui, sans-serif', fontSize: 'var(--ps-fs-xl, 24px)', fontWeight: 700, color: 'var(--ps-texto, #2A1E16)' }}>{fmtNum(h.valor, b.unidade)}</span>
+              <Sparkline serie={b.serie} />
+            </div>
+            <div style={{ ...suave, fontSize: 'var(--ps-fs-xs, 13px)' }}>{h.legenda}{b.unidade !== 'pct' && b.media !== null ? ` · média/mês ${fmtNum(b.media, b.unidade)}` : ''}</div>
+            <Variacao v={b.variacao} />
+          </button>
+        )}
+
+        {clicavel && b.leitura && <div style={{ ...suave }}>{b.leitura}</div>}
+
+        <div style={{ ...suave, fontSize: 'var(--ps-fs-xs, 13px)', display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+          {!restrito && <span>dado até {fmtData(b.dado_ate)}</span>}
+          {b.fonte && <span>· fonte: {b.fonte}</span>}
+          {parcial && <span style={{ color: 'var(--ps-semaforo-amarelo, #B8860B)' }}>· parcial</span>}
+        </div>
+
+        {clicavel && podeEditar && (
+          <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+            <button style={{ ...botaoSec, padding: '5px 10px', fontSize: 'var(--ps-fs-xs, 13px)' }} onClick={() => virarFofa(b)}>
+              <ArrowUpRight size={14} />Virar ponto da FOFA
+            </button>
+            <AjudaCampo chave="pe.diagnostico.virar_fofa" rota={AJUDA_ROTA} />
+          </span>
+        )}
       </div>
     )
   }
@@ -522,6 +798,110 @@ export default function PlanejamentoView() {
           vaiExistir={['Por objetivo, "Nova iniciativa" 5W2H ligada automaticamente ao objetivo e ao indicador', 'A lista das ações do objetivo, com status e atraso']}
           hoje={[{ rotulo: 'Abrir o plano de ação', descricao: 'Registrar iniciativas e ações 5W2H agora', href: '/dashboard/_compartilhado/plano-acao' }]}
         />
+      </div>
+    )
+  }
+
+  // Card "Próximo passo": a primeira etapa ainda não concluída, com atalho para o roteiro e para a etapa.
+  function ProximoPasso() {
+    const concluidas = (dados!.etapas ?? []).filter((e) => e.status === 'concluida').map((e) => e.etapa)
+    const prox = proximaEtapa(concluidas)
+    return (
+      <div style={{ ...cartao, marginBottom: 12, display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between', borderColor: 'var(--ps-destaque, #C8941A)' }}>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+          <ArrowRight size={18} style={{ color: 'var(--ps-destaque, #C8941A)', marginTop: 2 }} />
+          <div>
+            <div style={{ ...suave, fontSize: 'var(--ps-fs-xs, 13px)', textTransform: 'uppercase', letterSpacing: .3 }}>Próximo passo</div>
+            <div style={{ fontWeight: 600, color: 'var(--ps-texto, #2A1E16)' }}>{prox.n}. {prox.titulo}</div>
+            <div style={suave}>{prox.paraQueServe}</div>
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button style={botaoSec} onClick={() => setMetodoEtapa(prox.n)}><BookOpen size={15} />Como fazer</button>
+          <button style={botaoPrim} onClick={() => setEtapaAtiva(prox.n)}>Ir para a etapa</button>
+        </div>
+      </div>
+    )
+  }
+
+  // Corpo do roteiro (reaproveitado no painel da etapa e no drawer "Como fazer esta etapa").
+  function RoteiroCorpo({ r, compacto }: { r: RoteiroEtapa; compacto: boolean }) {
+    const enc = ENCONTROS.find((e) => e.etapas.includes(r.n))
+    const Linha = ({ rotulo, children }: { rotulo: string; children: ReactNode }) => (
+      <div>
+        <div style={{ ...suave, fontSize: 'var(--ps-fs-xs, 13px)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: .3 }}>{rotulo}</div>
+        <div style={{ color: 'var(--ps-texto, #2A1E16)', fontSize: 'var(--ps-fs-sm, 14px)' }}>{children}</div>
+      </div>
+    )
+    return (
+      <div style={{ display: 'grid', gap: 12 }}>
+        {!compacto && <h2 style={titSecao}><BookOpen size={18} style={{ verticalAlign: 'text-bottom', marginRight: 6 }} />Como fazer: {r.titulo}</h2>}
+        <div style={{ display: 'grid', gap: 10, gridTemplateColumns: compacto ? '1fr' : 'repeat(auto-fit, minmax(220px, 1fr))' }}>
+          <Linha rotulo="Para que serve">{r.paraQueServe}</Linha>
+          <Linha rotulo="Quem participa">{r.quemParticipa}</Linha>
+          <Linha rotulo="Tempo">{r.tempo}</Linha>
+          {enc && <Linha rotulo="Encontro">{enc.codigo} · {enc.titulo}</Linha>}
+        </div>
+        <Linha rotulo="O que o sistema traz"><ul style={{ margin: '2px 0', paddingLeft: 18 }}>{r.oQueOSistemaTraz.map((t, i) => <li key={i}>{t}</li>)}</ul></Linha>
+        <Linha rotulo="Passo a passo"><ol style={{ margin: '2px 0', paddingLeft: 18, display: 'grid', gap: 2 }}>{r.passoAPasso.map((t, i) => <li key={i}>{t}</li>)}</ol></Linha>
+        <Linha rotulo="Perguntas para o grupo"><ul style={{ margin: '2px 0', paddingLeft: 18 }}>{r.perguntas.map((t, i) => <li key={i}>{t}</li>)}</ul></Linha>
+        <Linha rotulo="O que sai daqui"><ul style={{ margin: '2px 0', paddingLeft: 18 }}>{r.oQueSai.map((t, i) => <li key={i}>{t}</li>)}</ul></Linha>
+        <Linha rotulo="Pronto para avançar quando">{r.prontoQuando}</Linha>
+        <Linha rotulo="Exemplo por ramo"><ul style={{ margin: '2px 0', paddingLeft: 18, display: 'grid', gap: 2 }}>{r.exemplos.map((e, i) => <li key={i}><b>{e.ramo}:</b> {e.texto}</li>)}</ul></Linha>
+        {r.metodo && <div style={{ ...suave, fontSize: 'var(--ps-fs-xs, 13px)', borderTop: '1px solid var(--ps-borda, #ECE7E1)', paddingTop: 6 }}>Base do método: {r.metodo}</div>}
+      </div>
+    )
+  }
+
+  // Drawer lateral "Como fazer esta etapa" — abre em qualquer etapa, sem sair da tela.
+  function DrawerMetodo() {
+    if (metodoEtapa === null) return null
+    const r = roteiroDa(metodoEtapa)
+    return (
+      <div role="dialog" aria-label="Como fazer esta etapa" onClick={() => setMetodoEtapa(null)}
+        style={{ position: 'fixed', inset: 0, background: 'rgba(42,30,22,.45)', zIndex: 60, display: 'flex', justifyContent: 'flex-end' }}>
+        <div onClick={(e) => e.stopPropagation()} style={{ width: 'min(460px, 100%)', height: '100%', background: 'var(--ps-superficie, #fff)', overflow: 'auto', padding: 'var(--ps-space-4, 20px)', boxShadow: '-8px 0 24px rgba(0,0,0,.12)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+            <div style={{ fontWeight: 700, color: 'var(--ps-texto, #2A1E16)' }}>Roteiro da etapa</div>
+            <button style={{ ...botaoSec, border: 'none' }} onClick={() => setMetodoEtapa(null)}><X size={16} /></button>
+          </div>
+          {r ? <RoteiroCorpo r={r} compacto /> : <div style={suave}>Roteiro em preparação para esta etapa.</div>}
+        </div>
+      </div>
+    )
+  }
+
+  // Painel das etapas cujo editor rico ainda não chegou: roteiro completo + anotações da reunião.
+  function RoteiroPainel({ n }: { n: number }) {
+    const r = roteiroDa(n)
+    const futuro = textoFuturo(n)
+    return (
+      <div style={{ display: 'grid', gap: 'var(--ps-space-4, 20px)' }}>
+        {r && <RoteiroCorpo r={r} compacto={false} />}
+        <EditorAnotacoes etapa={n} />
+        <div style={{ ...cartao, padding: 'var(--ps-space-3, 16px)', background: 'var(--ps-fundo, #fff)' }}>
+          <div style={{ ...suave, fontWeight: 600, marginBottom: 4 }}>Quando o editor desta etapa chegar</div>
+          <ul style={{ margin: 0, paddingLeft: 18, ...suave }}>{futuro.map((t, i) => <li key={i}>{t}</li>)}</ul>
+          <p style={{ ...suave, fontSize: 'var(--ps-fs-xs, 13px)', margin: '6px 0 0' }}>Até lá, conduza pelo roteiro acima e registre o combinado nas anotações — nada se perde.</p>
+        </div>
+      </div>
+    )
+  }
+
+  // Anotações da reunião desta etapa (fn_pe_etapa_anotar). Salvas no ciclo e levadas ao caderno.
+  function EditorAnotacoes({ etapa }: { etapa: number }) {
+    const atual = dados!.etapas.find((e) => e.etapa === etapa)?.observacao ?? ''
+    const [txt, setTxt] = useState(atual)
+    useEffect(() => { setTxt(atual) }, [atual])
+    return (
+      <div>
+        <h3 style={{ ...titSecao, fontSize: 'var(--ps-fs-md, 16px)' }}><ClipboardList size={16} style={{ verticalAlign: 'text-bottom', marginRight: 6 }} />Anotações da reunião</h3>
+        <p style={suave}>O que o grupo combinou nesta etapa. Fica salvo no ciclo e entra no caderno do planejamento.</p>
+        <Campo chave="pe.etapa.anotacao" rotulo="Anotações desta etapa">
+          <textarea style={{ ...inputBase, minHeight: 120 }} value={txt} onChange={(e) => setTxt(e.target.value)} disabled={!podeEditar}
+            placeholder="Ex.: decidimos focar em reduzir a devolução; responsável: qualidade; revisar no próximo encontro." />
+        </Campo>
+        {podeEditar && <div style={{ marginTop: 8 }}><button style={botaoPrim} onClick={() => void anotarEtapa(etapa, txt)} disabled={salvando}><Save size={15} />Salvar anotações</button></div>}
       </div>
     )
   }

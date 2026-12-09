@@ -8,8 +8,12 @@
 --   3) SEMENTE SÓ-DEMO (guardada por companies.is_demo): liga 1 PI à campanha "Verão 2026" da DEMO P&M
 --      para a tela provar o número de ponta a ponta (não toca nenhum dado de cliente real).
 -- Aditiva: nenhuma coluna removida, nenhuma estrutura alterada; só CREATE OR REPLACE da função + ajuda + seed demo.
+-- SUPERSET da #7893/contato-herdado (migration 20261211070045): preserva contato, responsavel_id e
+-- responsavel_nome que o rollup da main já devolve (edição vem preenchida) — esta migration recria a MESMA
+-- função e aplica DEPOIS na ordem do ledger, então precisa manter todas as colunas vivas e só ACRESCENTAR
+-- n_pis/pi_comissao e a comissão do PI na receita/resultado.
 
--- 1) Rollup agora soma a comissão de agência dos PIs ligados -------------------------------------------
+-- 1) Rollup agora soma a comissão de agência dos PIs ligados (mantendo contato/responsável) ------------
 CREATE OR REPLACE FUNCTION public.fn_agency_campanhas_rollup(p_company_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -24,7 +28,8 @@ BEGIN
   SELECT COALESCE(jsonb_agg(row_to_json(t)::jsonb ORDER BY t.inicio DESC NULLS LAST, t.nome), '[]'::jsonb)
     INTO v_arr
   FROM (
-    SELECT c.id, c.nome, c.cliente_id, c.inicio, c.fim, c.status, c.objetivo,
+    SELECT c.id, c.nome, c.cliente_id, c.inicio, c.fim, c.status, c.objetivo, c.contato, c.responsavel_id,
+           COALESCE(NULLIF(btrim(ru.full_name), ''), ru.email)        AS responsavel_nome,
            COALESCE(c.orcamento, 0)                                   AS orcamento,
            cl.nome                                                    AS cliente_nome,
            COALESCE(j.n_jobs, 0)                                      AS n_jobs,
@@ -38,6 +43,7 @@ BEGIN
            COALESCE(j.horas_realizadas, 0)                            AS horas_realizadas
     FROM agency_campanhas c
     LEFT JOIN agency_clientes cl ON cl.id = c.cliente_id
+    LEFT JOIN users ru ON ru.id = c.responsavel_id
     LEFT JOIN LATERAL (
       SELECT count(*)                                              AS n_jobs,
              sum(COALESCE(jb.valor_job, 0))                        AS receita,
@@ -79,7 +85,7 @@ UPDATE public.erp_ajuda_campo
    SET para_que_serve = 'Receita (jobs + comissão dos PIs) menos o custo dos jobs ligados — o lucro das campanhas.'
  WHERE chave = 'pm.campanhas.kpi_resultado';
 UPDATE public.erp_ajuda_campo
-   SET para_que_serve = 'Soma do valor dos jobs mais a comissão de agência dos PIs de mídia ligados à campanha.'
+   SET para_que_serve = 'Soma do valor dos jobs mais a comissão de agência dos PIs de mídia ligados.'
  WHERE chave = 'pm.campanhas.col_receita';
 UPDATE public.erp_ajuda_campo
    SET para_que_serve = 'Receita (jobs + comissão dos PIs) menos o custo dos jobs da campanha.'
