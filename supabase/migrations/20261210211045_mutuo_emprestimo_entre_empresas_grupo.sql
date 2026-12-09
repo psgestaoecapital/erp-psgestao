@@ -186,16 +186,20 @@ ALTER TABLE public.erp_mutuo_ciencia  ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.erp_mutuo_texto_legal  ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.erp_mutuo_iof_aliquota  ENABLE ROW LEVEL SECURITY;
 
+-- AJUSTE revisor 1 (Eng. Chefe 08/12): policies só de LEITURA (FOR SELECT). Toda GRAVAÇÃO passa
+-- pelas RPCs SECURITY DEFINER (fn_mutuo_registrar/devolver/converter/iof_confirmar), que exigem a
+-- ciência legal e o acesso aos dois lados. Policy de escrita direta furaria o card de ciência.
 DROP POLICY IF EXISTS erp_mutuo_rw ON public.erp_mutuo;
-CREATE POLICY erp_mutuo_rw ON public.erp_mutuo
-  USING (empresa_mutuante_id IN (SELECT get_user_company_ids()) OR empresa_mutuaria_id IN (SELECT get_user_company_ids()) OR is_admin())
-  WITH CHECK (empresa_mutuante_id IN (SELECT get_user_company_ids()) OR empresa_mutuaria_id IN (SELECT get_user_company_ids()) OR is_admin());
+DROP POLICY IF EXISTS erp_mutuo_ro ON public.erp_mutuo;
+CREATE POLICY erp_mutuo_ro ON public.erp_mutuo
+  FOR SELECT
+  USING (empresa_mutuante_id IN (SELECT get_user_company_ids()) OR empresa_mutuaria_id IN (SELECT get_user_company_ids()) OR is_admin());
 
 DROP POLICY IF EXISTS erp_mutuo_parcela_rw ON public.erp_mutuo_parcela;
-CREATE POLICY erp_mutuo_parcela_rw ON public.erp_mutuo_parcela
+DROP POLICY IF EXISTS erp_mutuo_parcela_ro ON public.erp_mutuo_parcela;
+CREATE POLICY erp_mutuo_parcela_ro ON public.erp_mutuo_parcela
+  FOR SELECT
   USING (mutuo_id IN (SELECT m.id FROM public.erp_mutuo m
-            WHERE m.empresa_mutuante_id IN (SELECT get_user_company_ids()) OR m.empresa_mutuaria_id IN (SELECT get_user_company_ids())) OR is_admin())
-  WITH CHECK (mutuo_id IN (SELECT m.id FROM public.erp_mutuo m
             WHERE m.empresa_mutuante_id IN (SELECT get_user_company_ids()) OR m.empresa_mutuaria_id IN (SELECT get_user_company_ids())) OR is_admin());
 
 DROP POLICY IF EXISTS erp_mutuo_ciencia_ro ON public.erp_mutuo_ciencia;
@@ -211,7 +215,7 @@ CREATE POLICY erp_mutuo_iof_aliquota_ro ON public.erp_mutuo_iof_aliquota FOR SEL
 
 REVOKE ALL ON TABLE public.erp_mutuo, public.erp_mutuo_parcela, public.erp_mutuo_ciencia,
                      public.erp_mutuo_texto_legal, public.erp_mutuo_iof_aliquota FROM anon, PUBLIC;
-GRANT SELECT, INSERT, UPDATE ON TABLE public.erp_mutuo, public.erp_mutuo_parcela TO authenticated;
+GRANT SELECT ON TABLE public.erp_mutuo, public.erp_mutuo_parcela TO authenticated;
 GRANT SELECT ON TABLE public.erp_mutuo_ciencia, public.erp_mutuo_texto_legal, public.erp_mutuo_iof_aliquota TO authenticated;
 
 -- ============================================================================
@@ -222,14 +226,18 @@ GRANT SELECT ON TABLE public.erp_mutuo_ciencia, public.erp_mutuo_texto_legal, pu
 --     Como fn_psgc_recalcular_dre_mes já faz DELETE das linhas do mês antes de
 --     reconstruir, aqui é só INSERT (sem conflito).
 -- ============================================================================
--- ci-sem-guarda: fn_psgc_mutuo_recalcular — helper de ETL da DRE (mesma classe de fn_psgc_recalcular_dre_mes, que a chama):
--- só recomputa agregados de psgc_dre para a empresa/mês já escopados pelo chamador; não é ação de usuário e não grava dado de cliente.
+-- AJUSTE revisor 3 (Eng. Chefe 08/12): helper de ETL da DRE na MESMA classe do chamador
+-- fn_psgc_recalcular_dre_mes → SECURITY INVOKER (a RLS de psgc_dre vale para o usuário; não é
+-- mais ação privilegiada que grava a DRE de qualquer empresa). Idempotente: apaga o bloco 'MUT'
+-- do mês antes de reinserir, senão uma 2ª chamada estoura o idx_dre_unique_v3.
 CREATE OR REPLACE FUNCTION public.fn_psgc_mutuo_recalcular(p_company_id uuid, p_ano integer, p_mes integer)
-RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $fn$
+RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path = public AS $fn$
 DECLARE v_ini date; v_fim date;
 BEGIN
   v_ini := make_date(p_ano, p_mes, 1);
   v_fim := (v_ini + interval '1 month - 1 day')::date;
+  -- idempotência: remove o bloco MUT do mês antes de reconstruir (2ª chamada não estoura o unique)
+  DELETE FROM psgc_dre WHERE company_id=p_company_id AND ano=p_ano AND mes=p_mes AND psgc_codigo='MUT';
   -- COMPETÊNCIA
   INSERT INTO psgc_dre (company_id, ano, mes, ln_id, ln_nome, psgc_codigo, valor, qtd_lancamentos, source, regime)
   SELECT p_company_id, p_ano, p_mes, NULL, NULL, 'MUT', SUM(v), SUM(q), 'etl_mutuo', 'competencia'
@@ -655,10 +663,16 @@ BEGIN
   IF v_grp_mut IS NULL OR v_grp_mur IS NULL THEN RETURN jsonb_build_object('ok',false,'erro','empresa_sem_grupo'); END IF;
   IF v_grp_mut <> v_grp_mur THEN RETURN jsonb_build_object('ok',false,'erro','empresas_de_grupos_diferentes'); END IF;
 
+  -- AJUSTE revisor 2 (Eng. Chefe 08/12): gravação cross-tenant só com acesso aos DOIS lados (ou admin).
+  -- O registro lança o "a receber" numa empresa e o "a pagar" na outra e recalcula a DRE das duas; com
+  -- acesso a um lado só, nada é gravado. O status 'aguardando_confirmacao' fica no CHECK, sem uso.
   v_acesso_mut := (v_mutuante IN (SELECT get_user_company_ids())) OR is_admin();
   v_acesso_mur := (v_mutuaria IN (SELECT get_user_company_ids())) OR is_admin();
-  IF NOT (v_acesso_mut OR v_acesso_mur) THEN RETURN jsonb_build_object('ok',false,'erro','sem_acesso'); END IF;
-  v_status := CASE WHEN v_acesso_mut AND v_acesso_mur THEN 'ativo' ELSE 'aguardando_confirmacao' END;
+  IF NOT (v_acesso_mut AND v_acesso_mur) THEN
+    RETURN jsonb_build_object('ok',false,'erro','sem_acesso_dos_dois_lados',
+      'mensagem','Para registrar o empréstimo, você precisa ter acesso às duas empresas (quem empresta e quem recebe), porque o sistema lança o ''a receber'' numa e o ''a pagar'' na outra. Peça a quem administra a outra empresa para registrar, ou para liberar seu acesso.');
+  END IF;
+  v_status := 'ativo';
 
   -- Ciência legal OBRIGATÓRIA: versão vigente e hash conferem (prova do texto exibido).
   IF v_versao IS NULL OR v_hash IS NULL THEN RETURN jsonb_build_object('ok',false,'erro','ciencia_obrigatoria'); END IF;
@@ -757,8 +771,10 @@ BEGIN
   IF v_uid IS NULL THEN RETURN jsonb_build_object('ok',false,'erro','sem_usuario'); END IF;
   SELECT * INTO v_m FROM erp_mutuo WHERE id=p_mutuo_id;
   IF v_m.id IS NULL THEN RETURN jsonb_build_object('ok',false,'erro','mutuo_nao_encontrado'); END IF;
-  IF NOT ((v_m.empresa_mutuante_id IN (SELECT get_user_company_ids())) OR (v_m.empresa_mutuaria_id IN (SELECT get_user_company_ids())) OR is_admin()) THEN
-    RETURN jsonb_build_object('ok',false,'erro','sem_acesso'); END IF;
+  -- AJUSTE revisor 2: devolver baixa os dois lados → exige acesso às DUAS empresas (ou admin).
+  IF NOT (((v_m.empresa_mutuante_id IN (SELECT get_user_company_ids())) AND (v_m.empresa_mutuaria_id IN (SELECT get_user_company_ids()))) OR is_admin()) THEN
+    RETURN jsonb_build_object('ok',false,'erro','sem_acesso_dos_dois_lados',
+      'mensagem','Para devolver o empréstimo, você precisa ter acesso às duas empresas (quem emprestou e quem recebeu), porque a baixa acontece nas duas. Peça a quem administra a outra empresa para liberar seu acesso.'); END IF;
   IF v_m.status = 'quitado' THEN RETURN jsonb_build_object('ok',true,'ja_quitado',true); END IF;
   IF v_m.status = 'cancelado' THEN RETURN jsonb_build_object('ok',false,'erro','mutuo_cancelado'); END IF;
 
@@ -846,8 +862,10 @@ BEGIN
   SELECT group_id, COALESCE(nome_fantasia,razao_social,'empresa') INTO v_grp_b, v_nome_mur FROM companies WHERE id=v_mutuaria;
   IF v_grp_a IS NULL OR v_grp_b IS NULL OR v_grp_a <> v_grp_b THEN RETURN jsonb_build_object('ok',false,'erro','empresas_de_grupos_diferentes'); END IF;
 
-  IF NOT ((v_mutuante IN (SELECT get_user_company_ids())) OR (v_mutuaria IN (SELECT get_user_company_ids())) OR is_admin()) THEN
-    RETURN jsonb_build_object('ok',false,'erro','sem_acesso'); END IF;
+  -- AJUSTE revisor 2: converter cria "a receber" num lado e "a pagar" no outro → exige acesso aos DOIS (ou admin).
+  IF NOT (((v_mutuante IN (SELECT get_user_company_ids())) AND (v_mutuaria IN (SELECT get_user_company_ids()))) OR is_admin()) THEN
+    RETURN jsonb_build_object('ok',false,'erro','sem_acesso_dos_dois_lados',
+      'mensagem','Para converter em mútuo, você precisa ter acesso às duas empresas (quem empresta e quem recebe), porque o sistema cria o par ''a receber''/''a pagar'' nas duas. Peça a quem administra a outra empresa para registrar, ou para liberar seu acesso.'); END IF;
 
   IF v_versao IS NULL OR v_hash IS NULL THEN RETURN jsonb_build_object('ok',false,'erro','ciencia_obrigatoria'); END IF;
   IF NOT EXISTS (SELECT 1 FROM erp_mutuo_texto_legal WHERE versao=v_versao AND hash=v_hash AND vigente) THEN
@@ -926,8 +944,10 @@ BEGIN
   IF p_valor_iof IS NULL OR p_valor_iof <= 0 THEN RETURN jsonb_build_object('ok',false,'erro','valor_invalido'); END IF;
   SELECT * INTO v_m FROM erp_mutuo WHERE id=p_mutuo_id;
   IF v_m.id IS NULL THEN RETURN jsonb_build_object('ok',false,'erro','mutuo_nao_encontrado'); END IF;
-  IF NOT ((v_m.empresa_mutuante_id IN (SELECT get_user_company_ids())) OR (v_m.empresa_mutuaria_id IN (SELECT get_user_company_ids())) OR is_admin()) THEN
-    RETURN jsonb_build_object('ok',false,'erro','sem_acesso'); END IF;
+  -- AJUSTE revisor 2: o IOF lança "a pagar" no mutuante e recalcula a DRE → exige acesso aos DOIS lados (ou admin).
+  IF NOT (((v_m.empresa_mutuante_id IN (SELECT get_user_company_ids())) AND (v_m.empresa_mutuaria_id IN (SELECT get_user_company_ids()))) OR is_admin()) THEN
+    RETURN jsonb_build_object('ok',false,'erro','sem_acesso_dos_dois_lados',
+      'mensagem','Para confirmar o IOF, você precisa ter acesso às duas empresas do mútuo. Peça a quem administra a outra empresa para liberar seu acesso.'); END IF;
 
   v_venc := COALESCE(p_vencimento, v_m.data_contrato + 30);
   INSERT INTO erp_pagar (company_id, descricao, categoria, valor, data_emissao, data_competencia, data_vencimento, status)
