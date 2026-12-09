@@ -11,12 +11,15 @@
 //     encosta neles) → culpada isolada, sem rodada extra de @pos.
 //  2. AMBÍGUO (mais de uma PR, ou nenhuma): devolve o PLANO de bisseção em metades pela ordem de merge — a metade A é a
 //     que o guardião reverte primeiro (com a migration de volta), roda o @pos e segue para a metade que mantém o vermelho.
-//     Com o lote de no máximo 3 (LOTE_CRITICAS_MAX), o pior caso são 2 rodadas de @pos.
+//     Com o lote de no máximo 5 (LOTE_CRITICAS_MAX, CEO 09/12 18:11; era 3), o pior caso são 3 rodadas de @pos
+//     (ceil(log2 5)) — `rodadas_max` na saída.
 // Entrada (stdin, JSON): { prs: [{ n, arquivos: string[], sql: string }] (ordem de merge), specs: string[] }
-// Saída: { culpada: number|null, suspeitas: number[], plano: number[][], motivo }
+// Saída: { culpada: number|null, suspeitas: number[], plano: number[][], motivo, rodadas_max }
 
 export type PrLote = { n: number; arquivos: string[]; sql: string }
-export type Bissecao = { culpada: number | null; suspeitas: number[]; plano: number[][]; motivo: string }
+export type Bissecao = { culpada: number | null; suspeitas: number[]; plano: number[][]; motivo: string; rodadas_max?: number }
+// rodadas de @pos no PIOR caso para isolar 1 culpada entre k suspeitas por metades: ceil(log2 k) (5 → 3, 3 → 2, 1 → 0)
+export const rodadasPiorCaso = (k: number): number => (k <= 1 ? 0 : Math.ceil(Math.log2(k)))
 
 // palavras que não dizem a área (estrutura de pasta, verbos SQL, genéricos do produto)
 const RUIDO = new Set(['e2e', 'jornadas', 'aceitacao', 'spec', 'src', 'app', 'dashboard', 'supabase', 'migrations', 'sql', 'ts', 'tsx',
@@ -33,6 +36,10 @@ const idsDoSql = (sql: string): string => sql.replace(/\/\*[\s\S]*?\*\//g, ' ').
   .match(/\b(?:table|function|view|into|update|from|on)\s+(?:if\s+(?:not\s+)?exists\s+)?(?:public\.)?"?([a-z0-9_]+)/gi)?.join(' ') ?? ''
 
 export function bissecaoLote(prs: PrLote[], specs: string[]): Bissecao {
+  const r = bissecaoLoteBase(prs, specs)
+  return { ...r, rodadas_max: r.culpada !== null ? 0 : rodadasPiorCaso(r.suspeitas.length) }
+}
+function bissecaoLoteBase(prs: PrLote[], specs: string[]): Bissecao {
   const ordem = prs.map((p) => p.n)
   const metades = (l: number[]): number[][] => { const k = Math.ceil(l.length / 2); return [l.slice(0, k), l.slice(k)].filter((x) => x.length) }
   if (prs.length === 0) return { culpada: null, suspeitas: [], plano: [], motivo: 'lote vazio — sem PR com migration desde o último @pos verde' }

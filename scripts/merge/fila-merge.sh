@@ -301,7 +301,7 @@ bissecar_lote() {
   if [ -n "$culpada" ]; then
     texto="🔎 **Fila de merge — bisseção do lote de críticas (Frente D):** o @pos da main falhou (run $run). **Culpada isolada: #$culpada** — $linha. Reverter SÓ ela (código + migration que devolve o estado) com \`conserto-main\`; as inocentes continuam publicadas."
   else
-    texto="🔎 **Fila de merge — bisseção do lote de críticas (Frente D):** o @pos da main falhou (run $run) e a culpada não ficou isolada pela área — $linha. **Plano:** $(jq -r '[.plano[] | "[" + (map("#\(.)") | join(", ")) + "]"] | join(" → ")' <<< "$res") (reverter a 1ª metade com a migration de volta, rodar o @pos e seguir para a metade que mantém o vermelho)."
+    texto="🔎 **Fila de merge — bisseção do lote de críticas (Frente D):** o @pos da main falhou (run $run) e a culpada não ficou isolada pela área — $linha. **Plano:** $(jq -r '[.plano[] | "[" + (map("#\(.)") | join(", ")) + "]"] | join(" → ")' <<< "$res") (reverter a 1ª metade com a migration de volta, rodar o @pos e seguir para a metade que mantém o vermelho; pior caso $(jq -r '.rodadas_max // "?"' <<< "$res") rodada(s) de @pos)."
   fi
   log "bisseção (@pos $run): $linha"
   # sem PR para marcar (head sem PR), só registra no log: sem marca persistente, não reenvia tarefa a cada rodada
@@ -1310,12 +1310,12 @@ LOTE_MIG_CRIT_MAX=${LOTE_MIG_CRIT_MAX:-10}   # item B (CEO 25/11): era 5; sobe p
 # FRENTE D (CEO 08/12 21:59, caixa 34644ae5 · Eng. Chefe 744cc3b6) — atrás de vars.LOTE_CRITICAS_ATIVO, DESLIGADA por
 # padrão (o Eng. Chefe liga depois de revisar). LIGADA: (1) o SOLO deixa de ser por CATEGORIA (critica-solo.ts) e passa a
 # ser pelo que a migration FAZ (critica-solo-lote.ts: escrita em dado real fora de is_demo/catálogo, ou remoção/mudança de
-# estrutura — DROP/ALTER TYPE/RENAME; dúvida → SOLO); (2) o lote de críticas bateláveis cai para LOTE_CRITICAS_MAX (3)
+# estrutura — DROP/ALTER TYPE/RENAME; dúvida → SOLO); (2) o lote de críticas bateláveis cai para LOTE_CRITICAS_MAX (5 — CEO 09/12 18:11; era 3)
 # por @pos, que roda a suíte COMPLETA (migration crítica → escopo full); (3) @pos do lote VERMELHO → bisseção automática
 # (bissecao-lote.ts: isola a culpada pela área ou devolve o plano em metades), comentada 1× por run e enviada ao guardião.
 # DESLIGADA: nada muda (critica-solo.ts + LOTE_MIG_CRIT_MAX, como hoje).
 LOTE_CRITICAS_ATIVO=${LOTE_CRITICAS_ATIVO:-0}
-LOTE_CRITICAS_MAX=${LOTE_CRITICAS_MAX:-3}
+LOTE_CRITICAS_MAX=${LOTE_CRITICAS_MAX:-5}   # CEO 09/12 18:11: até 5 críticas por @pos (≤ LOTE_MIG_MAX 6; bisseção ≤ 3 rodadas)
 [ "$LOTE_CRITICAS_ATIVO" = 1 ] && LOTE_MIG_CRIT_MAX=$LOTE_CRITICAS_MAX
 lote_mig_n=0; lote_mig_crit_n=0; lote_mig_sqls=()
 # Eng. Chefe 11/11: PISO de versão RESERVADO na rodada. A renumeração automática calcula a versão nova a partir da
