@@ -38,6 +38,11 @@ interface DobroRow {
   conciliado_por: string | null
 }
 
+interface Evidencia {
+  codigo?: string
+  ocorrencias?: { data?: string; valor?: number }[]
+}
+
 const brl = (v: number) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const ddmm = (s?: string | null) => (s ? s.split('T')[0].split('-').reverse().slice(0, 2).join('/') : '—')
 
@@ -51,6 +56,7 @@ export default function RevisaoDuplicados({
   const [abrirDobro, setAbrirDobro] = useState(false)
   const [dobro, setDobro] = useState<DobroRow[] | null>(null)
   const [carregandoDobro, setCarregandoDobro] = useState(false)
+  const [instaveis, setInstaveis] = useState<{ conta: string; desde: string; evidencia: Evidencia | null }[]>([])
 
   const carregar = useCallback(async () => {
     if (!companyId) return
@@ -67,6 +73,24 @@ export default function RevisaoDuplicados({
     const rows = (data ?? []) as (MovRevisar & { lote_id: string })[]
     setPossiveis(rows.filter((r) => r.status === 'possivel_duplicado'))
     setAgendados(rows.filter((r) => r.status === 'agendado'))
+
+    // Contas cujo banco reaproveita o código do lançamento: a repetição é decidida pelo conteúdo (P0 duplicidade zero).
+    const { data: marcas } = await supabase
+      .from('conciliacao_conta_codigo_instavel')
+      .select('conta_bancaria_id,detectado_em,evidencia')
+      .eq('company_id', companyId)
+    const lista = (marcas ?? []) as { conta_bancaria_id: string | null; detectado_em: string; evidencia: Evidencia | null }[]
+    if (lista.length === 0) { setInstaveis([]); return }
+    const ids = lista.map((m) => m.conta_bancaria_id).filter((x): x is string => !!x)
+    const { data: contas } = ids.length
+      ? await supabase.from('erp_banco_contas').select('id,nome').in('id', ids)
+      : { data: [] as { id: string; nome: string }[] }
+    const nomes = new Map(((contas ?? []) as { id: string; nome: string }[]).map((c) => [c.id, c.nome]))
+    setInstaveis(lista.map((m) => ({
+      conta: (m.conta_bancaria_id && nomes.get(m.conta_bancaria_id)) || 'Cartão',
+      desde: m.detectado_em,
+      evidencia: m.evidencia,
+    })))
   }, [companyId, loteId])
 
   useEffect(() => { void carregar() }, [carregar])
@@ -115,6 +139,21 @@ export default function RevisaoDuplicados({
       {erro && (
         <div style={{ background: '#FBEAEA', border: '1px solid #E0A3A3', color: '#A32D2D', borderRadius: 8, padding: '8px 12px', fontSize: 13, marginBottom: 8 }}>{erro}</div>
       )}
+
+      {instaveis.map((c) => {
+        const oc = c.evidencia?.ocorrencias ?? []
+        const exemplo = c.evidencia?.codigo && oc.length >= 2
+          ? ` (o código ${c.evidencia.codigo} veio em ${ddmm(oc[0]?.data)} · ${brl(Number(oc[0]?.valor ?? 0))} e em ${ddmm(oc[1]?.data)} · ${brl(Number(oc[1]?.valor ?? 0))})`
+          : ''
+        return (
+          <div key={c.conta + c.desde} style={{ background: 'var(--ps-superficie, #FAF7F2)', border: '1px solid var(--ps-borda, rgba(61,35,20,0.15))', borderRadius: 10, padding: '10px 14px', marginBottom: 10, fontSize: 13, color: 'var(--ps-texto, #3D2314)', display: 'flex', alignItems: 'flex-start', gap: 6 }}>
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <strong>{c.conta}</strong>: o banco reaproveita o código dos lançamentos{exemplo}. Desde {ddmm(c.desde)}, nesta conta, o que for igual ao que já existe (data, valor, entrada/saída e descrição) vai direto para Ignorados.
+            </span>
+            <AjudaCampo chave="conciliacao.conta_codigo_instavel" />
+          </div>
+        )
+      })}
 
       {possiveis.length > 0 && (
         <div style={{ background: '#FFF8E7', border: '1px solid #E6C66A', borderRadius: 10, padding: 14, marginBottom: 10 }}>
