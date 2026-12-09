@@ -543,18 +543,23 @@ export default function DocumentosRecebidosPage() {
               </Link>
               <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.acao_mutirao" />
             </span>
-            {/* NFE-F3 · §1 · sincronizar manifestação (só leitura, nada à SEFAZ) */}
-            <span className="inline-flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => void sincronizarManifestacao()}
-                title="Lê o resumo DF-e e atualiza o status de manifestação. Não envia nada à SEFAZ (o outro sistema faz a manifestação)."
-                className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-[#3D2314]/15 text-[12px] font-medium text-[#3D2314]/70 hover:bg-[#3D2314]/5 min-h-[44px]"
-              >
-                <RefreshCw size={14} /> Sincronizar manifestação
-              </button>
-              <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.acao_sincronizar" />
-            </span>
+            {/* NFE-F3 · §1 · sincronizar manifestação (só leitura, nada à SEFAZ).
+                AJUSTE tela 437 · só aparece quando a ciência é MANUAL (auto_ciencia=false). Com ciência
+                automática o "Buscar agora" (Distribuição DF-e) já dá ciência sozinho, então o botão é
+                redundante e fica escondido. Render condicional (não visibility) p/ os demais reflow sem buraco. */}
+            {!autoCiencia && (
+              <span className="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => void sincronizarManifestacao()}
+                  title="Lê o resumo DF-e e atualiza o status de manifestação. Não envia nada à SEFAZ (o outro sistema faz a manifestação)."
+                  className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-[#3D2314]/15 text-[12px] font-medium text-[#3D2314]/70 hover:bg-[#3D2314]/5 min-h-[44px]"
+                >
+                  <RefreshCw size={14} /> Sincronizar manifestação
+                </button>
+                <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.acao_sincronizar" />
+              </span>
+            )}
             {/* nfe-recebida-upload-xml · sobe o XML do fornecedor sem esperar a SEFAZ (cria a nota se preciso) */}
             <span className="inline-flex items-center gap-1">
               <UploadXmlRecebidaButton companyId={empresaUnica} onDone={() => void carregar()} />
@@ -563,7 +568,7 @@ export default function DocumentosRecebidosPage() {
               <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.acao_upload_xml" />
             </span>
             {/* PART B · buscar a nota pela CHAVE DE ACESSO (44 dígitos) — bloco coeso "buscar por chave":
-                ícone-lupa de abertura + campo + divisor sutil + ação "Puxar nota", na mesma altura (44px) das
+                ícone-lupa de abertura + campo + divisor sutil + ação "Buscar nota", na mesma altura (44px) das
                 demais ações do topo. Lê como um grupo único, não encaixado à força (AJUSTE tela 437). */}
             <span className="inline-flex items-center gap-1">
               <div className="inline-flex items-center gap-1.5 h-[44px] pl-2.5 pr-1.5 rounded-lg border border-[#3D2314]/15 bg-white">
@@ -589,7 +594,7 @@ export default function DocumentosRecebidosPage() {
                   className="inline-flex items-center gap-1 text-[12px] font-medium text-[#A77A12] hover:text-[#8A5A00] disabled:opacity-40 whitespace-nowrap"
                 >
                   {puxandoChave && <Loader2 className="animate-spin" size={13} />}
-                  {puxandoChave ? 'Puxando…' : 'Puxar nota'}
+                  {puxandoChave ? 'Buscando…' : 'Buscar nota'}
                 </button>
                 <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.buscar_por_chave" />
               </div>
