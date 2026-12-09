@@ -63,6 +63,7 @@ BEGIN
   IF p_company_id <> v_mm THEN
     RAISE EXCEPTION 'Importador histórico OMIE: habilitado apenas para a M.M (cutover Fase 3). company_id=%', p_company_id;
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM companies WHERE id = v_mm) THEN RETURN; END IF;  -- empresa ausente (banco novo/cópia): não grava
   IF p_modelo IS NULL OR length(p_modelo) <> 2 THEN
     RAISE EXCEPTION 'cModelo deve ter 2 caracteres (ex.: 99 NFS-e, 55 NF-e, 65 NFC-e). Informado: %', p_modelo;
   END IF;
@@ -125,6 +126,7 @@ BEGIN
   IF p_company_id <> v_mm THEN
     RAISE EXCEPTION 'ETL histórico OMIE: habilitado apenas para a M.M (cutover Fase 3). company_id=%', p_company_id;
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM companies WHERE id = v_mm) THEN RETURN; END IF;  -- empresa ausente (banco novo/cópia): não grava
 
   IF EXISTS (SELECT 1 FROM omie_imports WHERE company_id = p_company_id AND import_type = 'notas_99') THEN
     WITH j AS (
