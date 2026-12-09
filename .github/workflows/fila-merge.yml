@@ -123,6 +123,15 @@ jobs:
           FILA_MERGE_TOKEN: ${{ secrets.FILA_MERGE_TOKEN }}
         run: |
           [ -n "$FILA_MERGE_TOKEN" ] || { echo "::error::segredo FILA_MERGE_TOKEN ausente — sem ele o merge não dispara o deploy-migrations. Peça ao CEO."; exit 1; }
+      # FRENTE B (rodada < 1 min): cache ENTRE RODADAS do que só depende do conteúdo (arquivos e classificação da migration
+      # por head SHA; "ativa até" das PRs antigas). Restaura o mais recente; salva um novo no fim (chave única por run).
+      # Escopo da main: o código da PR nunca grava neste cache (a fila roda o código da main).
+      - name: Restaurar o cache entre rodadas
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/fila-cache
+          key: fila-cache-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: fila-cache-
       - name: Processar a fila (uma PR por vez)
         id: rodada
         timeout-minutes: 8
@@ -139,7 +148,15 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           FILA_REDISPARO_ARQ: /tmp/fila-redisparo
+          FILA_CACHE_DIR: /tmp/fila-cache
         run: scripts/merge/fila-merge.sh
+      - name: Salvar o cache entre rodadas
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/fila-cache
+          key: fila-cache-${{ github.run_id }}-${{ github.run_attempt }}
       # FRENTE C — FILA QUE SE REACORDA (Eng. Chefe 744cc3b6/c3a500fd; desenho do redisparo reaproveitado da #8193): se a
       # rodada PUBLICOU ou parou no meio (estourou o tempo), ainda há PR Ready elegível, não há outra rodada queued/pending
       # e a cota do PAT está acima de 1000, espera 60–90 s (debounce) e dispara a própria fila (workflow_dispatch) 1×.

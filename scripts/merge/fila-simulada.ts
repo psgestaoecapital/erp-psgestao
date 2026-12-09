@@ -35,11 +35,12 @@ export type PrSimulada = {
   okSocio?: 'atual' | 'antigo' // OK de sócio no banco (fn_pr_aprovacao_valida): 'atual' casa com o patch-id atual; 'antigo' é de versão vencida (CEO 30/11)
   titulo?: string              // título da PR (RD-107/RADAR na frente da fila, CEO 05/12/07/12); padrão: `PR N`
   corpo?: string               // corpo/body da PR (a detecção RD-107/RADAR olha título + corpo); padrão: ''
+  ativoEm?: string             // FRENTE B: data (ISO) do último commit do AUTOR (o merge da main feito pela fila é sempre recente e não conta)
 }
 // Estado do @pos-migration da main (janela da linha-de-base, CEO 15/10). Com conclusion='failure', a fila lê o log do
 // job falho e compara os specs com a linha-de-base (FILA_POS_BASELINE).
 export type PosMain = { conclusion?: 'success' | 'failure' | 'cancelled'; specs?: string[]; headPr?: number }
-export type Rodada = { log: string; escritas: string[]; status: number; curl: string[] }
+export type Rodada = { log: string; escritas: string[]; status: number; curl: string[]; chamadas: string[] }
 
 export function comFilaSimulada<T>(fn: (rodar: (prs: PrSimulada[], mainOcupada?: boolean, cota?: number, env?: Record<string, string>, posMain?: PosMain) => Rodada) => T): T {
   const raiz = mkdtempSync(join(tmpdir(), 'fila-gate-'))
@@ -112,6 +113,11 @@ esac
         const coments = [...(p.comentarios ?? [])]
         if (p.autorizada) coments.push(`MERGE AUTORIZADO #${p.n} — gilberto-revisor · patch-id ${pid[p.n]}`)
         put(`${R}/issues/${p.n}/comments`, coments.map((body) => ({ body })))
+        // FRENTE B (inatividade): comentários com data (os do autor/revisor na criação; um aviso da fila recente, que não conta)
+        put(`${R}/issues/${p.n}/comments?per_page=100`, [...coments.map((body) => ({ body, created_at: '2026-10-07T10:00:00Z' })),
+          { body: '🚫 **Fila de merge:** aviso\n<!-- fila:x -->', created_at: '2026-10-24T12:00:00Z' }])
+        put(`${R}/pulls/${p.n}/commits?per_page=100`, [{ commit: { message: `feat: PR ${p.n}`, committer: { date: p.ativoEm ?? '2026-10-07T09:00:00Z' } } },
+          { commit: { message: `Merge branch 'main' into pr${p.n}`, committer: { date: '2026-10-24T12:00:00Z' } } }])
         put(`${R}/pulls/${p.n}`, { number: p.n, title: p.titulo ?? `PR ${p.n}`, body: p.corpo ?? '', draft: !!p.draft, mergeable: p.mergeavel === undefined ? true : p.mergeavel, base: { ref: 'main' },
           head: { sha: sha[p.n], repo: { full_name: 'o/r' } }, labels: labels.map((name) => ({ name })) })
         const arq = p.migration ? `${(p.migrationBaixa ? 20261001000000 : 20261009000000) + p.n}_m.sql` : ''
@@ -181,15 +187,16 @@ esac
       // Padrão: agora DEPOIS da janela da via revisada (reaberta CEO 22/10 até 2026-10-23T20:00:00Z) e sem publicações na
       // última hora, para os gates existentes verem o comportamento normal. Os testes da janela/ritmo passam FILA_AGORA_EPOCH / FILA_PUB_HORA em envExtra.
       // MERGEAVEL_ESPERA_S=0: o mergeable lido do fixture é fixo; a fila relê sem dormir (conserto-esteira 09/12)
-      const envPadrao = { FILA_AGORA_EPOCH: String(Math.floor(Date.UTC(2026, 9, 25) / 1000)), FILA_PUB_HORA: '0', MERGEAVEL_ESPERA_S: '0' }
+      const envPadrao = { FILA_AGORA_EPOCH: String(Math.floor(Date.UTC(2026, 9, 25) / 1000)), FILA_PUB_HORA: '0', MERGEAVEL_ESPERA_S: '0', FILA_INATIVA_DIAS: '0' }
       const r = spawnSync('bash', [SCRIPT_FILA], { cwd: w, encoding: 'utf8',
         env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FX: fx, GH_TOKEN: 'x', REPO: 'o/r', GITHUB_STEP_SUMMARY: '', ...envPadrao, ...envExtra } })
       const log = `${r.stdout}${r.stderr}`
       if (r.status !== 0) console.error(log)
-      const escritas = readFileSync(join(fx, 'chamadas.log'), 'utf8').split('\n').filter((l) => l && !l.startsWith('GET '))
+      const chamadas = readFileSync(join(fx, 'chamadas.log'), 'utf8').split('\n').filter(Boolean)
+      const escritas = chamadas.filter((l) => !l.startsWith('GET '))
       let curl: string[] = []
       try { curl = readFileSync(join(fx, 'curl.log'), 'utf8').split('\n').filter(Boolean) } catch { /* sem curl nesta rodada */ }
-      return { log, escritas, status: r.status ?? 1, curl }
+      return { log, escritas, status: r.status ?? 1, curl, chamadas }
     }
     return fn(rodar)
   } finally {

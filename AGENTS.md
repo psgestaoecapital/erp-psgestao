@@ -350,6 +350,16 @@ Depois do merge: veredito `@pos-migration`, Gold nas telas tocadas e prova leve 
   com `pull_request_target` (etiquetar-revisao, acionar-revisor, registrar-entrega, aceitacao-etiqueta) também estão
   bloqueados; religar = liberar o evento na política de eventos do Actions do repositório (decisão do CEO). Gate:
   `check-fila-se-reacorda.ts`.
+  **Rodada < 1 min (FRENTE B, Eng. Chefe 09/12):** a rodada de 09/12 18:52Z levou 454 s (107 de 114 PRs ~3,8 s cada só
+  para concluir "espera o @pos"). Agora: cache ENTRE rodadas (`actions/cache` de `/tmp/fila-cache`, `FILA_CACHE_DIR`) da
+  lista de arquivos e da classificação da migration por head SHA + etiquetas + comentários (qualquer mudança recalcula; só
+  grava crítica=0 ou autorização ok PRESA ao patch-id do comentário do revisor — outro patch-id recalcula); estado da main
+  (deploy/@pos) lido 1× por rodada; revisada sem NENHUM sinal de autorização sai antes das contas caras (mesmo aviso).
+  **A fila NUNCA converte PR em rascunho** (mudar a PR de outro Code é decisão do CEO): PR Ready criada há > 14 dias sem
+  commit do autor nem comentário fora da fila ("parada") só ganha a saída antecipada barata — é avaliada a fundo 1× a cada
+  `FILA_PARADA_REAVALIAR_MIN` (30) min ou a cada EVENTO (commit/etiqueta/comentário na PR, ou mudança no último run do
+  deploy/@pos da main: a autorizada que espera a vez publica assim que a main libera). Nunca saem cedo: conserto-main,
+  legislação (RD-107/RADAR, NR-, eSocial, NF-e, NFS-e, SPED, Reforma no título), FILA_FRENTE. Gate: `check-fila-rodada-rapida.ts`.
   Precisa do segredo `FILA_MERGE_TOKEN` (PAT): merge com o `GITHUB_TOKEN` não dispara o `deploy-migrations`.
   Com a fila, o Code não roda `gh pr merge` à mão para PR que está nela.
   **Esteira contínua (CEO 22/10, com o CEO presente):** a aceitação e2e **NÃO é mais porteiro do merge** — ela é **sempre
