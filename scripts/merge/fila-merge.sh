@@ -218,6 +218,59 @@ escalar_pos_novo() {
   acionar_autor_pos "$pr" "$novos" "$run"
 }
 
+# FRENTE D — bisseção automática do LOTE DE CRÍTICAS (CEO 08/12 21:59, caixa 34644ae5), só com LOTE_CRITICAS_ATIVO=1.
+# NÃO mexe na main: um `git revert` de PR com migration apaga o arquivo e deixa o deploy-migrations vermelho (o db push vê
+# versão remota sem arquivo), e não desfaz o que rodou no banco. A bisseção ISOLA a culpada com os dados que já existem:
+# o lote = PRs com migration publicadas desde o último @pos VERDE (git log da main), os specs que falharam (anotações do
+# check-run) e o SQL/arquivos de cada PR → bissecao-lote.ts. Resultado: comentário 1× por run na PR do head do @pos (ou na
+# culpada) + tarefa ao guardião (gilberto-esteira) com a culpada ou o plano de metades. A fila segue SEGURANDO as críticas.
+bissecar_lote() {
+  local run=$1 hsha base pr specs json res linha h s n prs_json='[]' arqs sql culpada alvo texto
+  # 1× por rodada (estado_main roda para cada PR com migration) e 1× por run entre rodadas (marca no comentário)
+  [ -f "$TMPF/bissecao-$run" ] && return 0; : > "$TMPF/bissecao-$run"
+  hsha=$(api "repos/$REPO/actions/runs/$run" --jq '.head_sha' 2> /dev/null || true)
+  [ -n "$hsha" ] || { log "bisseção: não li o head do @pos $run — guardião bissecta à mão"; return 0; }
+  pr=$(api "repos/$REPO/commits/$hsha/pulls" --jq '.[0].number // empty' 2> /dev/null || true)
+  alvo=${pr:-}
+  if [ -n "$alvo" ] && comentarios "$alvo" | grep -qF "<!-- fila:bissecao-$run -->"; then return 0; fi
+  base=$(api "repos/$REPO/actions/workflows/aceitacao-pos-migration.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty' 2> /dev/null || true)
+  if [ -n "$base" ] && git cat-file -e "$base^{commit}" 2> /dev/null && git cat-file -e "$hsha^{commit}" 2> /dev/null; then
+    while IFS=$'\t' read -r h s; do
+      n=$(sed -nE 's/^.* \(#([0-9]+)\)$/\1/p' <<< "$s"); [ -n "$n" ] || continue
+      arqs=$(git show --name-only --format= "$h" 2> /dev/null | jq -R . | jq -sc . 2> /dev/null || echo '[]')
+      sql=$(git show --format= "$h" -- supabase/migrations 2> /dev/null | sed -n 's/^+//p' | grep -v '^++' || true)
+      prs_json=$(jq -c --argjson n "$n" --argjson a "$arqs" --arg q "$sql" '. + [{n: $n, arquivos: $a, sql: $q}]' <<< "$prs_json")
+    done < <(git log --reverse --format='%H%x09%s' "$base..$hsha" -- supabase/migrations 2> /dev/null)
+  fi
+  specs=$(pos_specs_falhos "$run" | jq -R . | jq -sc 'map(select(. != ""))' 2> /dev/null || echo '[]')
+  json=$(jq -nc --argjson p "$prs_json" --argjson s "${specs:-[]}" '{prs: $p, specs: $s}')
+  res=$(npx --yes tsx "$(dirname "${BASH_SOURCE[0]}")/bissecao-lote.ts" <<< "$json" 2> /dev/null || true)
+  [ -n "$res" ] || res='{"culpada":null,"suspeitas":[],"plano":[],"motivo":"bisseção sem resposta — guardião bissecta à mão"}'
+  culpada=$(jq -r '.culpada // empty' <<< "$res" 2> /dev/null || true)
+  [ -n "$culpada" ] && alvo=$culpada
+  linha="lote $(jq -r '[.prs[].n | "#\(.)"] | join(", ")' <<< "$json") · specs: $(jq -r '.specs | join(" ")' <<< "$json") · $(jq -r '.motivo' <<< "$res")"
+  if [ -n "$culpada" ]; then
+    texto="🔎 **Fila de merge — bisseção do lote de críticas (Frente D):** o @pos da main falhou (run $run). **Culpada isolada: #$culpada** — $linha. Reverter SÓ ela (código + migration que devolve o estado) com \`conserto-main\`; as inocentes continuam publicadas."
+  else
+    texto="🔎 **Fila de merge — bisseção do lote de críticas (Frente D):** o @pos da main falhou (run $run) e a culpada não ficou isolada pela área — $linha. **Plano:** $(jq -r '[.plano[] | "[" + (map("#\(.)") | join(", ")) + "]"] | join(" → ")' <<< "$res") (reverter a 1ª metade com a migration de volta, rodar o @pos e seguir para a metade que mantém o vermelho)."
+  fi
+  log "bisseção (@pos $run): $linha"
+  # sem PR para marcar (head sem PR), só registra no log: sem marca persistente, não reenvia tarefa a cada rodada
+  [ -n "$alvo" ] || return 0
+  comentarios "$alvo" | grep -qF "<!-- fila:bissecao-$run -->" && return 0
+  comentar "$alvo" "$texto
+<!-- fila:bissecao-$run -->"
+  [ "$COMENTOU" = 1 ] || return 0   # comentário falhou (rate limit): tenta tudo de novo na próxima rodada
+  printf '%s\n' "\"<!-- fila:bissecao-$run -->\"" >> "$TMPF/c-$alvo"
+  [ -n "${SUPABASE_URL:-}" ] && [ -n "${SUPABASE_SERVICE_ROLE_KEY:-}" ] || return 0
+  curl -fsS -X POST "$SUPABASE_URL/rest/v1/rpc/fn_agente_mensagem_enviar" \
+    -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" -H 'Content-Type: application/json' \
+    -d "$(jq -nc --arg assunto "bisseção do lote de críticas — @pos run $run" --arg corpo "$texto Run: https://github.com/$REPO/actions/runs/$run" --arg ep "fila-merge · bisseção Frente D (@pos run $run)" \
+          '{p_para:"gilberto-esteira", p_de:"eng_chefe", p_tipo:"tarefa", p_assunto:$assunto, p_corpo:$corpo, p_requer_ok_ceo:false, p_enviado_por:$ep}')" \
+    > /dev/null 2>&1 || log "bisseção: não consegui enviar a tarefa ao guardião (fn_agente_mensagem_enviar) — Eng. Chefe, acione à mão"
+  return 0
+}
+
 # (a) Estado da main para PR COM migration. $1 = via (rapida | revisada). Ecoa: livre | esperar:<motivo>
 # MODELO CEO 21/10 ("produto novo na produção, crítico no banco de testes"):
 #   - VIA RÁPIDA (Mundo 1 = produto novo, migration ADITIVA não-crítica): gate é SÓ o deploy-migrations (PRODUÇÃO, a
@@ -257,6 +310,9 @@ estado_main() {
         # vermelho sem spec de teste identificado (falha de infra/ambiente): fail-closed, bloqueia
         echo "esperar:@pos da main VERMELHO sem spec de teste identificado (run $id) — bloqueia (janela CEO 15/10)"; return
       fi
+      # FRENTE D (LOTE_CRITICAS_ATIVO=1): bisseção automática do lote — isola a culpada pela área ou devolve o plano em
+      # metades; comenta 1× por run e manda ao guardião. Continua SEGURANDO as críticas (nada afrouxa).
+      [ "$LOTE_CRITICAS_ATIVO" = 1 ] && bissecar_lote "$id" >&2
       echo "esperar:@pos-migration da main VERMELHO (run $id) — reverter a PR culpada"; return;;
   esac
   # cancelado / pulado / estourou tempo: não é vermelho. A última migration da main já teve run verde?
@@ -1065,6 +1121,16 @@ merges=0
 # DDL de estrutura em objeto existente. Gate: check-fila-lote-critico.ts.
 LOTE_MIG_MAX=${LOTE_MIG_MAX:-6}
 LOTE_MIG_CRIT_MAX=${LOTE_MIG_CRIT_MAX:-10}   # item B (CEO 25/11): era 5; sobe p/ 10 (só críticas BATELÁVEIS; SOLO segue 1 por @pos)
+# FRENTE D (CEO 08/12 21:59, caixa 34644ae5 · Eng. Chefe 744cc3b6) — atrás de vars.LOTE_CRITICAS_ATIVO, DESLIGADA por
+# padrão (o Eng. Chefe liga depois de revisar). LIGADA: (1) o SOLO deixa de ser por CATEGORIA (critica-solo.ts) e passa a
+# ser pelo que a migration FAZ (critica-solo-lote.ts: escrita em dado real fora de is_demo/catálogo, ou remoção/mudança de
+# estrutura — DROP/ALTER TYPE/RENAME; dúvida → SOLO); (2) o lote de críticas bateláveis cai para LOTE_CRITICAS_MAX (3)
+# por @pos, que roda a suíte COMPLETA (migration crítica → escopo full); (3) @pos do lote VERMELHO → bisseção automática
+# (bissecao-lote.ts: isola a culpada pela área ou devolve o plano em metades), comentada 1× por run e enviada ao guardião.
+# DESLIGADA: nada muda (critica-solo.ts + LOTE_MIG_CRIT_MAX, como hoje).
+LOTE_CRITICAS_ATIVO=${LOTE_CRITICAS_ATIVO:-0}
+LOTE_CRITICAS_MAX=${LOTE_CRITICAS_MAX:-3}
+[ "$LOTE_CRITICAS_ATIVO" = 1 ] && LOTE_MIG_CRIT_MAX=$LOTE_CRITICAS_MAX
 lote_mig_n=0; lote_mig_crit_n=0; lote_mig_sqls=()
 # Eng. Chefe 11/11: PISO de versão RESERVADO na rodada. A renumeração automática calcula a versão nova a partir da
 # última da MAIN, mas a main NÃO reflete as versões que a própria rodada já atribuiu aos ramos de outras PRs. Logo duas
@@ -1171,7 +1237,10 @@ for n in $fila; do
           n_critica_solo=1
         else
           solo_b64=$(base64 -w0 < "$TMPF/mig/$n.sql" 2> /dev/null || base64 < "$TMPF/mig/$n.sql" 2> /dev/null | tr -d '\n')
-          solo_json=$({ grep -vE '^supabase/migrations/.*\.sql$' <<< "$arquivos"; printf 'supabase/migrations/_lote_%s.sql\t%s\n' "$n" "$solo_b64"; } | npx --yes tsx "$(dirname "${BASH_SOURCE[0]}")/critica-solo.ts" 2> /dev/null)
+          # FRENTE D: com LOTE_CRITICAS_ATIVO=1 o SOLO é decidido pelo que a migration FAZ (critica-solo-lote.ts); desligada, por categoria (como hoje)
+          solo_classif=critica-solo.ts; [ "$LOTE_CRITICAS_ATIVO" = 1 ] && solo_classif=critica-solo-lote.ts
+          solo_json=$({ grep -vE '^supabase/migrations/.*\.sql$' <<< "$arquivos"; printf 'supabase/migrations/_lote_%s.sql\t%s\n' "$n" "$solo_b64"; } | npx --yes tsx "$(dirname "${BASH_SOURCE[0]}")/$solo_classif" 2> /dev/null)
+          [ "$LOTE_CRITICAS_ATIVO" = 1 ] && log "#$n: Frente D — $(jq -r '.motivo // "classificador sem resposta → SOLO"' <<< "$solo_json" 2> /dev/null)"
           # viés de segurança: SÓ é batelável (não-solo) quando o classificador diz .solo==false EXPLÍCITO. Ausente,
           # saída vazia (crash) ou qualquer dúvida → SOLO. (Não use `.solo // true`: no jq, `false // true` vale true.)
           [ "$(jq -r 'if .solo == false then "nao" else "sim" end' <<< "$solo_json" 2> /dev/null)" = nao ] || n_critica_solo=1
