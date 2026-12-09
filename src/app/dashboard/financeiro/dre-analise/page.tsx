@@ -10,6 +10,7 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
+import { RodapeMutuo } from '@/components/financeiro/RodapeMutuo'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
 import { fmtMoedaDre } from '@/lib/formatoMoedaDre'
@@ -358,6 +359,7 @@ function Inner() {
           </>
         )}
         <div style={{ fontSize: 11, color: MUT }}>Os números vêm da mesma fonte do DRE Consolidado (fn_psgc_dre_horizontal) — batem 1:1 com a tela do DRE.</div>
+        <RodapeMutuo />
       </div>
     </div>
   )

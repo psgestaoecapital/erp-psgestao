@@ -22,6 +22,15 @@ export function planoDeEnvio(alvo: AlvoEnvio): PlanoEnvio {
 export const ACAO_AUDIT_LINK = 'ACESSO_LINK_ENVIADO'
 export const VALIDADE_CONVITE_DIAS = 14
 
+// LGPD (CEO 09/12): nunca repetir o e-mail inteiro em texto que pode ser encaminhado (WhatsApp) nem em rótulo.
+// Máscara fixa "p***@dominio" — a 1ª letra + 3 asteriscos (não vaza o tamanho do usuário).
+export function mascararEmail(email: string | null | undefined): string {
+  const e = (email ?? '').trim()
+  const at = e.indexOf('@')
+  if (at <= 0) return e
+  return `${e[0]}***${e.slice(at)}`
+}
+
 export interface UltimoEnvio { em: string; por: string | null }
 
 export function textoUltimoEnvio(e: UltimoEnvio | null | undefined): string | null {

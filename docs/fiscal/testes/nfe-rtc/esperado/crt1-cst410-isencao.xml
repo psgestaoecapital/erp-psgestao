@@ -1,0 +1,25 @@
+<!-- Referência (fragmento det) — CRT 1 Simples Nacional, CST 410 (isenção / desoneração). PL_010i v1.02.
+     ESQUELETO ESTRUTURAL: isenção não gera IBS/CBS a recolher; no Simples o grupo `gTribSN`
+     (minOccurs=0 em TTribNFe) é OMITIDO — grupo válido mínimo CST + cClassTrib. O Simples (CRT 1) usa
+     gTribSN, nunca o `choice` gIBSCBS. cClassTrib = A CONFIRMAR: tabela do Anexo III publicada na aba
+     "Documentos" > "Diversos" do Portal Nacional da NF-e (não vem no PDF da NT v1.60) — placeholder
+     \d{6}, não é valor legal. Se a NT v1.60 exigir gTribSN com alíquota 0, ajustar quando o Anexo entrar. -->
+<det nItem="1">
+  <prod>
+    <cProd>DEMO-S410</cProd>
+    <xProd>Produto DEMO (Simples, isenção)</xProd>
+    <NCM>00000000</NCM>
+    <CFOP>5102</CFOP>
+    <uCom>UN</uCom>
+    <qCom>1.0000</qCom>
+    <vUnCom>100.0000000000</vUnCom>
+    <vProd>100.00</vProd>
+  </prod>
+  <imposto>
+    <IBSCBS>
+      <CST>410</CST>
+      <cClassTrib>410000</cClassTrib><!-- A CONFIRMAR: cClassTrib por CST só no Anexo III (Portal/Diversos) -->
+      <!-- gTribSN OMITIDO (minOccurs=0): isenção/desoneração no Simples = A CONFIRMAR na NT v1.60. -->
+    </IBSCBS>
+  </imposto>
+</det>

@@ -6,7 +6,13 @@
 // Backend: fn_psgc_dre_horizontal (espelha a aritmética de fn_psgc_dre_consolidada).
 
 import DREHorizontal from '@/components/financeiro/DREHorizontal'
+import { RodapeMutuo } from '@/components/financeiro/RodapeMutuo'
 
 export default function Page() {
-  return <DREHorizontal />
+  return (
+    <>
+      <DREHorizontal />
+      <div className="mx-auto max-w-6xl px-4"><RodapeMutuo /></div>
+    </>
+  )
 }
