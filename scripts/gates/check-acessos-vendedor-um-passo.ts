@@ -30,9 +30,11 @@ req(/if \(ehVendedor && !codigoVend\)/.test(page), 'Adicionar pessoa: código ob
 req(/p_vendedor_codigo: ehVendedor \? codigoVend : null/.test(page) && /p_papel_slug: papelSlug \|\| null/.test(page), 'Adicionar pessoa: envia papel_slug + vendedor_codigo')
 req(/fn_com_vendedor_acesso_salvar[\s\S]*p_user_id: uid/.test(page), 'Adicionar pessoa (já tem login): aplica o código num passo')
 req(/Adicionar e enviar acesso/.test(page), 'botão único "Adicionar e enviar acesso"')
-req(/wa\.me\/\?text=/.test(page), 'convite: link por WhatsApp')
+// CEO 09/12: WhatsApp e "copiar link" vivem no cartão ProximoPasso (reusado por pessoa, convite e pós-cadastro).
+const ppCmp = ler('src/components/acessos/ProximoPasso.tsx')
+req(/wa\.me\/\?text=/.test(ppCmp), 'convite: link por WhatsApp (ProximoPasso)')
 req(/fn_acessos_convite_trocar_codigo/.test(page) && /data-testid="convite-trocar-codigo"/.test(page), 'convite pendente: trocar código')
-req(/data-testid="convite-copiar"/.test(page), 'convite pendente: copiar link')
+req(/data-testid="pp-copiar"/.test(ppCmp), 'convite pendente: copiar link (ProximoPasso)')
 
 if (falhas) { console.error(`\n${falhas} verificação(ões) do vendedor em um passo (PR3) falharam.`); process.exit(1) }
 console.log('✓ PR3 vendedor em um passo: código inline + aplica função/código (vincular ou aceitar) + convite pendente OK')
