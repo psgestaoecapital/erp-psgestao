@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Schema-driver para validar, com xmllint, os GRUPOS RTC dos fragmentos de referência
+  (esperado/*.xml) contra o pacote oficial PL_010i v1.02 (NT 2025.002 v1.60 RTC · RD-107).
+
+  Por que existe: os fragmentos de referência são trechos (<det>/<total>), e os elementos
+  `det`/`total`/`IBSCBS`/`IBSCBSTot` são LOCAIS no leiauteNFe (não há elemento raiz global para
+  eles), então não dá para validá-los direto. Este driver apenas declara como RAIZ GLOBAL os
+  grupos que nos interessam, reaproveitando os tipos REAIS do schema oficial (sem redefinir nada):
+
+    IBSCBS    -> TTribNFe        (det/imposto/IBSCBS, item)
+    IBSCBSTot -> TIBSCBSMonoTot  (total/IBSCBSTot, conforme leiauteNFe_v4.00.xsd:5846)
+    gPgtoVinc -> TPgtoVinc       (infNFe/gPgtoVinc, NT 2026.006 vínculo de pagamento,
+                                  leiauteNFe_v4.00.xsd:6359 / DFeTiposBasicos_v1.00.xsd:1923)
+
+  DFeTiposBasicos_v1.00.xsd não tem targetNamespace, então os fragmentos validados são
+  sem namespace (igual ao recorte do XML). Nenhum tipo/valor é inventado aqui.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified">
+  <xs:include schemaLocation="../../../xsd/nfe/PL_010i_v1.02/NFe/DFeTiposBasicos_v1.00.xsd"/>
+  <xs:element name="IBSCBS" type="TTribNFe"/>
+  <xs:element name="IBSCBSTot" type="TIBSCBSMonoTot"/>
+  <xs:element name="gPgtoVinc" type="TPgtoVinc"/>
+</xs:schema>

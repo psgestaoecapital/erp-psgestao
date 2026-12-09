@@ -25,10 +25,7 @@ on:
         description: 'Causa 2 — montar DETERMINÍSTICO: aplica as migrations do zero (schema+ledger batem com a main), em vez do dump da produção. Opt-in, paralelo.'
         type: boolean
         default: false
-  workflow_run:
-    workflows: ['Deploy Migrations (Production)']
-    types: [completed]
-    branches: [main]
+  # CEO 08/12: o gatilho workflow_run (após o Deploy Migrations) saiu — bancos de teste desligados; só disparo manual.
 
 # 12/10 (CEO: banco de testes sem minas): o montar RECRIA/repovoa o banco da vaga 0 (dump + fn_demo_reset + semente).
 # Antes ele tinha grupo próprio e rodava no MEIO da aceitação da main/PR (mesmo banco): companies/plano_contas sumiam
@@ -42,8 +39,18 @@ concurrency:
   queue: max
 
 jobs:
+  # Bancos de teste DESLIGADOS (CEO 08/12): projetos e segredos TEST_* excluídos. Nada apagado do código — religável:
+  # variável do repositório BANCO_TESTES_ATIVO=true + reprovisionar projetos/segredos. Desligado, só este aviso roda.
+  banco-desligado:
+    if: vars.BANCO_TESTES_ATIVO != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Banco de testes desativado
+        run: 'echo "::notice::Banco de testes desativado (CEO 08/12) — religar: variável BANCO_TESTES_ATIVO=true + reprovisionar projetos/segredos"'
+
   montar:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    if: vars.BANCO_TESTES_ATIVO == 'true' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
