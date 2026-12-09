@@ -92,7 +92,7 @@ ok(JSON.stringify(camposAntecipacaoFocus({ modelo: 55, chaves: [chave55, chave55
   ok(/chave="otc\.nfe\.notas_antecipacao"/.test(card), 'card da NF-e do pedido: campo com "?" (RD-95)')
   ok(/falhasAntecipacao\.length > 0/.test(card), 'card: chave inválida trava o botão de emitir')
   const rota = ler('src/app/api/fiscal/nfe/emitir/route.ts')
-  ok(/conferirAntecipacaoNota\(\{ modelo: 55, chaves: body\.chavesAntecipacao \}\)/.test(rota), 'rota: confere as chaves antes de montar')
+  ok(/conferirAntecipacaoNota\(\{ modelo: 55, chaves: (body\.)?chavesAntecipacao \}\)/.test(rota) && rota.indexOf('conferirAntecipacaoNota({') < rota.indexOf('buildNFeRequest('), 'rota: confere as chaves (digitadas e as do pedido) antes de montar')
   const builder = ler('src/lib/fiscal/nfe-builder.ts')
   ok(/finalidade === 'normal' && !tpNFEntrada0 && input\.chavesAntecipacao/.test(builder), 'montador: só nota normal de saída leva antecipação')
   const focus = ler('src/lib/fiscal/providers/focusnfe.ts')
