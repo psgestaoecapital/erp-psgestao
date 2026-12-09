@@ -1,183 +1,91 @@
 #!/usr/bin/env tsx
-// LOTE DE MIGRATIONS CRÍTICAS (CEO 01/11): a fila passou a publicar até LOTE_MIG_CRIT_MAX (10) migrations CRÍTICAS num
-// mesmo @pos-migration, para drenar o backlog. MAS algumas categorias críticas são perigosas demais para batelar: elas
-// continuam publicando SOZINHAS (1 por @pos), como antes do lote. Este classificador, PURO e testado, separa a migration
-// crítica SOLO (fora do lote) da BATELÁVEL (entra no lote).
+// DEMO-PRIMEIRO PÓS-MERGE (CEO 08/12, erp_contexto_projeto f98d8964) — fim do SOLO por CATEGORIA.
+// Até 08/12 a migration crítica de fiscal, financeiro de cliente, RLS/permissão, NR-36 e LGPD saía SOZINHA (1 por @pos).
+// Medido em 08/12: 47 críticas SOLO na fila saindo 1 por @pos (~25 min + ~8 min de espera do demo-e2e) — e o @pos roda
+// DEPOIS do deploy, em produção, nas empresas DEMO: esperar o @pos anterior não protege o cliente (a migration já está no
+// ar quando ele roda), só isola a culpada, o que a bissecção já faz. Agora essas categorias são BATELÁVEIS (entram no
+// LOTE DE CRÍTICAS, com migrations independentes entre si, até LOTE_MIG_MAX) e a reauditoria pós-publicação
+// (fiscal/financeiro × DEMO × norma, RD-107) é do Eng. Chefe.
 //
-// SOLO (publica sozinha, 1 por @pos), onde quer que apareça — no CAMINHO do arquivo ou no CONTEÚDO da migration:
-//   1. NR-36            2. Fiscal (NF-e/NFS-e/imposto/tributo/SPED)
-//   3. Financeiro de cliente (boleto, conciliação, título a receber/pagar, parcela, repasse, cartão, cobrança, fatura,
-//      PIX, CNAB, contrato/pedido/comissão do cliente, conta bancária)
-//   4. RLS/permissão/LGPD (mexer em RLS/policy/permissão de objeto EXISTENTE; dado pessoal; salário; Wealth/CVM)
-// `conserto-main` também é SOLO, mas é tratado pela ETIQUETA na fila (não depende do conteúdo) — não entra aqui.
-//
-// BATELÁVEL (entra no lote): o resto do crítico — DROP/CREATE de função, CREATE OR REPLACE VIEW não-financeira,
-// ALTER em tabela estrutural não-perigosa. Ex.: a #3599 (DROP+CREATE de fn_auditor_matriz_disparar) é batelável.
-//
-// FALSO POSITIVO (P0 CEO 08/12 — 92 PRs presas por 1-por-@pos): o `temToken` casava por SUBSTRING no CONTEÚDO INTEIRO,
-// incluindo COMENTÁRIOS, LITERAIS de string e NOMES de helpers padrão. Resultado: "guarda" casava fn__guarda_empresa
-// (TODA função SECURITY DEFINER), "nfe" casava "co-nfe-rência", "rls"/"permiss" casavam RLS de tabela NOVA (aditivo) ou
-// comentário. A decisão de SERIALIZAÇÃO (não a etiqueta de revisão) agora:
-//   (a) limpa o SQL antes de casar token: tira comentários (-- e /* */), literais de string ('…'), neutraliza os helpers
-//       padrão (fn__guarda_empresa, fn_prod_assert_planta, get_user_company_ids, is_admin) e o RLS de tabela NOVA
-//       (ENABLE RLS / CREATE POLICY em tabela criada na MESMA migration — aditivo);
-//   (b) casa token por SEGMENTO de identificador (não por substring solta): acrônimos curtos (nfe, rls, cvm, cnab…) só
-//       casam como SEGMENTO INTEIRO (w===token ou w começa com token+"_"/"-"); stems (fiscal, permiss, tribut…) casam por
-//       prefixo de segmento; "título/parcela/receber/pagar" vêm da autoridade real (migracaoCritica cobre DML de dado
-//       fiscal/financeiro de cliente em tabela EXISTENTE), não de token solto.
-// A migration que ALTERA/DROPA/DML objeto EXISTENTE fiscal/financeiro/RLS/permissão (migracaoCritica já cobre) continua
-// SOLO. Viés de SEGURANÇA: migration sem conteúdo → SOLO. Qualquer dúvida → SOLO.
+// Continua SOLO (1 por @pos):
+//   (a) PR com a etiqueta `conserto-main` — tratada pela ETIQUETA na fila (não depende do conteúdo), não entra aqui;
+//   (b) migration com ESCRITA DE NÍVEL SUPERIOR em dado de cliente real: backfill/correção que um revert não desfaz.
+// Como detectar (b), nesta ordem: 1) tira os comentários; 2) tira todo corpo entre dólares ($…$ … $…$: função e DO —
+// o mesmo UPDATE dentro de função NÃO é SOLO, ele só roda quando alguém chama); 3) tira as strings; 4) procura UPDATE,
+// DELETE FROM ou INSERT INTO em tabela de DOMÍNIO, comando a comando. Também é SOLO o backfill por função no nível
+// superior (`SELECT fn_x(t.id) FROM <tabela de domínio> t`), que escreve linha a linha como um UPDATE.
+// Fora da regra (não deixam SOLO): tabelas de CATÁLOGO (erp_ajuda_campo, system_screens, feature_catalog, module_*,
+// blueprint_*, screen_route*, plan_modules, area_secao*, rbac_*, demo_por_area, bkp_*, audit_log*), tabela criada na
+// própria migration, e comando com guarda `is_demo` ou ids `b0700000-` (só DEMO).
+// Viés de SEGURANÇA: migration sem conteúdo → SOLO. Na dúvida, SOLO.
 // Entrada: uma linha por arquivo "nome<TAB>conteudo-base64" (conteúdo opcional, só p/ migration/.sql), como o
 // exige-via-revisada.ts. Decisão PURA, testada por check-fila-lote-critico.ts.
-import { QUARENTENA_CRITICOS } from '../../e2e/quarentena'
-import { migracaoCritica, TABELA_CRITICA, type Arq } from './exige-via-revisada'
+import type { Arq } from './exige-via-revisada'
 
 export type Solo = { solo: boolean; motivo: string }
 
 const nomeDe = (a: Arq): string => (typeof a === 'string' ? a : a.nome)
 const conteudoDe = (a: Arq): string | undefined => (typeof a === 'string' ? undefined : a.conteudo)
 
-// Tokens de categoria perigosa. Separados por como casam (correção P0 08/12):
-//  - SOLO_SEG: acrônimos/palavras curtas propensas a falso positivo por substring (nfe ∈ conferência). Casam SÓ como
-//    segmento INTEIRO de identificador: w === token, ou w começa com token + separador ("_" ou "-").
-//  - SOLO_STEM: radicais que devem casar por PREFIXO de segmento (permiss→permissao, tribut→tributacao, concilia→…).
-// "título/parcela" saíram da lista: DML de dado fiscal/financeiro de cliente em tabela EXISTENTE é coberto por
-// migracaoCritica ("dado crítico"); criar tabela nova chamada titulo_demo NÃO deve serializar. Ficam os identificadores
-// de dado financeiro de cliente (erp_receber/erp_pagar/titulo_receber/titulo_pagar) como stems.
-const SOLO_SEG = [
-  'nfe', 'nf-e', 'nfce', 'nfse', 'cte', 'mdfe', 'dfe', 'rtc', 'ibs', 'cbs', 'cclasstrib',
-  'rls', 'rbac', 'cvm', 'lgpd', 'nr-36', 'nr36', 'cnab', 'sped', 'pix',
-  'acesso', 'guarda', 'wealth', 'boleto', 'cartao', 'cartão', 'fatura',
-]
-const SOLO_STEM = [
-  'financeiro', 'fiscal', 'imposto', 'tribut', 'permiss', 'concilia', 'repasse', 'cobranca', 'cobrança',
-  'salario', 'salári', 'folha_pag', 'dados_pessoais', 'conta_bancaria',
-  'erp_contrato', 'erp_pedido', 'agency_comiss', 'erp_receber', 'erp_pagar', 'titulo_receber', 'titulo_pagar',
-]
-// nomes EXATOS de tabela de dado financeiro de cliente: casam SÓ como segmento inteiro idêntico (w === token), nunca por
-// prefixo — assim a tabela `titulos`/`parcela` serializa (ALTER/DROP/DML de estrutura ou dado financeiro), mas uma coluna
-// `titulo_pagina` ou um rótulo de tela "título" NÃO prendem a fila. DML nessas tabelas também é coberto por migracaoCritica.
-const SOLO_SEG_EXATO = ['titulo', 'titulos', 'parcela', 'parcelas']
-// os QUARENTENA_CRITICOS que não estão acima (nenhum hoje) entram como SEGMENTO INTEIRO por segurança.
-const EXTRA_SEG = QUARENTENA_CRITICOS.filter(
-  (t) => !SOLO_SEG.includes(t as string) && !SOLO_STEM.some((s) => t === s || (t as string).startsWith(s)),
-)
+// Tabelas de CATÁLOGO/metadado: escrever nelas não é dado de cliente real (não deixa SOLO).
+export const TABELA_CATALOGO =
+  /^(erp_ajuda_campo|system_screens|feature_catalog|module_[a-z0-9_]*|blueprint_[a-z0-9_]*|screen_route[a-z0-9_]*|plan_modules|area_secao[a-z0-9_]*|rbac_[a-z0-9_]*|demo_por_area|bkp_[a-z0-9_]*|audit_log[a-z0-9_]*|ui_padrao_[a-z0-9_]*|ind_bi_tema|storage\.buckets)$/
+// (ui_padrao_tela e ind_bi_tema: conferido no banco em 08/12 — tabelas GLOBAIS, sem company_id; storage.buckets = config do bucket,
+//  storage.objects = arquivo de cliente, continua domínio.)
+// Guarda de DEMO no próprio comando (antes de tirar as strings: os ids b0700000- vêm em literais).
+const GUARDA_DEMO = /\bis_demo\b|b0700000-/
+// palavras que podem seguir UPDATE/INSERT sem ser tabela (ON CONFLICT DO UPDATE SET, GRANT UPDATE ON, FOR UPDATE USING,
+// gatilho BEFORE INSERT OR UPDATE OF … ON …) — não são escrita em tabela.
+const NAO_TABELA = new Set(['set', 'on', 'of', 'or', 'using', 'to', 'with', 'nowait', 'skip'])
 
-const HELPERS_PADRAO = /\b(fn__?guarda_empresa|fn_prod_assert_planta|get_user_company_ids|is_admin)\b/g
-
-// Limpa o SQL para a avaliação de TOKEN (correção (a)): comentários, literais de string, helpers padrão, e o RLS de
-// tabela NOVA (aditivo). NÃO toca na avaliação de migracaoCritica, que faz a própria limpeza e é a autoridade do que
-// MUTA objeto existente.
-function limpaParaToken(sql: string): string {
-  let s = sql
-    .toLowerCase()
-    .replace(/\/\*[\s\S]*?\*\//g, ' ') // comentários de bloco
-    .replace(/--[^\n]*/g, ' ') // comentários de linha
-    .replace(/'[^']*'/g, " '' ") // literais de string
-    .replace(HELPERS_PADRAO, ' helper_padrao ')
-  // tabelas criadas na PRÓPRIA migration (aditivas)
-  const criadas = new Set<string>()
-  for (const m of s.matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?(?:public\.)?"?([a-z0-9_]+)"?/g)) criadas.add(m[1])
-  // neutraliza enable/disable RLS e CREATE POLICY em tabela NOVA (aditivo — não serializa). O marcador é uma palavra
-  // SEM token (não começa com rls_/policy_/permiss…), senão ele mesmo cairia no casamento por segmento.
-  s = s.replace(
-    /alter\s+table\s+(?:only\s+)?(?:public\.)?"?([a-z0-9_]+)"?[^;]*?row\s+level\s+security[^;]*;?/g,
-    (full, t) => (criadas.has(t) ? ' aditivonovatabela ' : full),
-  )
-  s = s.replace(
-    /create\s+policy\b[^;]*?\son\s+(?:public\.)?"?([a-z0-9_]+)"?[^;]*;?/g,
-    (full, t) => (criadas.has(t) ? ' aditivonovatabela ' : full),
-  )
-  return s
-}
-
-// Casamento por segmento de identificador (correção (b)). Mantém "_" e "-" dentro do segmento (nfe_lote, nr-36,
-// folha_pag, erp_receber ficam inteiros); quebra em qualquer outro caractere (inclusive acentos).
-function tokenNoConteudo(limpo: string): string | null {
-  const segs = limpo.split(/[^a-z0-9_-]+/).filter(Boolean)
-  for (const w of segs) {
-    for (const t of SOLO_SEG_EXATO) {
-      if (w === t) return t
-    }
-    // SOLO_SEG (só eles — correção P0 08/12 a12dbc42): além do segmento inteiro / prefixo de segmento, casa se ALGUMA
-    // sub-parte do identificador (quebrado por "_" e "-") for EXATAMENTE o token. Causa do furo: um nome de função como
-    // `fn_nfe_emitir` é UM único segmento (o "_" fica dentro do segmento), então "nfe" não casava (só casava
-    // nfe / nfe_* / nfe-*) e a #8153 deixou funções fiscais `fn_*` saírem de SOLO. Agora fn_nfe_emitir → [fn, nfe, emitir]
-    // → "nfe" → SOLO; "conferencia" (um segmento, sem "_") não tem parte exatamente igual a "nfe" → continua livre.
-    const partes = w.split(/[_-]+/).filter(Boolean)
-    for (const t of SOLO_SEG) {
-      if (w === t || w.startsWith(`${t}_`) || w.startsWith(`${t}-`) || partes.includes(t)) return t
-    }
-    // EXTRA_SEG (quarentena crítica): mantém o casamento por segmento inteiro apenas (sem quebra em sub-partes).
-    for (const t of EXTRA_SEG) {
-      if (w === t || w.startsWith(`${t}_`) || w.startsWith(`${t}-`)) return t
-    }
-    for (const t of SOLO_STEM) {
-      if (w === t || w.startsWith(t)) return t
-    }
-  }
-  return null
-}
-
-// migracaoCritica é a autoridade do que MUTA objeto EXISTENTE. Promovemos a SOLO só as razões fiscais/financeiras/RLS/
-// permissão/dado-crítico (as demais — DROP/CREATE de função, CREATE OR REPLACE VIEW, ALTER estrutural não-perigoso — são
-// BATELÁVEIS). DML em tabela crítica de cliente (TABELA_CRITICA do exige-via-revisada: títulos, parcela, nfe, boleto,
-// conciliação, contrato/pedido/comissão…) vem por "dado crítico".
-const MC_SOLO = /dado crítico|rls|row level|policy|permiss|tribut|fiscal|imposto|nf-?e|nfse/i
-
-// ALTER/DROP/TRUNCATE/DML em tempo de migration sobre uma tabela EXISTENTE que seja fiscal/financeira de cliente
-// (TABELA_CRITICA) → SOLO. ADD COLUMN aditivo numa tabela NÃO-crítica (projetos_obras, compliance_maquina, agency_jobs…)
-// NÃO cai aqui — é estrutural aditivo e BATELÁVEL (CEO 29/11 item 1). Mesma limpeza do migracaoCritica (comentários,
-// literais, corpos de função) para não casar dentro de string/comentário/lógica de RPC.
-function mutaTabelaCriticaExistente(sql: string): string | null {
-  const limpo = sql
+/** Limpa o SQL nos passos 1 e 2 (comentários e corpos entre dólares). As strings ficam: a guarda de DEMO as usa. */
+export function semComentariosNemCorpos(sql: string): string {
+  return sql
     .toLowerCase()
     .replace(/\/\*[\s\S]*?\*\//g, ' ')
     .replace(/--[^\n]*/g, ' ')
-    .replace(/'[^']*'/g, "''")
-  const topo = limpo.replace(/\$([a-z0-9_]*)\$[\s\S]*?\$\1\$/g, ' corpo_de_funcao ')
+    .replace(/\$([a-z0-9_]*)\$[\s\S]*?\$\1\$/g, ' corpo_entre_dolares ')
+}
+const semStrings = (s: string): string => s.replace(/'(?:[^']|'')*'/g, " '' ")
+
+/** Escrita de nível superior em dado de cliente real (regra (b)). Devolve o motivo, ou null. */
+export function escritaDadoReal(sql: string): string | null {
+  const topo = semComentariosNemCorpos(sql)
   const criadas = new Set<string>()
-  for (const m of topo.matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?(?:public\.)?"?([a-z0-9_]+)"?/g)) criadas.add(m[1])
-  const re = /(?:alter\s+table|drop\s+table|truncate(?:\s+table)?|update|delete\s+from)\s+(?:if\s+exists\s+)?(?:only\s+)?(?:public\.)?"?([a-z0-9_]+)"?/g
-  for (const m of topo.matchAll(re)) {
-    if (!criadas.has(m[1]) && TABELA_CRITICA.test(m[1])) return m[1]
+  for (const m of topo.matchAll(/create\s+(?:unlogged\s+)?table\s+(?:if\s+not\s+exists\s+)?(?:public\.)?"?([a-z0-9_]+)"?/g)) criadas.add(m[1])
+  const dominio = (t: string) => !NAO_TABELA.has(t) && !criadas.has(t) && !TABELA_CATALOGO.test(t)
+  for (const cmd of topo.split(';')) {
+    if (GUARDA_DEMO.test(cmd)) continue // comando guardado por is_demo / ids da DEMO
+    const c = semStrings(cmd)
+    for (const m of c.matchAll(/\b(update|delete\s+from|insert\s+into|merge\s+into|truncate(?:\s+table)?)\s+(?:only\s+)?(?:"?([a-z0-9_]+)"?\.)?"?([a-z0-9_]+)"?/g)) {
+      const op = m[1].replace(/\s+/g, ' ').toUpperCase()
+      const t = m[2] && m[2] !== 'public' ? `${m[2]}.${m[3]}` : m[3]
+      if (dominio(t)) return `${op} ${t} no nível superior (dado de cliente real)`
+    }
+    // backfill por função no nível superior: SELECT … fn_x(…) … FROM <tabela de domínio>
+    if (/^\s*select\b[\s\S]*\b(?:public\.)?fn_[a-z0-9_]+\s*\(/.test(c)) {
+      for (const m of c.matchAll(/\bfrom\s+(?:only\s+)?(?:public\.)?"?([a-z0-9_]+)"?/g)) {
+        if (dominio(m[1])) return `backfill por função sobre ${m[1]} no nível superior (dado de cliente real)`
+      }
+    }
   }
   return null
 }
 
 const SO_DOC_TESTE_CI = /^(docs\/|\.github\/|e2e\/|.*\.md$)/
-// no CAMINHO do arquivo mantemos o casamento por substring (caminho é controlado: src/app/dashboard/fiscal/, _nr36.sql…)
-const CAMINHO_TOKENS = [...SOLO_SEG, ...SOLO_SEG_EXATO, ...SOLO_STEM, ...EXTRA_SEG]
-const PIX_CAMINHO = /\bpix\b/i
-function temTokenCaminho(f: string): string | null {
-  for (const t of CAMINHO_TOKENS) if (f.includes(t)) return t
-  if (PIX_CAMINHO.test(f)) return 'pix'
-  return null
-}
 
 export function criticaSolo(arquivos: Arq[]): Solo {
   for (const a of arquivos) {
     const nome = nomeDe(a)
     const f = nome.toLowerCase()
     if (SO_DOC_TESTE_CI.test(f)) continue
-    // 1) categoria perigosa pelo CAMINHO do arquivo (vale p/ .tsx, .sql, qualquer um) — caminho é controlado, substring ok
-    const tCaminho = temTokenCaminho(f)
-    if (tCaminho) return { solo: true, motivo: `categoria SOLO pelo caminho (${tCaminho} · ${nome})` }
-    // 2) migration/.sql: olha o CONTEÚDO
-    if (f.startsWith('supabase/migrations/') || f.endsWith('.sql')) {
-      const sql = conteudoDe(a)
-      if (sql === undefined) return { solo: true, motivo: `migration sem conteúdo p/ avaliar (${nome}) — na dúvida, SOLO` }
-      // 2a) autoridade do que muta objeto EXISTENTE fiscal/financeiro/RLS/permissão/dado-crítico
-      const m = migracaoCritica(nome, sql)
-      if (m && MC_SOLO.test(m)) return { solo: true, motivo: `objeto existente crítico — ${m}` }
-      const tcrit = mutaTabelaCriticaExistente(sql)
-      if (tcrit) return { solo: true, motivo: `ALTER/DROP/DML em tabela crítica existente (${tcrit} · ${nome})` }
-      // 2b) token de categoria perigosa no conteúdo LIMPO, casando por segmento
-      const tConteudo = tokenNoConteudo(limpaParaToken(sql))
-      if (tConteudo) return { solo: true, motivo: `categoria SOLO no conteúdo da migration (${tConteudo} · ${nome})` }
-    }
+    if (!(f.startsWith('supabase/migrations/') || f.endsWith('.sql'))) continue // tela/código não deixa SOLO
+    const sql = conteudoDe(a)
+    if (sql === undefined) return { solo: true, motivo: `migration sem conteúdo p/ avaliar (${nome}) — na dúvida, SOLO` }
+    const w = escritaDadoReal(sql)
+    if (w) return { solo: true, motivo: `${w} · ${nome} — um revert não desfaz` }
   }
-  return { solo: false, motivo: 'crítica batelável (função/view/estrutura não-perigosa) — entra no lote de até LOTE_MIG_CRIT_MAX' }
+  return { solo: false, motivo: 'crítica batelável (DEMO-primeiro pós-merge, CEO 08/12) — entra no lote de até LOTE_MIG_CRIT_MAX' }
 }
 
 async function main(): Promise<void> {

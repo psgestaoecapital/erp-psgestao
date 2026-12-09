@@ -64,7 +64,9 @@ if (!temFerramentas()) {
     // Conteúdo CRÍTICO por si (ALTER em tabela existente): a janela da linha-de-base governa a serialização do @pos, que
     // só vale para migration CRÍTICA. Após o item A (CEO 25/11), uma migration ADITIVA (o `select 1;` padrão) de PR
     // autorizada é rebaixada p/ aditiva e não espera o @pos — por isso os cenários abaixo usam conteúdo crítico.
-    const MIG_CRIT = 'alter table erp_clientes add column z int;\n'
+    // DEMO-primeiro (CEO 08/12): só a crítica SOLO passa pela janela/serialização do @pos (a batelável é decidida pela
+    // área do spec, pos-segura.ts). O cenário usa uma SOLO de verdade: escrita de nível superior em dado de cliente real.
+    const MIG_CRIT = 'alter table erp_clientes add column z int;\nupdate erp_clientes set z = 0;\n'
     const mig = { n: 1, migration: true as const, labels: ['revisao-eng-chefe'], autorizada: true, aceitacao: 'success' as const, sqlMigration: MIG_CRIT }
     const naJanela = (b: string) => ({ FILA_AGORA_EPOCH: ANTES, FILA_POS_BASELINE: b })
 

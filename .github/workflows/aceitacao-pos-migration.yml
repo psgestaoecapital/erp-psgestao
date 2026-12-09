@@ -276,9 +276,34 @@ jobs:
           aberta=$(curl -fsS "$SUPABASE_URL/rest/v1/erp_agente_mensagem?para=eq.gilberto-esteira&assunto=eq.$(jq -rn --arg a "$assunto" '$a|@uri')&status=neq.concluida&select=id&limit=1" \
             -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" 2>/dev/null | jq -r '.[0].id // empty' 2>/dev/null)
           [ -z "$aberta" ] || { echo "já há tarefa P1 aberta ($aberta) — não duplico"; exit 0; }
-          corpo="O @pos-migration ficou VERMELHO na main ($run_url). Com o @pos vermelho nenhuma PR com migration publica — a esteira trava. A quarentena automática NÃO resolveu (spec crítico ou da própria PR). Playbook: leia os specs falhos pelas ANOTAÇÕES do check-run (check-runs/<id>/annotations), decida — (1) FALSO POSITIVO/flaky não-crítico sem relação com a PR → quarentena; (2) regressão real de PR → reverta a PR culpada; (3) teste frágil (ex.: UUID casando regex) → conserte o spec via rápida (sem migration, publica mesmo com @pos vermelho) e deixe o @pos re-rodar verde. Decisão de dado de cliente real, RLS, fiscal, financeiro, LGPD, NR-36 → alerte o CEO, não decida sozinho. RODE ATÉ O @pos VOLTAR AO VERDE (não encerre com erro aberto; checkpoint + retomada)."
+          corpo="O @pos-migration ficou VERMELHO na main ($run_url). DEMO-primeiro (CEO 08/12): o vermelho NÃO para a esteira inteira — segura só as PRs da área do spec (spec fiscal/financeiro segura as fiscais/financeiras) e as SOLO. BISSECTE o lote (PROTOCOLO DE MAIN VERMELHA) e reverta SÓ a culpada com PR conserto-main em até 1 h. A quarentena automática NÃO resolveu (spec crítico ou da própria PR). Playbook: leia os specs falhos pelas ANOTAÇÕES do check-run (check-runs/<id>/annotations), decida — (1) FALSO POSITIVO/flaky não-crítico sem relação com a PR → quarentena; (2) regressão real de PR → reverta a PR culpada; (3) teste frágil (ex.: UUID casando regex) → conserte o spec via rápida (sem migration, publica mesmo com @pos vermelho) e deixe o @pos re-rodar verde. Decisão de dado de cliente real, RLS, fiscal, financeiro, LGPD, NR-36 → alerte o CEO, não decida sozinho. RODE ATÉ O @pos VOLTAR AO VERDE (não encerre com erro aberto; checkpoint + retomada)."
           if curl -fsS -X POST "$SUPABASE_URL/rest/v1/rpc/fn_agente_mensagem_enviar" \
                -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" -H 'Content-Type: application/json' \
                -d "$(jq -nc --arg assunto "$assunto" --arg corpo "$corpo" --arg ep "aceitacao-pos-migration · acionamento automático" \
                      '{p_para:"gilberto-esteira", p_de:"eng_chefe", p_tipo:"tarefa", p_assunto:$assunto, p_corpo:$corpo, p_requer_ok_ceo:false, p_enviado_por:$ep}')" \
                >/dev/null 2>&1; then echo "guardião gilberto-esteira acionado (tarefa P1 na caixa)"; else echo "::warning::não consegui acionar o guardião (fn_agente_mensagem_enviar falhou)"; fi
+
+      # DEMO-PRIMEIRO PÓS-MERGE (CEO 08/12, regra 3): @pos vermelho avisa o Eng. Chefe pela caixa (tipo aviso, caixa
+      # eng-chefe-auto) com as PRs do lote (commits da main desde o último @pos verde) e o(s) spec(s) que falharam — a
+      # reauditoria pós-publicação (fiscal/financeiro × DEMO × norma, RD-107) é dele. Nunca muda o veredito do job.
+      - name: Avisar o Eng. Chefe (@pos vermelho · lote + spec)
+        if: failure()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          [ -n "${SUPABASE_URL:-}" ] && [ -n "${SUPABASE_SERVICE_ROLE_KEY:-}" ] || { echo "::warning::sem SUPABASE_URL/SERVICE_KEY — não avisei o Eng. Chefe"; exit 0; }
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          verde=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/aceitacao-pos-migration.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty' 2>/dev/null || true)
+          lote=""
+          [ -n "$verde" ] && lote=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${verde}...${COMMIT}" --jq '.commits[].commit.message' 2>/dev/null | grep -oE '\(#[0-9]+\)' | tr -d '()' | sort -u | paste -sd ' ' - || true)
+          specs=$(grep -oE 'e2e/[A-Za-z0-9_./-]+\.spec\.ts' /tmp/pw-pos.log 2>/dev/null | sort -u | paste -sd ' ' - || true)
+          assunto="@pos vermelho na DEMO de produção — lote ${lote:-?}"
+          corpo="@pos-migration VERMELHO na main ($run_url), commit $COMMIT. PRs do lote desde o último @pos verde: ${lote:-não identificadas}. Spec(s): ${specs:-não identificados (infra?)}. A esteira segue publicando o que não toca a área do spec; o guardião gilberto-esteira bissecta e reverte só a culpada (conserto-main) em até 1 h. Reauditoria pós-publicação (fiscal/financeiro × DEMO × norma, RD-107) é sua."
+          curl -fsS -X POST "$SUPABASE_URL/rest/v1/rpc/fn_agente_mensagem_enviar" \
+            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" -H 'Content-Type: application/json' \
+            -d "$(jq -nc --arg assunto "$assunto" --arg corpo "$corpo" --arg ep "aceitacao-pos-migration · aviso DEMO-primeiro" \
+                  '{p_para:"eng-chefe-auto", p_de:"eng_chefe", p_tipo:"aviso", p_assunto:$assunto, p_corpo:$corpo, p_requer_ok_ceo:false, p_enviado_por:$ep}')" \
+            > /dev/null && echo "Eng. Chefe avisado (lote: ${lote:-?})" || echo "::warning::não consegui avisar o Eng. Chefe (fn_agente_mensagem_enviar)"

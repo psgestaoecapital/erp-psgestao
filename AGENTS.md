@@ -263,16 +263,29 @@ Depois do merge: veredito `@pos-migration`, Gold nas telas tocadas e prova leve 
   **LOTE DE CRÍTICAS (CEO 01/11; teto 5→10 em CEO 25/11 item B):** a fila crítica chegou a **44** com vazão de **2-3/h**
   (cada crítica saía sozinha e esperava ~20 min de `@pos`). O CEO aprovou batelar até **`LOTE_MIG_CRIT_MAX`** migrations
   **CRÍTICAS** num **mesmo `@pos`** (padrão subiu de 5 para **10**; pior caso da bissecção ~4 rodadas de `@pos`), desde que
-  INDEPENDENTES. **CARVE-OUT — publicam SOZINHAS (1 por `@pos`, "como hoje"):** migrations de **NR-36,
-  fiscal, financeiro de cliente, RLS/permissão/LGPD** e **qualquer `conserto-main`**. O `conserto-main` é detectado pela
-  etiqueta; o resto pelo classificador puro e testado `scripts/merge/critica-solo.ts` (viés de SEGURANÇA: migration
-  ilegível/dúvida → SOLO). Prioridade segue valendo (`FILA_PRIORIDADE` / `MERGE AUTORIZADO` vão primeiro). No script:
-  `n_critica_solo`. **SE O `@pos` DO LOTE FALHAR, o guardião (`gilberto-esteira`) BISSECTA** (ver PROTOCOLO DE MAIN
-  VERMELHA do guardião): reverte metade do lote, roda o `@pos`, repete até ISOLAR a PR culpada, reverte só ela (PR com
-  `conserto-main`) e republica as inocentes. Gate: `scripts/gates/check-fila-lote-critico.ts` (teto 5, carve-out SOLO,
-  encerra a rodada no SOLO e o caminho de falha). Nunca afrouxe o crítico para drenar.
+  INDEPENDENTES. **DEMO-primeiro pós-merge (CEO 08/12) — substitui o antigo CARVE-OUT por categoria:**
+  1. **Fim do SOLO por categoria.** Fiscal, RLS/permissão, NR-36, LGPD e financeiro de cliente **batelam** no lote de
+     críticas (até `LOTE_MIG_MAX`=6). Publicam **SOZINHAS** (1 por `@pos`) só: **(a)** qualquer `conserto-main` (etiqueta) e
+     **(b)** escrita de **nível superior** em dado de cliente real (`UPDATE`/`DELETE FROM`/`INSERT INTO`/`MERGE`/`TRUNCATE`
+     ou backfill por função num `SELECT … FROM <tabela de domínio>` fora de corpo de função/`DO`), detectada pelo
+     classificador puro `scripts/merge/critica-solo.ts` nesta ordem: tira comentários → tira corpos `$…$` → tira strings →
+     procura a escrita em tabela de domínio. Fora da regra: tabelas de catálogo, tabela criada na própria migration e
+     comando guardado por `is_demo` ou pelos ids `b0700000-…`. **Dúvida/ilegível → SOLO.** No script: `n_critica_solo`.
+  2. **`@pos` vermelho NÃO para a esteira inteira.** Segura só a PR **da área do spec que falhou**; spec
+     **fiscal/financeiro** segura as PRs fiscais e financeiras (`scripts/merge/pos-segura.ts`; sem spec legível → segura).
+     A crítica batelável não espera o `@pos` da anterior; só a SOLO espera. O guardião (`gilberto-esteira`) **BISSECTA** o
+     lote e **reverte só a culpada em até 1 h** (PR com `conserto-main`), republicando as inocentes; o próprio
+     `aceitacao-pos-migration.yml` avisa o Eng. Chefe (`fn_agente_mensagem_enviar`, tipo `aviso`) com o lote e o spec.
+  3. **A fila se reacorda** (cadência 5 min): no fim de cada rodada que publicou, se sobrou PR Ready elegível, não há outra
+     rodada `queued`/`pending` e a cota do PAT está acima de 1000, espera 60–120 s e dispara a si mesma por
+     `workflow_dispatch` (`FILA_MERGE_TOKEN`), no máximo 1 disparo por rodada (`scripts/merge/fila-redisparo.sh`). O
+     schedule `*/5` continua como rede de segurança.
+  4. **`@pos` tem prioridade no `demo-e2e`:** `pdca-noturno`, `jornadas-revenda` e `juiz-revenda` esperam (até 15 min) o
+     `@pos` que está esperando a vez, ou desistem (`scripts/merge/pos-primeiro.sh`).
+  A prova é na **DEMO de produção, pós-merge**; a **reauditoria pós-publicação é do Eng. Chefe**. Gates:
+  `scripts/gates/check-fila-lote-critico.ts` e `scripts/gates/check-fila-redisparo.ts`. Nunca afrouxe o SOLO (a)/(b) para drenar.
   **SÓ-DEMO deixa de publicar SOZINHA (CEO 21/11 20:18) — label `so-demo` + lote de críticas:** migration que SÓ mexe em
-  empresa DEMO (toda escrita guardada por `companies.is_demo = true` ou pelos ids `b0700000-…`) caía no CARVE-OUT acima e
+  empresa DEMO (toda escrita guardada por `companies.is_demo = true` ou pelos ids `b0700000-…`) caía no antigo CARVE-OUT e
   publicava SOZINHA (1 por `@pos` de ~45 min), travando a fila (ex.: `#5747` limpeza da DEMO GE, `#5779` bot P&M atrás de
   críticas reais). Agora a PR revisada com a label **`so-demo`** continua **crítica** (`n_critica=1`, espera o `@pos`) mas
   **NÃO é SOLO** (`n_critica_solo=0`): entra no **LOTE DE CRÍTICAS**, nunca vira aditiva/via-rápida. **Quem põe a label é só

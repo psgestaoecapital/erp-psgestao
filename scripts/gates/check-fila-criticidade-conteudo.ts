@@ -3,6 +3,8 @@
 // em si é crítica. Para PR com MERGE AUTORIZADO VÁLIDO, a fila decide n_critica pelo CONTEÚDO (migracao-criticidade.ts →
 // migracaoCritica de exige-via-revisada + rede do dinheiro), não pela etiqueta. Prova o classificador puro E o
 // comportamento real contra o `gh` simulado, com os casos de fronteira e o viés de segurança (sem autorização → crítica).
+// DEMO-primeiro (CEO 08/12): @pos vermelho segura só a PR da ÁREA do spec — o spec simulado passou de x.spec.ts para
+// clientes.spec.ts (área da migration crítica, que mexe em erp_clientes), para a espera do crítico continuar provada.
 import { readFileSync } from 'node:fs'
 import { migracaoCriticidade } from '../merge/migracao-criticidade'
 import { SCRIPT_FILA, comFilaSimulada, merges, temFerramentas } from '../merge/fila-simulada'
@@ -60,23 +62,23 @@ if (!temFerramentas()) {
 
     // 1) AUTORIZADA + conteúdo ADITIVO: com @pos de crítica VERMELHO, publica mesmo assim (batela como aditiva).
     let x = rodar([{ n: 1, labels: ['revisao-eng-chefe'], autorizada: true, migration: true, aceitacao: 'success', sqlMigration: ADITIVA }],
-      false, 5000, {}, { conclusion: 'failure', specs: ['e2e/x.spec.ts'], headPr: 1 })
+      false, 5000, {}, { conclusion: 'failure', specs: ['e2e/clientes.spec.ts'], headPr: 1 })
     ok(merges(x.escritas).includes(1) && /migration ADITIVA pelo conteúdo/.test(x.log),
       '1) autorizada + conteúdo aditivo (CREATE OR REPLACE FUNCTION) → batela como aditiva (não espera o @pos de crítica)')
 
     // 2) AUTORIZADA + conteúdo CRÍTICO: com @pos de crítica VERMELHO, ESPERA (serialização intacta).
     x = rodar([{ n: 1, labels: ['revisao-eng-chefe'], autorizada: true, migration: true, aceitacao: 'success', sqlMigration: CRITICA }],
-      false, 5000, {}, { conclusion: 'failure', specs: ['e2e/x.spec.ts'], headPr: 1 })
+      false, 5000, {}, { conclusion: 'failure', specs: ['e2e/clientes.spec.ts'], headPr: 1 })
     ok(merges(x.escritas).length === 0, '2) autorizada + conteúdo crítico (ALTER existente) → continua crítica (espera o @pos)')
 
     // 3) VIÉS DE SEGURANÇA: conteúdo aditivo mas SEM autorização → NÃO publica (não rebaixa sem o OK do revisor).
     x = rodar([{ n: 1, labels: ['revisao-eng-chefe'], autorizada: false, migration: true, aceitacao: 'success', sqlMigration: ADITIVA }],
-      false, 5000, {}, { conclusion: 'failure', specs: ['e2e/x.spec.ts'], headPr: 1 })
+      false, 5000, {}, { conclusion: 'failure', specs: ['e2e/clientes.spec.ts'], headPr: 1 })
     ok(merges(x.escritas).length === 0, '3) sem MERGE AUTORIZADO → não rebaixa p/ aditiva (fica bloqueada; viés de segurança)')
 
     // 4) conserto-main NUNCA é rebaixado: mesmo com conteúdo aditivo e autorizado, continua crítico/SOLO (@pos vermelho → espera).
     x = rodar([{ n: 1, labels: ['revisao-eng-chefe', 'conserto-main'], autorizada: true, migration: true, aceitacao: 'success', sqlMigration: ADITIVA }],
-      false, 5000, {}, { conclusion: 'failure', specs: ['e2e/x.spec.ts'], headPr: 1 })
+      false, 5000, {}, { conclusion: 'failure', specs: ['e2e/clientes.spec.ts'], headPr: 1 })
     ok(merges(x.escritas).length === 0, '4) conserto-main (conteúdo aditivo) → NÃO rebaixa; continua crítico/SOLO (espera o @pos)')
   })
 }
