@@ -44,11 +44,16 @@ export type PrSimulada = {
 // P0 inanição (09/12): `status` do último run do @pos (padrão completed) e `verdes` = de quais commits há @pos VERDE —
 // 'ult_mig' (um verde cujo head CONTÉM a última migration da main simulada), 'anterior' (só verde de commit ANTES dela) ou
 // 'nenhum'. A main simulada tem 2 commits: base e a última migration (supabase/migrations/20261008150005_ultima.sql).
+// P0 inanição 2 (09/12 22:47Z): com `mainMigs` em comFilaSimulada, `verdeEm` = índice do commit da main simulada
+// ([base, ...mainMigs]) que tem o ÚNICO @pos VERDE (sobrepõe `verdes`).
 export type PosMain = { conclusion?: 'success' | 'failure' | 'cancelled'; specs?: string[]; headPr?: number
-  status?: 'completed' | 'in_progress' | 'queued'; verdes?: 'ult_mig' | 'anterior' | 'nenhum' }
+  status?: 'completed' | 'in_progress' | 'queued'; verdes?: 'ult_mig' | 'anterior' | 'nenhum'; verdeEm?: number }
+// Main simulada sob medida (P0 inanição 2): um commit por migration, em ordem, depois da base, NO LUGAR do commit único
+// `20261008150005_ultima.sql`. Versões abaixo de 20261009000000 (as das PRs simuladas).
+export type OpcoesFila = { mainMigs?: { arquivo: string; sql: string }[] }
 export type Rodada = { log: string; escritas: string[]; status: number; curl: string[]; chamadas: string[] }
 
-export function comFilaSimulada<T>(fn: (rodar: (prs: PrSimulada[], mainOcupada?: boolean, cota?: number, env?: Record<string, string>, posMain?: PosMain) => Rodada) => T): T {
+export function comFilaSimulada<T>(fn: (rodar: (prs: PrSimulada[], mainOcupada?: boolean, cota?: number, env?: Record<string, string>, posMain?: PosMain) => Rodada) => T, opcoes: OpcoesFila = {}): T {
   const raiz = mkdtempSync(join(tmpdir(), 'fila-gate-'))
   try {
     const git = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, encoding: 'utf8' }).trim()
@@ -59,7 +64,11 @@ export function comFilaSimulada<T>(fn: (rodar: (prs: PrSimulada[], mainOcupada?:
     const baseSha = git(o, 'rev-parse', 'HEAD')
     // última migration da main (o estado_main mede o @pos contra ela)
     execFileSync('mkdir', ['-p', join(o, 'supabase', 'migrations')])
-    writeFileSync(join(o, 'supabase', 'migrations', '20261008150005_ultima.sql'), 'select 1;\n'); git(o, 'add', '.'); git(o, 'commit', '-qm', 'migration')
+    const mainShas = [baseSha]
+    for (const m of opcoes.mainMigs ?? [{ arquivo: '20261008150005_ultima.sql', sql: 'select 1;\n' }]) {
+      writeFileSync(join(o, 'supabase', 'migrations', m.arquivo), m.sql); git(o, 'add', '.'); git(o, 'commit', '-qm', `migration ${m.arquivo}`)
+      mainShas.push(git(o, 'rev-parse', 'HEAD'))
+    }
     const sha: Record<number, string> = {}
     const pid: Record<number, string> = {}   // patch-id do conteúdo de cada PR (igual ao que a fila calcula: diff do merge-base)
     // conserto-esteira (09/12): até 12 PRs simuladas — o cenário da rajada de 17:04Z precisa de várias PRs na mesma rodada
@@ -188,7 +197,8 @@ esac
       put(`${R}/actions/workflows/aceitacao-pos-migration.yml/runs?branch=main&per_page=1`, { workflow_runs: [{ id: 2, head_sha: 'deadpos1', status: posSt, conclusion: posSt === 'completed' ? posConc : null }] })
       const verdes = posMain.verdes ?? 'ult_mig'
       put(`${R}/actions/workflows/aceitacao-pos-migration.yml/runs?branch=main&status=success&per_page=30`, { workflow_runs:
-        verdes === 'ult_mig' ? [{ id: 7001, head_sha: main0 }, { id: 7000, head_sha: baseSha }] : verdes === 'anterior' ? [{ id: 7000, head_sha: baseSha }] : [] })
+        posMain.verdeEm !== undefined ? [{ id: 7001, head_sha: mainShas[posMain.verdeEm] }]
+        : verdes === 'ult_mig' ? [{ id: 7001, head_sha: main0 }, { id: 7000, head_sha: baseSha }] : verdes === 'anterior' ? [{ id: 7000, head_sha: baseSha }] : [] })
       if (posConc === 'failure') {
         // job falho + ANOTAÇÕES do check-run (id do job == id do check-run) + head e PR do head (a que entrou por último)
         put(`${R}/actions/runs/2/jobs`, { jobs: [{ id: 9002, conclusion: 'failure' }] })
