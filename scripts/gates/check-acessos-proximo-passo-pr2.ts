@@ -42,12 +42,24 @@ ok(/podeGerir\(u\.token, companyId\)/.test(rCorrigir), 'corrigir-email: permiss�
 ok(rCorrigir.indexOf('last_sign_in_at') > 0 && rCorrigir.indexOf('last_sign_in_at') < rCorrigir.lastIndexOf('updateUserById'),
   'corrigir-email: bloqueia quem já entrou antes de trocar')
 ok(/ja_existe:\s*true/.test(rCorrigir), 'corrigir-email: e-mail novo já existente → oferece vincular (não troca)')
+// AJUSTE 3: busca sem diferenciar maiúsc./minúsc. e, se a autenticação recusar por e-mail já usado, 409 "já existe" (não 502).
+ok(/\.ilike\('email'/.test(rCorrigir), 'corrigir-email: procura e-mail existente sem diferenciar maiúsc./minúsc. (ilike)')
+ok(/status\?\:\s*number[\s\S]*ja_existe:\s*true/.test(rCorrigir) || /already\|exist/.test(rCorrigir),
+  'corrigir-email: updateUserById recusado por e-mail já existente → 409 "já existe", não 502')
 
 // 7) consumir o link de primeiro acesso: sem login, mas valida usado/expirado/conta-já-entrou antes do link.
 const rCons = readFileSync('src/app/api/acessos/primeiro-acesso/consumir/route.ts', 'utf8')
 ok(/usado_em/.test(rCons) && /expira_em/.test(rCons) && /last_sign_in_at/.test(rCons), 'consumir: valida usado, expirado e conta-já-entrou')
 ok(rCons.indexOf('last_sign_in_at') < rCons.indexOf('generateLink'), 'consumir: valida antes de gerar o link de recuperação')
 ok(/usado_em:\s*new Date\(\)\.toISOString\(\)/.test(rCons), 'consumir: marca o token como usado (uso único)')
+// AJUSTE 2: uso único ATÔMICO — marca usado_em só se nulo (claim) ANTES do generateLink; se o link falhar, devolve o token.
+ok(/\.is\('usado_em',\s*null\)\.select\('id'\)/.test(rCons), 'consumir: claim atômico (update usado_em WHERE usado_em IS NULL RETURNING id)')
+ok(rCons.indexOf(".is('usado_em', null).select('id')") < rCons.indexOf('generateLink({'), 'consumir: claim do uso único vem ANTES do generateLink')
+ok(/usado_em:\s*null/.test(rCons), 'consumir: rollback do usado_em quando o generateLink falha (pessoa tenta de novo)')
+
+// AJUSTE 1: a lista de convites pendentes esconde convite CANCELADO (não fica como "venceu").
+const rEnviar = readFileSync('src/app/api/acessos/enviar-link/route.ts', 'utf8')
+ok(/\.is\('cancelado_em',\s*null\)/.test(rEnviar), 'enviar-link GET: convite cancelado some da lista (filtra cancelado_em null)')
 
 // 8) componente: botões de cancelar e corrigir; quem já entrou NÃO corrige aqui; input novo tem "?" (RD-95).
 const pp = readFileSync('src/components/acessos/ProximoPasso.tsx', 'utf8')

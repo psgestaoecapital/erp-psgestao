@@ -49,16 +49,23 @@ export async function POST(req: NextRequest) {
   if (emailNovo === emailAtual) return negar(400, 'O e-mail é o mesmo — nada a corrigir.')
 
   // e-mail novo já é de outra conta? Então não troca; a tela oferece VINCULAR a conta existente.
-  const { data: jaExiste } = await supabaseAdmin.from('users').select('id').eq('email', emailNovo).maybeSingle()
+  // ilike = sem diferenciar maiúsc./minúsc. (o e-mail pode estar gravado com outra caixa que o digitado).
+  const jaExisteMsg = 'Esse e-mail já é de outra conta. Em vez de trocar, você pode vincular essa conta existente a esta empresa pelo botão "Adicionar pessoa" com esse mesmo e-mail.'
+  const { data: jaExiste } = await supabaseAdmin.from('users').select('id').ilike('email', emailNovo).maybeSingle()
   if (jaExiste && jaExiste.id !== userId) {
-    return NextResponse.json(
-      { ok: false, ja_existe: true, erro: 'Esse e-mail já é de outra conta. Em vez de trocar, você pode vincular essa conta existente a esta empresa pelo botão "Adicionar pessoa" com esse mesmo e-mail.' },
-      { status: 409 },
-    )
+    return NextResponse.json({ ok: false, ja_existe: true, erro: jaExisteMsg }, { status: 409 })
   }
 
   const { error: upErr } = await supabaseAdmin.auth.admin.updateUserById(userId, { email: emailNovo, email_confirm: true })
-  if (upErr) return negar(502, 'Não foi possível trocar o e-mail da conta.')
+  if (upErr) {
+    // a autenticação pode recusar porque o e-mail já pertence a outra conta (conta sem linha em public.users).
+    // Nesse caso é o mesmo "já existe" — oferece vincular, não o 502 genérico.
+    const m = `${upErr.message ?? ''}`.toLowerCase()
+    if ((upErr as { status?: number }).status === 422 || /already|exist|registr|duplicate|em uso/.test(m)) {
+      return NextResponse.json({ ok: false, ja_existe: true, erro: jaExisteMsg }, { status: 409 })
+    }
+    return negar(502, 'Não foi possível trocar o e-mail da conta.')
+  }
   // espelha no cadastro público (users.email) para a lista/RPCs ficarem coerentes
   await supabaseAdmin.from('users').update({ email: emailNovo }).eq('id', userId)
 

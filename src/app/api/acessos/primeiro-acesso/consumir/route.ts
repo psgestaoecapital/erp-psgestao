@@ -25,13 +25,24 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, erro: 'Esta conta já tem acesso. Entre em /login e, se não lembrar a senha, use "Esqueci minha senha".' }, { status: 409 })
   }
 
+  // Uso único ATÔMICO: marca usado_em só se ainda estiver nulo. Duas aberturas simultâneas → só uma leva a linha;
+  // a outra não volta linha e recebe 409. Feito ANTES do generateLink (um link de recuperação por token).
+  const { data: claim } = await supabaseAdmin.from('acesso_primeiro_acesso_token')
+    .update({ usado_em: new Date().toISOString() }).eq('id', tk.id).is('usado_em', null).select('id')
+  if (!claim || claim.length === 0) {
+    return NextResponse.json({ ok: false, erro: 'Este link já foi usado. Peça um novo a quem te cadastrou.' }, { status: 409 })
+  }
+
   const { data: gl, error: glErr } = await supabaseAdmin.auth.admin.generateLink({
     type: 'recovery', email: au.user.email, options: { redirectTo: `${req.nextUrl.origin}/auth/nova-senha` },
   })
   const acao = gl?.properties?.action_link
-  if (glErr || !acao) return NextResponse.json({ ok: false, erro: 'Não foi possível abrir o acesso agora. Tente de novo em instantes.' }, { status: 502 })
+  if (glErr || !acao) {
+    // o link não saiu: devolve o token para a pessoa tentar de novo (não queima o uso único por falha nossa).
+    await supabaseAdmin.from('acesso_primeiro_acesso_token').update({ usado_em: null }).eq('id', tk.id)
+    return NextResponse.json({ ok: false, erro: 'Não foi possível abrir o acesso agora. Tente de novo em instantes.' }, { status: 502 })
+  }
 
-  await supabaseAdmin.from('acesso_primeiro_acesso_token').update({ usado_em: new Date().toISOString() }).eq('id', tk.id)
   await supabaseAdmin.from('audit_log_global').insert({
     tabela: 'acesso_primeiro_acesso_token', acao: 'ACESSO_PRIMEIRO_LINK_USADO', registro_id: tk.user_id as string,
     company_id: tk.company_id as string, user_id: tk.user_id as string, created_at: new Date().toISOString(),
