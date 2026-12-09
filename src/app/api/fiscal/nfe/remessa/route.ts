@@ -42,6 +42,9 @@ interface RemessaBody {
   reenvioDe?: string
   // #9724 (decisão B) · apenasPrevia=true só monta a nota e devolve o resumo p/ o espelho em PDF — não emite, não grava.
   apenasPrevia?: boolean
+  // RTC · Decreto 13.194/2026 art. 11, §10 · previsão de entrega (ISO yyyy-mm-dd, opcional). Acima do limite de dias
+  // em relação à data de emissão, a emissão é bloqueada (RD-107: não induzir o cliente a erro).
+  dtPrevisaoEntrega?: string | null
 }
 
 const FINALIDADES: FinalidadeNFe[] = ['normal', 'complementar', 'ajuste', 'devolucao']
@@ -84,6 +87,23 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
     }
     if (modalidadeFrete === 9 && valorFrete > 0) {
       return NextResponse.json({ ok: false, mensagem: 'Frete com valor exige a modalidade (CIF, FOB ou terceiros).' }, { status: 400 })
+    }
+
+    // RTC · Decreto 13.194/2026 art. 11, §10 · bloqueio do prazo de previsão de entrega (data de emissão = hoje, na
+    // SEFAZ). Só na emissão de verdade — a prévia/espelho (apenasPrevia) não transmite, então não bloqueia.
+    if (!body.apenasPrevia && body.dtPrevisaoEntrega) {
+      const hoje = new Date().toISOString().slice(0, 10)
+      const { data: valPrev, error: errPrev } = await supabaseAdmin.rpc('fn_fiscal_entrega_previsao_validar', {
+        p_dt_emissao: hoje,
+        p_dt_previsao: body.dtPrevisaoEntrega,
+      })
+      if (errPrev) {
+        return NextResponse.json({ ok: false, mensagem: `Não foi possível validar a previsão de entrega: ${errPrev.message}` }, { status: 500 })
+      }
+      const prev = (valPrev ?? {}) as { ok?: boolean; mensagem?: string }
+      if (prev.ok === false) {
+        return NextResponse.json({ ok: false, mensagem: prev.mensagem ?? 'Previsão de entrega fora do limite da norma.' }, { status: 400 })
+      }
     }
 
     const negado = await guardaEmpresaFiscal({ userId, companyId: body.companyId, papelMinimo: 'membro', log: { notaTipo: 'nfe', operacao: 'remessa', endpoint: 'nfe/remessa' } })
