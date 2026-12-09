@@ -40,9 +40,11 @@ const STATUS_OPC = ['planejada', 'ativa', 'encerrada', 'cancelada'] as const
 type Campanha = {
   id: string; nome: string; cliente_id: string | null; cliente_nome: string | null
   inicio: string | null; fim: string | null; status: string; objetivo: string | null; orcamento: number
+  contato: string | null; responsavel_id: string | null; responsavel_nome: string | null
   n_jobs: number; receita: number; custo: number; resultado: number
 }
 type Cliente = { id: string; nome: string }
+type Pessoa = { id: string; nome: string }
 // req 4313d344 (tela 126 · fatia 2) · planejamento de campanha por objetivo — só leitura, sem IA paga.
 type PlanCampanha = {
   id: string; nome: string; objetivo: string | null; status: string
@@ -50,9 +52,9 @@ type PlanCampanha = {
   dias_total: number | null; dias_restantes: number | null; leads_janela: number; custo_por_lead: number | null
 }
 type Job = { id: string; titulo: string; valor_job: number | null; campanha_id: string | null }
-type FormState = { id: string | null; nome: string; cliente_id: string; inicio: string; fim: string; status: string; orcamento: string; objetivo: string }
+type FormState = { id: string | null; nome: string; cliente_id: string; inicio: string; fim: string; status: string; orcamento: string; objetivo: string; contato: string; responsavel_id: string }
 
-const FORM_VAZIO: FormState = { id: null, nome: '', cliente_id: '', inicio: '', fim: '', status: 'ativa', orcamento: '', objetivo: '' }
+const FORM_VAZIO: FormState = { id: null, nome: '', cliente_id: '', inicio: '', fim: '', status: 'ativa', orcamento: '', objetivo: '', contato: '', responsavel_id: '' }
 
 export default function CampanhasPage() {
   const { selInfo, companyIds } = useCompanyIds()
@@ -60,6 +62,7 @@ export default function CampanhasPage() {
   const [campanhas, setCampanhas] = useState<Campanha[]>([])
   const [planejamento, setPlanejamento] = useState<PlanCampanha[]>([])
   const [clientes, setClientes] = useState<Cliente[]>([])
+  const [pessoas, setPessoas] = useState<Pessoa[]>([])
   const [loading, setLoading] = useState(true); const [busy, setBusy] = useState(false); const [toast, setToast] = useState<string | null>(null)
   const [form, setForm] = useState<FormState | null>(null)
   const [excluirAlvo, setExcluirAlvo] = useState<Campanha | null>(null); const [motivoExcluir, setMotivoExcluir] = useState('')
@@ -68,17 +71,20 @@ export default function CampanhasPage() {
   const carregar = async () => {
     if (!empresa) { setLoading(false); return }
     setLoading(true)
-    const [r, c, pl] = await Promise.all([
+    const [r, c, pl, eq] = await Promise.all([
       supabase.rpc('fn_agency_campanhas_rollup', { p_company_id: empresa }),
       supabase.from('agency_clientes').select('id, nome').eq('company_id', empresa).order('nome'),
       // req 4313d344 fatia 2 · planejamento por objetivo (orçamento, dias restantes, leads na janela, custo/lead)
       supabase.rpc('fn_pm_campanha_planejamento', { p_company_id: empresa }),
+      // req acfa5bf5 · pessoas da agência para o campo "Responsável" (atendimento aparece primeiro)
+      supabase.rpc('fn_pm_equipe_atendimento', { p_company_id: empresa }),
     ])
     const j = r.data as { ok?: boolean; campanhas?: Campanha[] } | null
     setCampanhas((j?.campanhas ?? []) as Campanha[])
     const pj = pl.data as { ok?: boolean; campanhas?: PlanCampanha[] } | null
     setPlanejamento((pj?.campanhas ?? []) as PlanCampanha[])
     setClientes((c.data ?? []) as Cliente[])
+    setPessoas(((eq.data ?? []) as { id: string; nome: string | null }[]).map((u) => ({ id: u.id, nome: u.nome || 'usuário' })))
     setLoading(false)
   }
   useEffect(() => { void carregar() }, [empresa]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -104,7 +110,7 @@ export default function CampanhasPage() {
 
   function abrirNovo() { setForm({ ...FORM_VAZIO }) }
   function abrirEditar(c: Campanha) {
-    setForm({ id: c.id, nome: c.nome, cliente_id: c.cliente_id ?? '', inicio: c.inicio?.slice(0, 10) ?? '', fim: c.fim?.slice(0, 10) ?? '', status: c.status, orcamento: c.orcamento ? numeroParaMoeda(c.orcamento) : '', objetivo: c.objetivo ?? '' })
+    setForm({ id: c.id, nome: c.nome, cliente_id: c.cliente_id ?? '', inicio: c.inicio?.slice(0, 10) ?? '', fim: c.fim?.slice(0, 10) ?? '', status: c.status, orcamento: c.orcamento ? numeroParaMoeda(c.orcamento) : '', objetivo: c.objetivo ?? '', contato: c.contato ?? '', responsavel_id: c.responsavel_id ?? '' })
   }
   async function salvar() {
     if (!empresa || !form) return
@@ -113,7 +119,7 @@ export default function CampanhasPage() {
     const orc = form.orcamento ? (moedaParaNumero(form.orcamento) ?? 0) : null
     if (orc != null && orc < 0) { setToast('O orçamento não pode ser negativo.'); return }
     setBusy(true)
-    const args = { p_nome: form.nome.trim(), p_cliente_id: form.cliente_id || null, p_inicio: form.inicio || null, p_fim: form.fim || null, p_status: form.status, p_objetivo: form.objetivo.trim() || null, p_orcamento: orc }
+    const args = { p_nome: form.nome.trim(), p_cliente_id: form.cliente_id || null, p_inicio: form.inicio || null, p_fim: form.fim || null, p_status: form.status, p_objetivo: form.objetivo.trim() || null, p_orcamento: orc, p_contato: form.contato.trim() || null, p_responsavel_id: form.responsavel_id || null }
     const { data, error } = form.id
       ? await supabase.rpc('fn_agency_campanha_editar', { p_id: form.id, ...args })
       : await supabase.rpc('fn_agency_campanha_criar', { p_company_id: empresa, ...args })
@@ -289,10 +295,47 @@ export default function CampanhasPage() {
               <input type="text" value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} style={inp} data-testid="campanha-f-nome" autoFocus placeholder="Ex.: Campanha de Verão 2026" />
             </Campo>
             <Campo label="Cliente (opcional)" ajuda="pm.campanhas.campo_cliente">
-              <select value={form.cliente_id} onChange={(e) => setForm({ ...form, cliente_id: e.target.value })} style={inp} data-testid="campanha-f-cliente">
+              <select value={form.cliente_id} onChange={(e) => {
+                const id = e.target.value
+                setForm({ ...form, cliente_id: id })
+                // req acfa5bf5 · herda contato E responsável do cadastro do cliente SÓ quando o campo está
+                // vazio (nunca sobrescreve o que foi digitado/escolhido, nem o que a campanha já tinha).
+                if (id && (!form.contato.trim() || !form.responsavel_id)) void (async () => {
+                  const { data } = await supabase.from('agency_clientes').select('contato_principal, responsavel_id').eq('id', id).maybeSingle()
+                  const cli = data as { contato_principal: string | null; responsavel_id: string | null } | null
+                  const contatoCli = cli?.contato_principal ?? ''
+                  const respCli = cli?.responsavel_id ?? ''
+                  setForm((f) => {
+                    if (!f || f.cliente_id !== id) return f
+                    const next = { ...f }
+                    if (contatoCli && !f.contato.trim()) next.contato = contatoCli
+                    if (respCli && !f.responsavel_id && pessoas.some((p) => p.id === respCli)) next.responsavel_id = respCli
+                    return next
+                  })
+                })()
+              }} style={inp} data-testid="campanha-f-cliente">
                 <option value="">— Sem cliente —</option>
                 {clientes.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
               </select>
+            </Campo>
+            {/* req acfa5bf5 · Contato do cliente herdado (editável): pré-preenchido do cadastro do cliente,
+                editável só quando muda — evita redigitar o contato em cada campanha. */}
+            <Campo label="Contato do cliente" ajuda="pm.campanhas.campo_contato">
+              <input type="text" value={form.contato} onChange={(e) => setForm({ ...form, contato: e.target.value })} style={inp} data-testid="campanha-f-contato" placeholder="quem fala pelo cliente (nome, e-mail ou telefone)" />
+              {form.contato && form.cliente_id ? (
+                <span style={{ marginTop: 4, display: 'block', fontSize: 'var(--ps-fs-xs)', color: TEXTM }} data-testid="campanha-f-contato-herdado">Herdado do cadastro do cliente — você pode trocar.</span>
+              ) : null}
+            </Campo>
+            {/* req acfa5bf5 · Responsável herdado (editável): pré-preenchido do responsável do cadastro do
+                cliente quando vazio — nunca troca quem você já escolheu. Lista as pessoas da agência. */}
+            <Campo label="Responsável" ajuda="pm.campanhas.campo_responsavel">
+              <select value={form.responsavel_id} onChange={(e) => setForm({ ...form, responsavel_id: e.target.value })} style={inp} data-testid="campanha-f-responsavel">
+                <option value="">— Sem responsável —</option>
+                {pessoas.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
+              </select>
+              {form.responsavel_id && form.cliente_id ? (
+                <span style={{ marginTop: 4, display: 'block', fontSize: 'var(--ps-fs-xs)', color: TEXTM }} data-testid="campanha-f-responsavel-herdado">Herdado do cadastro do cliente — você pode trocar.</span>
+              ) : null}
             </Campo>
             <div style={{ display: 'flex', gap: 'var(--ps-space-3)', flexWrap: 'wrap' }}>
               <Campo label="Início" ajuda="pm.campanhas.campo_inicio" flex>
