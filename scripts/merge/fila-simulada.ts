@@ -19,6 +19,8 @@ export type PrSimulada = {
   draft?: boolean
   labels?: string[]            // padrão: ['fila-merge'] (como antes da etiqueta opcional)
   comentarios?: string[]       // corpos de comentários já existentes na PR
+  comentariosDepois?: string[] // corpos postados DEPOIS do MERGE AUTORIZADO (a autorização fica no meio da lista, como na #7593)
+  comentariosFalham?: boolean  // a leitura dos comentários da PR falha (API) nesta rodada
   aceitacao?: 'success' | 'in_progress' | 'failure'
   autorizada?: boolean         // injeta o comentário MERGE AUTORIZADO do revisor com o patch-id correto do conteúdo
   specsProprios?: string[]     // arquivos e2e/*.spec.ts que a PR criou/alterou (vão para pulls/<n>/files)
@@ -112,7 +114,8 @@ esac
           ? [{ event: 'labeled', label: { name: 'fila-merge' }, created_at: `2026-10-07T10:${String(i).padStart(2, '0')}:00Z` }] : [])
         const coments = [...(p.comentarios ?? [])]
         if (p.autorizada) coments.push(`MERGE AUTORIZADO #${p.n} — gilberto-revisor · patch-id ${pid[p.n]}`)
-        put(`${R}/issues/${p.n}/comments`, coments.map((body) => ({ body })))
+        coments.push(...(p.comentariosDepois ?? []))
+        if (!p.comentariosFalham) put(`${R}/issues/${p.n}/comments`, coments.map((body) => ({ body })))
         // FRENTE B (inatividade): comentários com data (os do autor/revisor na criação; um aviso da fila recente, que não conta)
         put(`${R}/issues/${p.n}/comments?per_page=100`, [...coments.map((body) => ({ body, created_at: '2026-10-07T10:00:00Z' })),
           { body: '🚫 **Fila de merge:** aviso\n<!-- fila:x -->', created_at: '2026-10-24T12:00:00Z' }])
