@@ -10,8 +10,12 @@ name: Fila de merge
 # FILA_MERGE_TOKEN (segredo, PAT fine-grained só deste repo: Contents, Pull requests, Issues e Actions = read/write) é
 # OBRIGATÓRIO: merge e update-branch feitos com o GITHUB_TOKEN não disparam os workflows da main (deploy-migrations!).
 on:
-  pull_request_target:
-    types: [opened, reopened, labeled, unlabeled, synchronize, ready_for_review]
+  # FRENTE C (Eng. Chefe 09/12): o gatilho `pull_request_target` SAIU. Desde 02/12/2026 o GitHub BLOQUEIA
+  # pull_request_target por padrão em repositório público (changelog "pull_request_target blocked by default December 2",
+  # 02/11/2026): 100% dos runs viram startup_failure desde 02/12 22:44Z (dezenas por hora, só ruído). O que ele fazia — acordar
+  # a fila quando uma PR fica pronta — passa a vir do fim do `Build da PR (compilação)` VERDE (workflow_run, abaixo) e do
+  # passo "Reacordar a fila" no fim da rodada. Religar o pull_request_target exige liberar o evento na política de eventos do
+  # Actions do repositório (decisão do CEO; não é código).
   issue_comment:
     types: [created]
   # CEO 24/11 (tempestade de disparos): a fila disparou 100x numa hora (78 superadas) e abriu ~58 min sem publicar com
@@ -20,10 +24,18 @@ on:
   # (removido em 22/10). FIX cirúrgico: no workflow_run ficam SÓ os workflows de MAIN — os que de fato liberam a próxima
   # migration (deploy/@pos da main). Os eventos por-PR já chegam por pull_request_target; o backlog é varrido pelo
   # schedule */15. Menos gatilho = a rodada completa e publica.
+  # FRENTE C (09/12): com o pull_request_target bloqueado pelo GitHub, volta UM workflow por PR — só o build-pr, e só no
+  # VERDE (o filtro do job pula o resto sem runner). Medido: 738 builds verdes em 24 h (08/12 19:29Z → 09/12 19:29Z,
+  # actions/workflows/build-pr.yml/runs?status=success, total_count) ≈ 31/h — por isso o job `prefiltro` (1–2 chamadas,
+  # FORA da concorrência) descarta antes os builds de PR que não pode publicar agora; só os outros chegam ao grupo.
   workflow_run:
     workflows:
       - 'Aceitação @pos-migration (produção)'
       - 'Deploy Migrations (Production)'
+      # FRENTE C (09/12): a compilação da PR terminou VERDE = a PR pode ter ficado pronta. Gatilho ÚNICO e debounced: o
+      # job `prefiltro` só deixa passar build `success` de PR que pode publicar agora, e a concorrência do job `fila`
+      # guarda no máximo 1 rodada pendente (rajada de N builds = 1 rodada rodando + 1 pendente).
+      - 'Build da PR (compilação)'
     types: [completed]
   # CEO 22/10 (esteira contínua): o gatilho `status:` (cada atualização de status de commit de TODAS as PRs — Vercel,
   # cada check) disparava a fila dezenas de vezes por minuto; com a concorrência, as rodadas se cancelavam antes de
@@ -50,7 +62,36 @@ permissions:
   actions: read
 
 jobs:
+  # FRENTE C — pré-filtro do gatilho "build-pr verde" (Eng. Chefe 09/12, ajuste da #8299). É um JOB PRÓPRIO, SEM
+  # concurrency: o build verde de rascunho / revisada sem autorização / nao-publicar é descartado AQUI e vira job `fila`
+  # PULADO, que não entra no grupo fila-merge — assim ele nunca toma o lugar da rodada pendente de outra PR (a perda de
+  # despertar que a Frente C elimina). 1–2 chamadas (scripts/merge/fila-prefiltro.sh); qualquer dúvida → rodar=1.
+  prefiltro:
+    if: >-
+      github.event_name == 'workflow_run' && github.event.workflow_run.name == 'Build da PR (compilação)' &&
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      rodar: ${{ steps.pf.outputs.rodar }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          sparse-checkout: scripts/merge
+      - name: Pré-filtro (build-pr verde)
+        id: pf
+        env:
+          GH_TOKEN: ${{ secrets.FILA_MERGE_TOKEN }}
+          REPO: ${{ github.repository }}
+          EVENTO: ${{ github.event_name }}
+          WF_NOME: ${{ github.event.workflow_run.name }}
+          PR_NUMERO: ${{ github.event.workflow_run.pull_requests[0].number }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: scripts/merge/fila-prefiltro.sh
+
   fila:
+    needs: prefiltro
     # Concorrência no JOB (não no workflow): evento filtrado pelo `if` abaixo é job pulado e NÃO entra na fila serial.
     # CEO 12/10 (deadlock): com `queue: max` cada evento virava uma rodada pendente (18+ atrás de uma cabeça lenta, ~30 min
     # de espera cada). Cada rodada varre a lista de PRs do zero (idempotente), então basta UMA pendente: a mais nova
@@ -60,13 +101,17 @@ jobs:
     concurrency:
       group: fila-merge
       cancel-in-progress: false
-    # filtros baratos: só acorda quando o evento pode mudar o estado da fila
+    # filtros baratos: só acorda quando o evento pode mudar o estado da fila. FRENTE C: depende do `prefiltro` com
+    # FAIL-OPEN — prefiltro pulado (qualquer outro evento) ou com falha → a fila roda; só rodar=0 pula a rodada.
     if: >-
-      (github.event_name != 'pull_request_target' || (!github.event.pull_request.draft && github.event.pull_request.base.ref == 'main')) &&
+      always() && !cancelled() &&
+      (needs.prefiltro.result == 'skipped' || needs.prefiltro.result == 'failure' || needs.prefiltro.outputs.rodar != '0') &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.name != 'Build da PR (compilação)' || github.event.workflow_run.conclusion == 'success') &&
       (github.event_name != 'issue_comment' || (github.event.issue.pull_request && (contains(github.event.comment.body, 'MERGE AUTORIZADO') || contains(github.event.comment.body, 'OK DE SÓCIO')))) &&
       (github.event_name != 'status' || (startsWith(github.event.context, 'Vercel') && github.event.state != 'pending'))
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # 8 min da rodada + até 2 min do "Reacordar a fila" (espera de 60–90 s) — FRENTE C
+    timeout-minutes: 12
     steps:
       # checkout da MAIN (código confiável). O código da PR só entra como objeto git para o patch-id — nunca é executado.
       - uses: actions/checkout@v4
@@ -79,6 +124,7 @@ jobs:
         run: |
           [ -n "$FILA_MERGE_TOKEN" ] || { echo "::error::segredo FILA_MERGE_TOKEN ausente — sem ele o merge não dispara o deploy-migrations. Peça ao CEO."; exit 1; }
       - name: Processar a fila (uma PR por vez)
+        id: rodada
         timeout-minutes: 8
         env:
           GH_TOKEN: ${{ secrets.FILA_MERGE_TOKEN }}
@@ -92,4 +138,18 @@ jobs:
           # /dashboard/dev lê). Ausentes → flush_estado é no-op; a fila nunca quebra por causa disto.
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          FILA_REDISPARO_ARQ: /tmp/fila-redisparo
         run: scripts/merge/fila-merge.sh
+      # FRENTE C — FILA QUE SE REACORDA (Eng. Chefe 744cc3b6/c3a500fd; desenho do redisparo reaproveitado da #8193): se a
+      # rodada PUBLICOU ou parou no meio (estourou o tempo), ainda há PR Ready elegível, não há outra rodada queued/pending
+      # e a cota do PAT está acima de 1000, espera 60–90 s (debounce) e dispara a própria fila (workflow_dispatch) 1×.
+      # Nunca falha o job. O schedule */5 continua como rede de segurança.
+      - name: Reacordar a fila (redisparo)
+        if: always()
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ secrets.FILA_MERGE_TOKEN }}
+          REPO: ${{ github.repository }}
+          FILA_REDISPARO_ARQ: /tmp/fila-redisparo
+          RODADA_RESULTADO: ${{ steps.rodada.outcome }}
+        run: scripts/merge/fila-redisparo.sh

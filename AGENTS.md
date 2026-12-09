@@ -337,6 +337,19 @@ Depois do merge: veredito `@pos-migration`, Gold nas telas tocadas e prova leve 
   `check_fn_guards` só com migration e `check_menu` só com `src/app` (filtro `paths`); `check_migrations` (exigido pelo
   NOME no ruleset) nunca some — um passo lê o diff e sai verde em segundos ("nada a checar"), dúvida → roda inteiro.
   Gates: `check-fila-cabeca-sem-rajada.ts`, `check-esteira-ci-por-pr.ts`.
+  **Fila que se reacorda / sem pull_request_target (FRENTE C, Eng. Chefe 09/12):** desde 02/12/2026 o GitHub BLOQUEIA o
+  `pull_request_target` por padrão em repositório público (changelog de 02/11/2026) — todo run desse evento vira
+  `startup_failure` (≥1000 em 24 h, 511 só da fila). A fila não usa mais esse gatilho: acorda pelo **build-pr VERDE**
+  (`workflow_run`; 738 builds verdes em 24 h, 08–09/12), com o job `prefiltro` — PRÓPRIO, FORA da concorrência da fila
+  (1–2 chamadas, `scripts/merge/fila-prefiltro.sh`): só deixa a rodada seguir se ESSA PR é Ready, sem `nao-publicar`, e
+  via rápida ou já autorizada; o descarte vira job `fila` pulado (não entra no grupo e não toma o lugar da rodada pendente
+  de outra PR); prefiltro pulado ou com falha → a fila roda (fail-open), por autorização (comentário), push na main, deploy/@pos da main e o
+  `schedule */5` (que o GitHub quase não entrega: 1 run em 24 h). No fim de cada rodada, o passo **"Reacordar a fila"**
+  (`scripts/merge/fila-redisparo.sh`) dispara a própria fila (`workflow_dispatch`, debounce 60–90 s, no máximo 1) se a
+  rodada publicou ou não terminou, ainda há PR elegível, não há rodada queued/pending e a cota > 1000. Os outros workflows
+  com `pull_request_target` (etiquetar-revisao, acionar-revisor, registrar-entrega, aceitacao-etiqueta) também estão
+  bloqueados; religar = liberar o evento na política de eventos do Actions do repositório (decisão do CEO). Gate:
+  `check-fila-se-reacorda.ts`.
   Precisa do segredo `FILA_MERGE_TOKEN` (PAT): merge com o `GITHUB_TOKEN` não dispara o `deploy-migrations`.
   Com a fila, o Code não roda `gh pr merge` à mão para PR que está nela.
   **Esteira contínua (CEO 22/10, com o CEO presente):** a aceitação e2e **NÃO é mais porteiro do merge** — ela é **sempre
