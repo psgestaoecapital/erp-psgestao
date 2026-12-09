@@ -47,7 +47,7 @@ type Cliente = {
   id: string; nome: string; nome_fantasia: string; cnpj_cpf: string
   email: string; telefone: string; contato_principal: string; segmento: string
   fee_mensal: number; tipo_contrato: string; status: string; observacoes: string
-  contrato_id: string | null
+  contrato_id: string | null; responsavel_id: string | null
 }
 type Job = {
   id: string; numero: string; titulo: string; tipo: string; status: string
@@ -718,7 +718,20 @@ function ProducaoPageInner() {
             {/* Bloco 1 (CEO 02/10): cliente do cadastro da empresa (erp_clientes), com busca por nome/CNPJ */}
             <ClienteBusca empresa={sel} testId="job-cliente"
               valorNome={(() => { const c = clientes.find((x) => x.id === form.cliente_id); return c ? (c.nome_fantasia || c.nome) : ((form.cliente_nome_tmp as string) ?? '') })()}
-              onEscolher={(id, nome) => setForm({ ...form, cliente_id: id, cliente_nome_tmp: nome })}
+              onEscolher={(id, nome) => setForm((f) => {
+                const next: Record<string, unknown> = { ...f, cliente_id: id, cliente_nome_tmp: nome }
+                // req acfa5bf5 · herda o Responsável do cadastro do cliente SÓ quando o campo está vazio —
+                // nunca troca quem já foi escolhido. Fonte: agency_clientes.responsavel_id do MESMO cliente do
+                // job (provado em dado: 26008/26008 jobs referenciam agency_clientes). Front-only; editável.
+                if (id && !f.responsavel_id) {
+                  const cli = clientes.find((x) => x.id === id)
+                  if (cli?.responsavel_id && responsaveis.some((u) => u.id === cli.responsavel_id)) {
+                    next.responsavel_id = cli.responsavel_id
+                    next.responsavel_nome = null
+                  }
+                }
+                return next
+              })}
               onLimpar={() => setForm({ ...form, cliente_id: null, cliente_nome_tmp: '' })} />
             <Select label="Peça / tipo" testId="job-tipo" v={(form.tipo as string) ?? ''} on={(v) => setForm({ ...form, tipo: v || null })}
               opts={[['', '— que peça vai ser feita —'], ...TIPOS_PECA]} />
