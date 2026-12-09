@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
+import { RodapeMutuo } from '@/components/financeiro/RodapeMutuo'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import GerarSegundoPlanoButton from '@/components/relatorios/GerarSegundoPlanoButton'
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
@@ -434,6 +435,7 @@ export default function ExtratoPage() {
             </div>
           </>
         )}
+        <RodapeMutuo />
       </div>
     </div>
   )
