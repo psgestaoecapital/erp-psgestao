@@ -457,6 +457,29 @@ export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeReques
     }),
   }
 
+  // RD-107 · dossiê NF-e/NFC-e SC-PR (onda 0) — BLOQUEIO ANTES DO ENVIO: recusar com mensagem clara o que a
+  // Sefaz rejeitaria, em vez de mandar e tomar rejeição (232 IE / município inválido foram as 2 maiores causas).
+  // (a) destinatário contribuinte (indIEDest=1) PRECISA de Inscrição Estadual.
+  if (destinatario.indicadorIE === 1 && !((destinatario.inscricaoEstadual ?? '').replace(/\D/g, ''))) {
+    throw new FiscalError(
+      'PAYLOAD_INVALIDO',
+      'Destinatário marcado como contribuinte de ICMS, mas sem Inscrição Estadual. Informe a IE no cadastro do cliente ou ajuste o indicador para isento / não contribuinte antes de emitir.'
+    )
+  }
+  // (b) município validado pelo CÓDIGO IBGE (não pelo nome): se o nome foi informado mas não casou com a tabela
+  // oficial do IBGE na UF, o endereço fica sem código → a Sefaz rejeita "município inválido". Recusa aqui.
+  {
+    const cidadeInformada = String(destinatario.endereco?.cidade ?? '').trim()
+    const ufInformada = String(destinatario.endereco?.uf ?? '').trim()
+    const codIbge = String(destinatario.endereco?.codigoMunicipio ?? '').replace(/\D/g, '')
+    if (cidadeInformada && ufInformada.length === 2 && codIbge.length !== 7) {
+      throw new FiscalError(
+        'PAYLOAD_INVALIDO',
+        `Município do destinatário ("${cidadeInformada}/${ufInformada}") não foi encontrado na tabela oficial do IBGE. Confira o nome e a UF no cadastro do cliente antes de emitir.`
+      )
+    }
+  }
+
   // #jordana 26/09 · OS-2026-0179: o mesmo produto pode aparecer em 2+ itens (2 linhas de OLEO 80). A busca por id
   // devolve distintos; comparar com a lista COM repetição recusava a nota ("encontrei 10 · esperado 11").
   const produtoIds = Array.from(new Set(itensInput.map((i) => i.produtoId)))
