@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Fragmento esperado: NFSe/infNFSe/DPS/infDPS/IBSCBS/valores/trib com gIBSCBS (situacao especial: diferimento).
+     Exercita o subgrupo gIBSCBS e, dentro dele, gDif (percentuais de diferimento IBS UF/Mun e CBS).
+     Ordem dos filhos de gIBSCBS conforme o leiaute: cCredPres, gIBSCBSAjuste, gTribRegular, gDif,
+     gEstornoCred, gPagAntecipado (todos 0-1) — aqui so gDif e montado.
+     CST/cClassTrib = A CONFIRMAR. Percentuais ILUSTRATIVOS (nao sao aliquota legal). -->
+<trib>
+  <CST>000</CST>
+  <cClassTrib>000000</cClassTrib>
+  <gIBSCBS>
+    <gDif>
+      <pDifUF>0.00</pDifUF>
+      <pDifMun>0.00</pDifMun>
+      <pDifCBS>0.00</pDifCBS>
+    </gDif>
+  </gIBSCBS>
+</trib>
