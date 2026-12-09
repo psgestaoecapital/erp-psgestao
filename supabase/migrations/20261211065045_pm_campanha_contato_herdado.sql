@@ -1,23 +1,24 @@
 -- P&M · Campanhas (tela 118) · req acfa5bf5 (blueprint_tela_requisito acfa5bf5)
 -- "Pré-preencher contato/responsável herdados do cliente/fee; editável só quando muda; só registro novo."
 --
--- Fatia: a TELA de Campanhas passa a ter o campo "Contato do cliente", herdado do cadastro do cliente
--- (agency_clientes.contato_principal) quando está vazio — nunca sobrescreve o que foi digitado. A coluna
--- agency_campanhas.contato já existe (#6998). Esta migration só ensina as RPCs guardadas de criar/editar
--- a GRAVAR o contato e o rollup a DEVOLVER o contato (para a edição já vir preenchida). A herança de
--- RESPONSÁVEL fica numa fatia seguinte (precisa do seletor de pessoas, compartilhado com Job).
+-- Fatia: a TELA de Campanhas passa a ter os campos "Contato do cliente" e "Responsável", herdados do
+-- cadastro do cliente (agency_clientes.contato_principal / agency_clientes.responsavel_id) quando estão
+-- vazios — nunca sobrescreve o que foi digitado. As colunas agency_campanhas.contato e .responsavel_id já
+-- existem (#6998). Esta migration ensina as RPCs guardadas de criar/editar a GRAVAR contato + responsável
+-- e o rollup a DEVOLVÊ-los (para a edição vir preenchida), validando que o responsável é usuário da empresa.
 --
 -- SECURITY DEFINER preservado: mesma guarda (get_user_company_ids/is_admin), mesmos grants
--- (authenticated/service_role; sem anon, sem PUBLIC). ADITIVO: só acrescenta um parâmetro OPCIONAL
--- (p_contato text DEFAULT NULL) e uma coluna no retorno; nenhuma regra de dinheiro muda, nenhum dado de
--- cliente é alterado. DROP … IF EXISTS + CREATE do MESMO nome = redefinição aditiva (RD-97).
+-- (authenticated/service_role; sem anon, sem PUBLIC). ADITIVO: só acrescenta parâmetros OPCIONAIS
+-- (p_contato text, p_responsavel_id uuid, DEFAULT NULL) e colunas no retorno; nenhuma regra de dinheiro
+-- muda, nenhum dado de cliente é alterado. DROP … IF EXISTS + CREATE do MESMO nome = redefinição (RD-97).
 -- RD-52: arquivo em supabase/migrations + PR (faixa desenvolvedor_5_g :45-:54, acima da main).
 
--- 1) CRIAR — agora aceita e grava p_contato (opcional)
+-- 1) CRIAR — agora aceita e grava p_contato e p_responsavel_id (opcionais)
 DROP FUNCTION IF EXISTS public.fn_agency_campanha_criar(uuid, text, uuid, date, date, text, text, numeric);
 CREATE FUNCTION public.fn_agency_campanha_criar(
   p_company_id uuid, p_nome text, p_cliente_id uuid, p_inicio date, p_fim date,
-  p_status text, p_objetivo text, p_orcamento numeric, p_contato text DEFAULT NULL
+  p_status text, p_objetivo text, p_orcamento numeric, p_contato text DEFAULT NULL,
+  p_responsavel_id uuid DEFAULT NULL
 ) RETURNS jsonb
   LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
 AS $function$
@@ -36,9 +37,12 @@ BEGIN
   IF p_cliente_id IS NOT NULL AND NOT EXISTS (
        SELECT 1 FROM agency_clientes WHERE id = p_cliente_id AND company_id = p_company_id) THEN
     RETURN jsonb_build_object('ok', false, 'erro', 'cliente_invalido'); END IF;
+  IF p_responsavel_id IS NOT NULL AND NOT EXISTS (
+       SELECT 1 FROM public.fn_usuarios_da_empresa(p_company_id) u WHERE u.id = p_responsavel_id) THEN
+    RETURN jsonb_build_object('ok', false, 'erro', 'responsavel_invalido'); END IF;
 
-  INSERT INTO agency_campanhas (company_id, nome, cliente_id, inicio, fim, status, objetivo, orcamento, contato, criado_em, atualizado_em, atualizado_por)
-  VALUES (p_company_id, trim(p_nome), p_cliente_id, p_inicio, p_fim, v_status, NULLIF(trim(COALESCE(p_objetivo, '')), ''), p_orcamento, NULLIF(trim(COALESCE(p_contato, '')), ''), now(), now(), v_uid)
+  INSERT INTO agency_campanhas (company_id, nome, cliente_id, inicio, fim, status, objetivo, orcamento, contato, responsavel_id, criado_em, atualizado_em, atualizado_por)
+  VALUES (p_company_id, trim(p_nome), p_cliente_id, p_inicio, p_fim, v_status, NULLIF(trim(COALESCE(p_objetivo, '')), ''), p_orcamento, NULLIF(trim(COALESCE(p_contato, '')), ''), p_responsavel_id, now(), now(), v_uid)
   RETURNING id INTO v_id;
 
   IF v_uid IS NOT NULL THEN
@@ -50,14 +54,15 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'id', v_id);
 END $function$;
 
-REVOKE ALL ON FUNCTION public.fn_agency_campanha_criar(uuid, text, uuid, date, date, text, text, numeric, text) FROM anon, PUBLIC;
-GRANT EXECUTE ON FUNCTION public.fn_agency_campanha_criar(uuid, text, uuid, date, date, text, text, numeric, text) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_agency_campanha_criar(uuid, text, uuid, date, date, text, text, numeric, text, uuid) FROM anon, PUBLIC;
+GRANT EXECUTE ON FUNCTION public.fn_agency_campanha_criar(uuid, text, uuid, date, date, text, text, numeric, text, uuid) TO authenticated, service_role;
 
--- 2) EDITAR — agora aceita e grava p_contato (opcional)
+-- 2) EDITAR — agora aceita e grava p_contato e p_responsavel_id (opcionais)
 DROP FUNCTION IF EXISTS public.fn_agency_campanha_editar(uuid, text, uuid, date, date, text, text, numeric);
 CREATE FUNCTION public.fn_agency_campanha_editar(
   p_id uuid, p_nome text, p_cliente_id uuid, p_inicio date, p_fim date,
-  p_status text, p_objetivo text, p_orcamento numeric, p_contato text DEFAULT NULL
+  p_status text, p_objetivo text, p_orcamento numeric, p_contato text DEFAULT NULL,
+  p_responsavel_id uuid DEFAULT NULL
 ) RETURNS jsonb
   LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
 AS $function$
@@ -78,11 +83,14 @@ BEGIN
   IF p_cliente_id IS NOT NULL AND NOT EXISTS (
        SELECT 1 FROM agency_clientes WHERE id = p_cliente_id AND company_id = v_c.company_id) THEN
     RETURN jsonb_build_object('ok', false, 'erro', 'cliente_invalido'); END IF;
+  IF p_responsavel_id IS NOT NULL AND NOT EXISTS (
+       SELECT 1 FROM public.fn_usuarios_da_empresa(v_c.company_id) u WHERE u.id = p_responsavel_id) THEN
+    RETURN jsonb_build_object('ok', false, 'erro', 'responsavel_invalido'); END IF;
 
   UPDATE agency_campanhas
      SET nome = trim(p_nome), cliente_id = p_cliente_id, inicio = p_inicio, fim = p_fim,
          status = v_status, objetivo = NULLIF(trim(COALESCE(p_objetivo, '')), ''), orcamento = p_orcamento,
-         contato = NULLIF(trim(COALESCE(p_contato, '')), ''),
+         contato = NULLIF(trim(COALESCE(p_contato, '')), ''), responsavel_id = p_responsavel_id,
          atualizado_em = now(), atualizado_por = v_uid
    WHERE id = p_id;
 
@@ -96,10 +104,11 @@ BEGIN
   RETURN jsonb_build_object('ok', true);
 END $function$;
 
-REVOKE ALL ON FUNCTION public.fn_agency_campanha_editar(uuid, text, uuid, date, date, text, text, numeric, text) FROM anon, PUBLIC;
-GRANT EXECUTE ON FUNCTION public.fn_agency_campanha_editar(uuid, text, uuid, date, date, text, text, numeric, text) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_agency_campanha_editar(uuid, text, uuid, date, date, text, text, numeric, text, uuid) FROM anon, PUBLIC;
+GRANT EXECUTE ON FUNCTION public.fn_agency_campanha_editar(uuid, text, uuid, date, date, text, text, numeric, text, uuid) TO authenticated, service_role;
 
--- 3) ROLLUP — devolve também o contato (para a edição já vir preenchida). Mesma assinatura: CREATE OR REPLACE.
+-- 3) ROLLUP — devolve também contato, responsavel_id e responsavel_nome (edição já vem preenchida).
+--    Mesma assinatura: CREATE OR REPLACE.
 CREATE OR REPLACE FUNCTION public.fn_agency_campanhas_rollup(p_company_id uuid)
   RETURNS jsonb
   LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
@@ -112,7 +121,8 @@ BEGIN
   SELECT COALESCE(jsonb_agg(row_to_json(t)::jsonb ORDER BY t.inicio DESC NULLS LAST, t.nome), '[]'::jsonb)
     INTO v_arr
   FROM (
-    SELECT c.id, c.nome, c.cliente_id, c.inicio, c.fim, c.status, c.objetivo, c.contato,
+    SELECT c.id, c.nome, c.cliente_id, c.inicio, c.fim, c.status, c.objetivo, c.contato, c.responsavel_id,
+           COALESCE(NULLIF(btrim(ru.full_name), ''), ru.email)        AS responsavel_nome,
            COALESCE(c.orcamento, 0)                                   AS orcamento,
            cl.nome                                                    AS cliente_nome,
            COALESCE(j.n_jobs, 0)                                      AS n_jobs,
@@ -123,6 +133,7 @@ BEGIN
            COALESCE(j.horas_realizadas, 0)                            AS horas_realizadas
     FROM agency_campanhas c
     LEFT JOIN agency_clientes cl ON cl.id = c.cliente_id
+    LEFT JOIN users ru ON ru.id = c.responsavel_id
     LEFT JOIN LATERAL (
       SELECT count(*)                                              AS n_jobs,
              sum(COALESCE(jb.valor_job, 0))                        AS receita,
@@ -138,7 +149,7 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'campanhas', v_arr);
 END $function$;
 
--- 4) Ajuda "?" (RD-95) do campo novo "Contato do cliente"
+-- 4) Ajuda "?" (RD-95) dos campos novos "Contato do cliente" e "Responsável"
 INSERT INTO public.erp_ajuda_campo (chave, grupo, rotulo, o_que_preencher, para_que_serve, exemplo, erro_comum, ordem, rota, vertical, status)
 SELECT v.chave, v.grupo, v.rotulo, v.o_que, v.para_que, v.exemplo, v.erro, v.ordem, v.rota, 'pm', 'publicado'
 FROM (VALUES
@@ -148,7 +159,14 @@ FROM (VALUES
   'Evita redigitar o contato em cada campanha: ao escolher o cliente, o contato principal do cadastro é herdado automaticamente (só quando o campo está vazio — nunca apaga o que você digitou). Fica salvo na campanha para quem for tocar o trabalho saber com quem falar.',
   'Cliente "Padaria do Zé" tem contato principal "maria@padaria.com" no cadastro: ao criar a campanha e escolher esse cliente, o contato já aparece preenchido. Se quem acompanha esta campanha for o João, troque para "joao@padaria.com".',
   'Apagar o contato herdado achando que é obrigatório redigitar: ele já vem do cadastro do cliente e pode ficar como está.',
-  7, '/dashboard/pm/campanhas')
+  7, '/dashboard/pm/campanhas'),
+ ('pm.campanhas.campo_responsavel', 'Campanhas',
+  'Responsável',
+  'Quem responde por esta campanha na agência. Já vem preenchido com o responsável do cadastro do cliente — troque se nesta campanha for outra pessoa.',
+  'Ao escolher o cliente, o responsável do cadastro é herdado automaticamente (só quando o campo está vazio — nunca troca quem você já escolheu). Deixa claro de quem é a campanha para cobrança e acompanhamento. A lista mostra as pessoas da agência (atendimento aparece primeiro).',
+  'Cliente "Padaria do Zé" tem a Maria como responsável no cadastro: ao criar a campanha para esse cliente, a Maria já vem selecionada. Troque para o João se ele é quem toca esta campanha.',
+  'Deixar sem responsável achando que é opcional sem importância: sem responsável ninguém fica dono da campanha. Escolha quem acompanha.',
+  8, '/dashboard/pm/campanhas')
 ) AS v(chave, grupo, rotulo, o_que, para_que, exemplo, erro, ordem, rota)
 WHERE EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'erp_ajuda_campo')
 ON CONFLICT (chave) DO NOTHING;
