@@ -10,7 +10,7 @@ import { BriefingLigado } from '@/components/pm/BriefingLigado'
 import { CopiarJob, JobsParecidos, type ResultadoCopia } from '@/components/pm/CopiarJob'
 import { MarcaDoCliente } from '@/components/pm/MarcaDoCliente'
 import { StatusBadgePm } from '@/components/pm/StatusBadgePm'
-import { statusPm, statusCanonicoPm } from '@/lib/pmStatus'
+import { etapaJobPm, etapasJobPm } from '@/lib/pmStatus'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
@@ -97,12 +97,14 @@ const ETAPA_STATUS: { v: string; l: string; bg: string; fg: string }[] = [
 const etapaStatusCfg = (v: string) => ETAPA_STATUS.find((e) => e.v === v) ?? { v, l: v, bg: OFFWHITE, fg: ESPRESSO }
 
 // 5 estagios oficiais (spec). Ordem: esquerda -> direita.
+// chamado #14616: o rótulo sai de etapaJobPm (Não iniciado · Em produção · Em aprovação · Concluído · Publicado) — o MESMO
+// da Pauta, do job aberto e dos filtros.
 const ESTAGIOS: { v: string; l: string; bg: string; fg: string }[] = [
-  { v: 'nao_iniciada',  l: 'Não iniciada',  bg: TINTA_NEUTRA, fg: TEXTM },
-  { v: 'em_producao',   l: 'Em produção',   bg: TINTA_AMARELA, fg: YELLOW },
-  { v: 'em_aprovacao',  l: 'Em aprovação',  bg: TINTA_AMBAR, fg: YELLOW },
-  { v: 'concluida',     l: 'Concluída',     bg: TINTA_VERDE, fg: GREEN },
-  { v: 'publicado',     l: 'Publicado',     bg: TINTA_PUBLIC, fg: ESPRESSO },
+  { v: 'nao_iniciada',  l: etapaJobPm('nao_iniciada').rotulo,  bg: TINTA_NEUTRA, fg: TEXTM },
+  { v: 'em_producao',   l: etapaJobPm('em_producao').rotulo,   bg: TINTA_AMARELA, fg: YELLOW },
+  { v: 'em_aprovacao',  l: etapaJobPm('em_aprovacao').rotulo,  bg: TINTA_AMBAR, fg: YELLOW },
+  { v: 'concluida',     l: etapaJobPm('concluida').rotulo,     bg: TINTA_VERDE, fg: GREEN },
+  { v: 'publicado',     l: etapaJobPm('publicado').rotulo,     bg: TINTA_PUBLIC, fg: ESPRESSO },
 ]
 const estagioCfg = (v: string) => ESTAGIOS.find((e) => e.v === v) ?? { v, l: v, bg: OFFWHITE, fg: ESPRESSO }
 
@@ -703,7 +705,14 @@ function ProducaoPageInner() {
 
       {/* ─── FORM modal: job ─── */}
       {showForm === 'job' && (
-        <Modal titulo={editId ? 'Editar job' : 'Novo job'} onClose={() => { setShowForm(null); setEditId(null); setForm({}); setMaisDetalhesJob(false) }}>
+        <Modal largo titulo={editId ? 'Editar job' : 'Novo job'} onClose={() => { setShowForm(null); setEditId(null); setForm({}); setMaisDetalhesJob(false) }}>
+          {/* #12649 (também em Produção › Jobs): o job abre em tela maior; o fluxo completo (etapas, Alterar, aprovação,
+              histórico) está no job da Pauta — um toque leva para lá. */}
+          {editId && (
+            <a href={`/dashboard/pm/pauta?job=${editId}`} data-testid="job-abrir-pauta" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginBottom: 10, fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, color: ESPRESSO, textDecoration: 'underline' }}>
+              Abrir o job completo (etapas, Alterar e histórico)
+            </a>
+          )}
           {/* #144 (Pdois · CEO 01/10): ordem do SIGA — Cliente → Peça/tipo → Título (grande) → Prazo → Responsável → Briefing */}
           {!editId && (
             <button type="button" onClick={() => setCopiar('')} data-testid="job-copiar-abrir" style={copiarBtn}>
@@ -962,7 +971,7 @@ function KanbanBoard({
   // canônica usada no selo da lista de Jobs, Briefings e Propostas — para a situação ter um único nome em toda a P&M.
   const extras = Array.from(new Set(jobs.map((j) => j.status)))
     .filter((s) => !!s && s !== 'cancelado' && !ESTAGIO_VS.includes(s))
-  const colunasExtra = extras.map((s) => ({ v: s, l: statusPm(s).rotulo, bg: TINTA_EXTRA, fg: ESPRESSO, extra: true }))
+  const colunasExtra = extras.map((s) => ({ v: s, l: etapaJobPm(s).etapa === 'sem_etapa' ? s : etapaJobPm(s).rotulo, bg: TINTA_EXTRA, fg: ESPRESSO, extra: true }))
   const colunas: { v: string; l: string; bg: string; fg: string; extra?: boolean }[] = [...colunasExtra, ...ESTAGIOS]
   return (
     <div>
@@ -1482,7 +1491,8 @@ function JobsTabela({
     if (fResp && j.responsavel_id !== fResp) return false
     // req 4b99c6da · vocabulário único: filtra pela SITUAÇÃO canônica (a mesma do selo StatusBadgePm), não pelo status
     // cru — assim um job 'aguardando' é achado em "Aguardando aprovação", o mesmo nome que a lista mostra.
-    if (fEst && statusCanonicoPm(j.status) !== fEst) return false
+    // chamado #14616: o filtro usa as etapas do JOB (as mesmas do selo, do kanban e da Pauta)
+    if (fEst && etapaJobPm(j.status).etapa !== fEst) return false
     if (termo) {
       const c = cliById(j.cliente_id)
       const alvo = `${j.titulo ?? ''} ${j.numero ?? ''} ${c?.nome_fantasia ?? ''} ${c?.nome ?? ''}`.toLowerCase()
@@ -1494,9 +1504,9 @@ function JobsTabela({
   const limpar = () => { setQ(''); setFCli(''); setFResp(''); setFEst('') }
   // req 4b99c6da · vocabulário único: as opções do filtro de situação saem das situações canônicas PRESENTES nos jobs
   // (statusPm), na ordem da jornada — o mesmo vocabulário do selo, sem status cru nem nome divergente.
-  const situacoes = Array.from(new Set(jobs.map((j) => statusCanonicoPm(j.status))))
-    .map((c) => statusPm(c))
-    .sort((a, b) => a.ordem - b.ordem)
+  const presentes = new Set(jobs.map((j) => etapaJobPm(j.status).etapa))
+  const situacoes = [...etapasJobPm(), ...(['aguardando', 'cancelado', 'sem_etapa'] as const).map((e) => etapaJobPm(e === 'sem_etapa' ? '' : e))]
+    .filter((e) => presentes.has(e.etapa))
   return (
     <div>
       <div className="flex items-center justify-between mb-3">
@@ -1511,7 +1521,7 @@ function JobsTabela({
           <Select label="Responsável" ajuda="pm.jobs.filtro_responsavel" v={fResp} on={setFResp}
             opts={[['', 'Todos os responsáveis'], ...responsaveis.map((u) => [u.id, labelUsuario(u, responsaveis)] as [string, string])]} />
           <Select label="Situação" ajuda="pm.jobs.filtro_estagio" v={fEst} on={setFEst}
-            opts={[['', 'Todas as situações'], ...situacoes.map((s) => [s.canonico, s.rotulo] as [string, string])]} />
+            opts={[['', 'Todas as etapas'], ...situacoes.map((s) => [s.etapa, s.rotulo] as [string, string])]} />
         </FiltroBarra>
       )}
       {jobs.length === 0 ? (
@@ -1539,7 +1549,7 @@ function JobsTabela({
                     {/* req 4b99c6da · vocabulário único: o selo de situação do job sai do StatusBadgePm
                         (rótulo canônico fn_pm_status_canonico + tom→token RD-106), o mesmo de Propostas/Briefings.
                         O kanban (colunas) segue com os 5 estágios operacionais; aqui é só o rótulo exibido. */}
-                    <Td><StatusBadgePm status={j.status} testId={`jobs-lista-status-${j.id}`} /></Td>
+                    <Td><StatusBadgePm status={j.status} vocab="job" testId={`jobs-lista-status-${j.id}`} /></Td>
                     <Td align="right">{brl(j.valor_job ?? 0)}</Td>
                     <Td align="right">{j.percentual_comissao != null ? `${j.percentual_comissao}%` : '—'}</Td>
                     <Td>{resp ? labelUsuario(resp, responsaveis) : (j.responsavel_nome ?? '—')}</Td>
@@ -1726,10 +1736,10 @@ const TIPOS_PECA: Array<[string, string]> = [
 ]
 
 // ─── helpers de UI ───────────────────────────────────────────
-function Modal({ titulo, children, onClose }: { titulo: string; children: React.ReactNode; onClose: () => void }) {
+function Modal({ titulo, children, onClose, largo }: { titulo: string; children: React.ReactNode; onClose: () => void; largo?: boolean }) {
   return (
     <div style={overlay}>
-      <div style={card}>
+      <div style={largo ? { ...card, maxWidth: 'min(1200px, 92vw)' } : card}>
         <div style={head}>
           <h2 style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, color: ESPRESSO, margin: 0 }}>{titulo}</h2>
           <button onClick={onClose} style={closeBtn} aria-label="Fechar"><X size={18} aria-hidden /></button>

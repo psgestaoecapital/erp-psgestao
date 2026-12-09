@@ -4,11 +4,12 @@
 // funções do banco (fn_pm_job_*), que conferem a empresa e deixam a linha no feed do job. Cada campo tem o "?".
 
 import { useCallback, useEffect, useState } from "react";
-import { RefreshCcw, PauseCircle, PlayCircle, Send, CheckCircle2, AlertTriangle, Clock } from "lucide-react";
+import { RefreshCcw, PauseCircle, PlayCircle, Send, CheckCircle2, AlertTriangle, Clock, Undo2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { erroAmigavel } from "@/lib/erroAmigavel";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { codigoJob, letraRodada, prazoAprovacao, tempoParado, QUEM_AGUARDA } from "@/lib/pm/pauta";
+import { acoesEtapaJob, etapaJobPm, etapasAnteriores } from "@/lib/pmStatus";
 
 type Opcao = { valor: string; rotulo: string };
 type Rodada = { rodada: number; motivo: string | null; pedido_por: string; criado_em: string };
@@ -29,7 +30,9 @@ export function JobFluxo({ jobId, motivos, situacoes, onMudou, onSituacao }: {
   const [rodadas, setRodadas] = useState<Rodada[]>([]);
   const [aprov, setAprov] = useState<Aprovacao | null>(null);
   const [ultimaDecidida, setUltimaDecidida] = useState<Aprovacao | null>(null);
-  const [form, setForm] = useState<"" | "ajuste" | "aguardar" | "aprovacao" | "reprovar">("");
+  const [form, setForm] = useState<"" | "ajuste" | "aguardar" | "aprovacao" | "reprovar" | "voltar">("");
+  // #14618: voltar etapa exige motivo
+  const [voltarPara, setVoltarPara] = useState(""); const [motivoVolta, setMotivoVolta] = useState("");
   const [motivo, setMotivo] = useState(""); const [pedidoPor, setPedidoPor] = useState("cliente");
   const [de, setDe] = useState("cliente"); const [motivoEspera, setMotivoEspera] = useState("");
   const [prazo, setPrazo] = useState("");
@@ -60,7 +63,7 @@ export function JobFluxo({ jobId, motivos, situacoes, onMudou, onSituacao }: {
     const r = data as Resp | null;
     // CEO 01/12: nunca a mensagem crua do banco — prefere o texto da nossa RPC, senão erroAmigavel (diz o motivo).
     if (error || !r?.ok) { setMsg({ ok: false, texto: r?.mensagem || erroAmigavel(error, r?.erro || "Não foi possível concluir a ação do fluxo.") }); return; }
-    setForm(""); setMotivo(""); setPrazo("");
+    setForm(""); setMotivo(""); setPrazo(""); setMotivoVolta("");
     setMsg({ ok: true, texto: sucesso(r) });
     await carregar();
     onMudou(r.codigo ?? "");
@@ -74,7 +77,10 @@ export function JobFluxo({ jobId, motivos, situacoes, onMudou, onSituacao }: {
   const motivoSel = motivoEspera || motivos[0]?.valor || "";
   if (!estado) return <div className="text-[12px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_50%,transparent)]">carregando o fluxo do job…</div>;
   const nomeMotivo = (v: string | null) => motivos.find((m) => m.valor === v)?.rotulo ?? v ?? "";
-  const nomeSit = (v: string) => situacoes.find((s) => s.valor === v)?.rotulo ?? v;
+  // #14616: a etapa do job usa o vocabulário próprio do job (Não iniciado · Em produção · Em aprovação · Concluído · Publicado)
+  const nomeSit = (v: string) => { const e = etapaJobPm(v); return e.etapa === "sem_etapa" ? (situacoes.find((s) => s.valor === v)?.rotulo ?? v) : e.rotulo; };
+  const acoes = acoesEtapaJob(estado.status);
+  const anteriores = etapasAnteriores(estado.status);
   const p = aprov ? prazoAprovacao(aprov.prazo_em) : null;
   const corPrazo = p?.nivel === "vencida" ? "border-[#791F1F]/30 bg-[#F7E1E1] text-[#791F1F]" : p?.nivel === "hoje" ? "border-[color-mix(in_srgb,var(--ps-destaque,#C8941A)_40%,transparent)] bg-[#FAEEDA] text-[#6B4A0E]" : "border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_10%,transparent)] bg-white text-[color:var(--ps-estrutura,#3D2314)]";
 
@@ -93,21 +99,42 @@ export function JobFluxo({ jobId, motivos, situacoes, onMudou, onSituacao }: {
             ? <button className={btnPri} disabled={ocupado} onClick={() => void chamar("fn_pm_job_retomar", { p_job_id: jobId }, (r) => `Job retomado (ficou parado ${r.dias_parado ? `${r.dias_parado} dia(s)` : "menos de 1 dia"}).`)} data-testid="job-retomar"><PlayCircle size={14} /> Retomar</button>
             : <button className={btn} disabled={ocupado} onClick={() => setForm(form === "aguardar" ? "" : "aguardar")} data-testid="job-aguardar"><PauseCircle size={14} /> Aguardando…</button>}
         </div>
-        {/* Fluxo do designer (CEO 09/11): Não Iniciada -> Em Produção -> Em Aprovação. O banco confere o responsável e a transição. */}
-        {(estado.status === "nao_iniciada" || estado.status === "em_producao") && (
-          <div className="mt-3 flex flex-wrap gap-2" data-testid="job-transicoes">
-            {estado.status === "nao_iniciada" && (
-              <button className={btnPri} disabled={ocupado} data-testid="job-comecar-producao"
-                onClick={() => void chamar("fn_pm_job_mover_status", { p_job_id: jobId, p_status: "em_producao" }, () => "Produção começou: o job está em Em Produção.")}>
-                Começar produção
+        {/* #14618 (agência piloto): um botão direto por etapa — Não iniciado → [Iniciar produção]; Em produção → [Enviar para
+            aprovação]; Em aprovação → [Aprovado · Concluir] [Marcar como publicado] [Pedir ajuste]; Concluído → [Marcar como
+            publicado]. Tudo por fn_pm_job_etapa_mudar (reusa fn_pm_job_mover_status: o banco confere a empresa e, para o
+            designer, a transição), que grava quem/quando no histórico. Voltar etapa só com motivo. */}
+        {(acoes.length > 0 || anteriores.length > 0) && (
+          <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="job-transicoes">
+            {acoes.map((a) => (
+              <button key={a.para} className={a.principal ? btnPri : btn} disabled={ocupado} data-testid={`job-etapa-${a.para}`}
+                onClick={() => void chamar("fn_pm_job_etapa_mudar", { p_job_id: jobId, p_status: a.para }, () => `Pronto: o job está em ${etapaJobPm(a.para).rotulo}.`)}>
+                {a.para === "em_producao" ? <PlayCircle size={14} /> : a.para === "em_aprovacao" ? <Send size={14} /> : <CheckCircle2 size={14} />} {a.rotulo}
               </button>
+            ))}
+            {etapaJobPm(estado.status).etapa === "em_aprovacao" && (
+              <button className={btn} disabled={ocupado} onClick={() => setForm(form === "ajuste" ? "" : "ajuste")} data-testid="job-etapa-pedir-ajuste"><RefreshCcw size={14} /> Pedir ajuste</button>
             )}
-            {estado.status === "em_producao" && (
-              <button className={btnPri} disabled={ocupado} data-testid="job-enviar-aprovacao"
-                onClick={() => void chamar("fn_pm_job_mover_status", { p_job_id: jobId, p_status: "em_aprovacao" }, () => "Enviado para aprovação: o job está em Em aprovação.")}>
-                Finalizar / Enviar p/ aprovação
+            {anteriores.length > 0 && (
+              <button className={btn} disabled={ocupado} onClick={() => { setForm(form === "voltar" ? "" : "voltar"); setVoltarPara(anteriores[anteriores.length - 1]?.status ?? ""); }} data-testid="job-etapa-voltar"><Undo2 size={14} /> Voltar etapa…</button>
+            )}
+            <AjudaCampo chave="pm.job.etapa.acoes" />
+          </div>
+        )}
+        {form === "voltar" && (
+          <div className="mt-3 grid gap-2 sm:grid-cols-2" data-testid="job-form-voltar">
+            <label><span className="mb-1 flex items-center text-[11.5px] font-medium text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_70%,transparent)]">Voltar para<AjudaCampo chave="pm.job.etapa.voltar" /></span>
+              <select className={inp} value={voltarPara} onChange={(e) => setVoltarPara(e.target.value)} data-testid="job-voltar-para">
+                {anteriores.map((e) => <option key={e.etapa} value={e.status ?? ""}>{e.rotulo}</option>)}
+              </select></label>
+            <label><span className="mb-1 flex items-center text-[11.5px] font-medium text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_70%,transparent)]">Motivo<AjudaCampo chave="pm.job.etapa.voltar_motivo" /></span>
+              <textarea className={`${inp} min-h-[44px]`} value={motivoVolta} onChange={(e) => setMotivoVolta(e.target.value)} placeholder="Ex.: publicado por engano — ainda não foi ao ar" data-testid="job-voltar-motivo" /></label>
+            <div className="flex gap-2 sm:col-span-2">
+              <button className={btnPri} disabled={ocupado || !voltarPara || motivoVolta.trim().length < 3} data-testid="job-voltar-salvar"
+                onClick={() => void chamar("fn_pm_job_etapa_mudar", { p_job_id: jobId, p_status: voltarPara, p_motivo: motivoVolta }, () => `O job voltou para ${etapaJobPm(voltarPara).rotulo}. O motivo ficou no histórico.`)}>
+                Voltar etapa
               </button>
-            )}
+              <button className={btn} onClick={() => setForm("")}>Cancelar</button>
+            </div>
           </div>
         )}
         {estado.status === "aguardando" && (
