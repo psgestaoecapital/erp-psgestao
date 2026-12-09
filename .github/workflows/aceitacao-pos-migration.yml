@@ -97,6 +97,14 @@ jobs:
           node-version: 20
           cache: 'npm'
       - run: npm ci
+      # Cache do navegador do Playwright (CEO 09/12 Frente A item 5): chave presa ao package-lock (mesma versão do
+      # Playwright = mesmo navegador), sem risco de versão errada. `install --with-deps` continua idempotente: com o
+      # cache quente só confere/instala as libs do SO; sem cache, baixa o navegador normalmente.
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - run: npx playwright install --with-deps chromium
       # ITEM 1 (CEO 02/12 — @pos<=8min no caso comum): escopo por ÁREA do LOTE. O @pos roda 188 specs @pos-migration
       # (~20-40 min, workers:1) e serializa toda a fila de críticas. Aqui a decisão PURA decidirEscopoPos (reusa a mesma
@@ -128,7 +136,16 @@ jobs:
           d=$(ARQUIVOS_FILE=/tmp/lote-arquivos.txt ESCOPO_MODO=pos npx tsx scripts/merge/escopo-aceitacao.ts 2>/dev/null \
             || echo '{"full":true,"specs":[],"motivo":"erro no escopo — roda tudo"}')
           echo "escopo: $(printf '%s' "$d" | jq -rc '{full,motivo,n:(.specs|length)}')"
-          if [ "$(printf '%s' "$d" | jq -r '.full')" = "false" ]; then
+          full=$(printf '%s' "$d" | jq -r '.full')
+          n=$(printf '%s' "$d" | jq -r '.specs | length')
+          # CEO 09/12 (Frente A item 1): full=false + 0 specs = ESCOPO VAZIO (só arquivos fora de produção:
+          # docs/.md/scripts-gates/.github/e2e). Não roda a suíte — @pos verde sem rodar. NÃO cai no fallback do
+          # diretório inteiro (que ${ACEITACAO_ALVO:-…} faria com alvo vazio). O veredito/quarentena segue normal (o
+          # passo da suíte sai success e a quarentena vencida ainda re-congela, pois o registro roda com outcome=success).
+          if [ "$full" = "false" ] && [ "$n" = "0" ]; then
+            echo "ACEITACAO_VAZIO=true" >> "$GITHUB_ENV"
+            echo "ACEITACAO_ALVO=" >> "$GITHUB_ENV"
+          elif [ "$full" = "false" ]; then
             echo "ACEITACAO_ALVO=$(printf '%s' "$d" | jq -r '.specs | join(" ")')" >> "$GITHUB_ENV"
           else
             echo "ACEITACAO_ALVO=e2e/jornadas/aceitacao" >> "$GITHUB_ENV"
@@ -148,6 +165,13 @@ jobs:
         # @pos-migration e --pass-with-no-tests: sem teste @pos-migration no alvo → nada a julgar (verde). Guarda a saída.
         run: |
           set -o pipefail
+          # ESCOPO VAZIO (CEO 09/12 Frente A item 1): PR/lote só com arquivos fora de produção → nada a rodar, @pos
+          # verde. Sai success (o passo de registro roda normalmente com outcome=success e a quarentena vencida ainda
+          # re-congela). NÃO cai no fallback do diretório inteiro.
+          if [ "${ACEITACAO_VAZIO:-}" = "true" ]; then
+            echo "escopo vazio (só arquivos fora de produção: ${ESCOPO_MOTIVO:-}) — @pos verde sem rodar a suíte" | tee /tmp/pw-pos.log
+            exit 0
+          fi
           echo "escopo do @pos: ${ESCOPO_MOTIVO:-suíte completa}"
           npx playwright test ${ACEITACAO_ALVO:-e2e/jornadas/aceitacao} --project=celular --pass-with-no-tests --grep @pos-migration 2>&1 | tee /tmp/pw-pos.log
       # CEO 07/10: libera a trava da demo SEMPRE (cancelamento/timeout não rodam o global-teardown; a lease ficava até
