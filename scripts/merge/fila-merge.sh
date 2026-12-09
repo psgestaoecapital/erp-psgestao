@@ -886,6 +886,21 @@ tem_ok_socio() {
   autorizacao_socio "$n" "$pid" "$pid_cru"
 }
 
+# FRENTE B (ajuste da #8302): patch-id da autorização do REVISOR que vale hoje — as MESMAS regras do autorizacao() abaixo
+# (1ª linha "MERGE AUTORIZADO #N — gilberto-revisor · patch-id …" ou "FORA DA LISTA DE REVISÃO" mais recente). A autorização
+# em cache fica PRESA a este patch-id: se o comentário que vale mudar, a classificação é recalculada.
+pid_aut_comentario() {
+  local n=$1 corpo fora
+  corpo=$(comentarios "$n" | jq -rs --arg re "^MERGE AUTORIZADO #$n — gilberto-revisor · patch-id [0-9a-f]{8,40}([ \\t\\r]*|[:\\s].*)\$" \
+    '[.[] | select((contains("<!-- fila:") | not) and (startswith("Fila de merge:") | not) and (split("\n")[0] | test($re)))] | last // empty | split("\n")[0]')
+  fora=$(comentarios "$n" | jq -rs --arg n "$n" \
+    '[.[] | select((contains("<!-- fila:") | not) and (startswith("Fila de merge:") | not)
+        and (split("\n")[0] | test("^(MERGE AUTORIZADO #" + $n + " — gilberto-revisor|FORA DA LISTA DE REVISÃO|AJUSTES ANTES DO MERGE|AGUARDANDO ENG\\. CHEFE)")))]
+      | last // empty | split("\n")[0] | select(test("^FORA DA LISTA DE REVISÃO — pode mergear.*\\(patch-id [0-9a-f]{8,40}\\)[ \\t\\r]*$"))')
+  [ -n "$fora" ] && corpo=$fora
+  grep -oE 'patch-id[: ]+[0-9a-f]{8,40}' <<< "$corpo" | tail -1 | grep -oE '[0-9a-f]{8,40}$' || true
+}
+
 # (c) autorização pelo conteúdo. Ecoa: ok | vermelho:<motivo>. Vale o MERGE AUTORIZADO do gilberto-revisor OU o OK de
 # sócio no banco (CEO 30/11) — qualquer um casando com o patch-id do conteúdo atual.
 autorizacao() {
@@ -977,45 +992,57 @@ if [ "${cota:-0}" -lt "$COTA_MINIMA" ]; then log "cota da API baixa ($cota < $CO
 # A lista já traz draft, labels, SHA e título: sem uma chamada por PR para isso (cota da API).
 api "repos/$REPO/pulls?state=open&base=main&per_page=100" --paginate \
     --jq ".[] | select(.draft == false and .head.repo.full_name == \"$REPO\") | tojson" > "$TMPF/lista"
-# FRENTE B — PR PARADA VOLTA PARA RASCUNHO (Eng. Chefe 744cc3b6, item B): ~70 das ~110 PRs Ready estavam sem atividade
-# (#4000–#7000) e cada rodada as avaliava a fundo. PR Ready criada há mais de FILA_INATIVA_DIAS (14) dias, SEM commit do
-# autor e SEM comentário que não seja da própria fila nesse prazo, vira RASCUNHO com um comentário reversível ("marque Ready
-# para voltar à fila") e sai da varredura. Nada se perde: o código, os comentários e as autorizações ficam (a autorização
-# vale pelo patch-id). Não contam como atividade: o merge da main que a fila faz no ramo ("Merge branch 'main' into"),
-# a renumeração ("fila: renumera") e os avisos da fila. Ficam de fora: conserto-main, RD-107/RADAR (legislação) e a
-# FILA_FRENTE. Custo: só PR antiga é conferida (2 chamadas), no máximo FILA_INATIVA_MAX (15) por rodada, e o resultado
-# "ativa até <data>" fica no cache entre rodadas — a mesma PR só é conferida de novo quando pode ter vencido.
+# FRENTE B — PR PARADA: SAÍDA ANTECIPADA BARATA, SEM MUDAR A PR (Eng. Chefe 09/12, ajuste da #8302 — opção b). NADA vira
+# rascunho: mudar o estado da PR de outro Code é decisão do CEO, e PR autorizada "parada" quase sempre só está esperando
+# a vez (as 4 medidas em 09/12 tinham MERGE AUTORIZADO; uma era NR-23). PR Ready criada há mais de FILA_INATIVA_DIAS (14)
+# dias, sem commit do autor nem comentário fora da fila nesse prazo, é avaliada A FUNDO no máximo 1× a cada
+# FILA_PARADA_REAVALIAR_MIN (30) min — nas outras rodadas sai cedo, sem as contas caras. Volta a ser avaliada na hora
+# quando há EVENTO: commit, etiqueta ou comentário (muda o updated_at da PR) ou mudança no estado da main (último run do
+# deploy-migrations ou do @pos — a PR autorizada que espera a vez é avaliada assim que a main libera). Não contam como
+# atividade: o merge da main que a fila faz no ramo, a renumeração e os avisos da fila. Nunca saem cedo: conserto-main,
+# legislação (RD-107/RADAR, NR-, eSocial, NF-e, NFS-e, SPED, Reforma no título) e a FILA_FRENTE. Custo: a conferência
+# de atividade (2 chamadas) só para PR antiga, no máximo FILA_INATIVA_MAX (15) por rodada, com o resultado em cache.
 FILA_INATIVA_DIAS=${FILA_INATIVA_DIAS:-14}
 FILA_INATIVA_MAX=${FILA_INATIVA_MAX:-15}
-if [ "$FILA_INATIVA_DIAS" -gt 0 ] 2> /dev/null; then
-  agora_ep=${FILA_AGORA_EPOCH:-$(date -u +%s)}; limite_ep=$((agora_ep - FILA_INATIVA_DIAS * 86400)); conferidas=0; : > "$TMPF/inativas"
+FILA_PARADA_REAVALIAR_MIN=${FILA_PARADA_REAVALIAR_MIN:-30}
+if [ "$FILA_INATIVA_DIAS" -gt 0 ] 2> /dev/null && [ -n "$CACHE" ]; then
+  agora_ep=${FILA_AGORA_EPOCH:-$(date -u +%s)}; limite_ep=$((agora_ep - FILA_INATIVA_DIAS * 86400)); conferidas=0; : > "$TMPF/paradas"
+  # estado da main (as MESMAS leituras do estado_main, que reaproveita o cache da rodada): muda → reavalia as paradas
+  estado_main_fp=$( { api_rodada "repos/$REPO/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.id) \(.status) \(.conclusion)"';
+                      api_rodada "repos/$REPO/actions/workflows/aceitacao-pos-migration.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.id) \(.status) \(.conclusion)"'; } 2> /dev/null | tr '\n' ' ')
   while read -r linha; do
     n=$(jq -r .number <<< "$linha")
     [ "$(date -u -d "$(jq -r .created_at <<< "$linha")" +%s 2> /dev/null || echo "$agora_ep")" -lt "$limite_ep" ] || continue
-    jq -e '(.labels | map(.name) | index("conserto-main")) != null or (((.title // "") + " " + (.body // "")) | test("RD-?107|RADAR"; "i"))' <<< "$linha" > /dev/null 2>&1 && continue
+    jq -e '(.labels | map(.name) | index("conserto-main")) != null or (((.title // "") + " " + (.body // "")) | test("RD-?107|RADAR"; "i")) or ((.title // "") | test("\\bNR-?[0-9]|e-?Social|NF-?e|NFS-?e|NFC-?e|SPED|Reforma"; "i"))' <<< "$linha" > /dev/null 2>&1 && continue
     grep -qw "$n" <<< "${FILA_FRENTE:-6453 7421 7497 7535 7537 7538 7542}" && continue
     ativa_ate=$(cache_ler "ativ-$n" || true)
     [ -n "$ativa_ate" ] && [ "$ativa_ate" -gt "$agora_ep" ] 2> /dev/null && continue
-    [ "$conferidas" -lt "$FILA_INATIVA_MAX" ] || break
-    conferidas=$((conferidas + 1))
-    ult_commit=$(api "repos/$REPO/pulls/$n/commits?per_page=100" --paginate \
-      --jq '.[] | select((.commit.message | test("^(Merge branch .main. into|Merge remote-tracking branch .origin/main.|fila: renumera)")) | not) | .commit.committer.date' 2> /dev/null | sort | tail -1) || continue
-    ult_coment=$(api "repos/$REPO/issues/$n/comments?per_page=100" --paginate \
-      --jq '.[] | select((.body | contains("<!-- fila:") or test("^(Fila de merge|[^A-Za-z]{0,4}\\*\\*Fila de merge)")) | not) | .created_at' 2> /dev/null | sort | tail -1) || continue
-    ult=$(printf '%s\n%s\n%s\n' "$ult_commit" "$ult_coment" "$(jq -r .created_at <<< "$linha")" | sed '/^$/d' | sort | tail -1)
-    ult_ep=$(date -u -d "$ult" +%s 2> /dev/null || echo "$agora_ep")
-    if [ "$ult_ep" -ge "$limite_ep" ]; then cache_gravar "ativ-$n" "$((ult_ep + FILA_INATIVA_DIAS * 86400))"; continue; fi
-    node=$(jq -r .node_id <<< "$linha")
-    if api graphql -f query="mutation { convertPullRequestToDraft(input: {pullRequestId: \"$node\"}) { pullRequest { isDraft } } }" > /dev/null 2>&1; then
-      echo "$n" >> "$TMPF/inativas"
-      log "#$n: sem commit do autor nem comentário desde ${ult:0:10} (> $FILA_INATIVA_DIAS dias) — voltou para RASCUNHO e saiu da varredura"
-      comentar_uma_vez "$n" "inativa-$(jq -r .head.sha <<< "$linha" | cut -c1-12)" "💤 **Fila de merge:** #$n voltou para rascunho por inatividade — sem commit nem comentário desde ${ult:0:10} (mais de $FILA_INATIVA_DIAS dias). Nada foi perdido: o código, os comentários e a autorização (pelo patch-id) continuam valendo. **Marque Ready for review para voltar à fila.**"
-    else
-      log "#$n: inativa desde ${ult:0:10}, mas não consegui convertê-la em rascunho — segue na varredura"
+    fp="$(jq -r '.updated_at + "|" + .head.sha' <<< "$linha")|$estado_main_fp"
+    parada=$(cache_ler "parada-$n" || true)   # "<fingerprint>\t<última avaliação a fundo (epoch)>"
+    if [ -z "$parada" ]; then
+      [ "$conferidas" -lt "$FILA_INATIVA_MAX" ] || continue
+      conferidas=$((conferidas + 1))
+      ult_commit=$(api "repos/$REPO/pulls/$n/commits?per_page=100" --paginate \
+        --jq '.[] | select((.commit.message | test("^(Merge branch .main. into|Merge remote-tracking branch .origin/main.|fila: renumera)")) | not) | .commit.committer.date' 2> /dev/null | sort | tail -1) || continue
+      ult_coment=$(api "repos/$REPO/issues/$n/comments?per_page=100" --paginate \
+        --jq '.[] | select((.body | contains("<!-- fila:") or test("^(Fila de merge|[^A-Za-z]{0,4}\\*\\*Fila de merge)")) | not) | .created_at' 2> /dev/null | sort | tail -1) || continue
+      ult=$(printf '%s\n%s\n%s\n' "$ult_commit" "$ult_coment" "$(jq -r .created_at <<< "$linha")" | sed '/^$/d' | sort | tail -1)
+      ult_ep=$(date -u -d "$ult" +%s 2> /dev/null || echo "$agora_ep")
+      if [ "$ult_ep" -ge "$limite_ep" ]; then cache_gravar "ativ-$n" "$((ult_ep + FILA_INATIVA_DIAS * 86400))"; continue; fi
+      cache_gravar "parada-$n" "$fp	$agora_ep"   # parada: avaliada a fundo NESTA rodada
+      log "#$n: parada desde ${ult:0:10} (> $FILA_INATIVA_DIAS dias sem commit do autor nem comentário) — avaliada a fundo agora; depois, 1× a cada $FILA_PARADA_REAVALIAR_MIN min ou a cada evento"
+      continue
     fi
+    fp_ant=${parada%%	*}; ult_aval=${parada##*	}
+    if [ "$fp_ant" != "$fp" ] || [ $((agora_ep - ${ult_aval:-0})) -ge $((FILA_PARADA_REAVALIAR_MIN * 60)) ]; then
+      cache_gravar "parada-$n" "$fp	$agora_ep"   # evento (PR ou main mudou) ou venceu: avalia a fundo nesta rodada
+      continue
+    fi
+    echo "$n" >> "$TMPF/paradas"
+    log "#$n: parada (> $FILA_INATIVA_DIAS dias), sem evento desde a última avaliação a fundo — pula as contas caras nesta rodada (reavalia em até $FILA_PARADA_REAVALIAR_MIN min ou no próximo evento)"
   done < "$TMPF/lista"
-  if [ -s "$TMPF/inativas" ]; then
-    jq -c --slurpfile fora <(jq -R 'tonumber' "$TMPF/inativas" | jq -s .) 'select(.number as $x | ($fora[0] | index($x)) | not)' "$TMPF/lista" > "$TMPF/lista.ativa"
+  if [ -s "$TMPF/paradas" ]; then
+    jq -c --slurpfile fora <(jq -R 'tonumber' "$TMPF/paradas" | jq -s .) 'select(.number as $x | ($fora[0] | index($x)) | not)' "$TMPF/lista" > "$TMPF/lista.ativa"
     mv "$TMPF/lista.ativa" "$TMPF/lista"
   fi
 fi
@@ -1313,10 +1340,14 @@ for n in $fila; do
     cls_hit=0
     cls_chave="cls-$sha-$(printf '%s|%s|%s' "$(jq -c '[.labels[].name] | sort' <<< "$pj")" "${LOTE_CRITICAS_ATIVO:-0}" "$(comentarios "$n" | md5sum | cut -c1-12)" | md5sum | cut -c1-16)"
     if [ "$n_critica" = 1 ] && cls_val=$(cache_ler "$cls_chave"); then
-      read -r n_critica n_critica_solo autoriz_cache <<< "$cls_val"
-      [ "$autoriz_cache" = - ] && autoriz_cache=''
-      cls_hit=1
-      log "#$n: classificação da migration em cache (crítica=$n_critica solo=$n_critica_solo autorização=${autoriz_cache:-a conferir})"
+      read -r c_crit c_solo c_aut <<< "$cls_val"
+      # autorização em cache só vale presa ao patch-id do comentário que autoriza HOJE (ok:<patch-id>); mudou → recalcula
+      if [ "${c_aut#ok:}" = "$c_aut" ] || [ "${c_aut#ok:}" = "$(pid_aut_comentario "$n")" ]; then
+        n_critica=$c_crit; n_critica_solo=$c_solo; autoriz_cache=''
+        [ "${c_aut#ok:}" != "$c_aut" ] && autoriz_cache=ok
+        cls_hit=1
+        log "#$n: classificação da migration em cache (crítica=$n_critica solo=$n_critica_solo autorização=${autoriz_cache:-a conferir})"
+      fi
     fi
     # SÓ CATÁLOGO não serializa (CEO 31/10 · Eng. Chefe): a etiqueta SENSIVEL pode vir de uma TELA (RD-95 "?", RD-98 p3)
     # enquanto a migration só grava texto de ajuda/metadado (INSERT em erp_ajuda_*/system_screens). Nesse caso a PR SEGUE
@@ -1398,8 +1429,11 @@ for n in $fila; do
       fi
       [ "$n_critica_solo" = 1 ] && log "#$n: migration CRÍTICA de categoria SOLO (NR-36/fiscal/financeiro/RLS/LGPD/conserto-main) — publica sozinha (1 por @pos), fora do lote de críticas"
     fi
-    if [ "$cls_hit" = 0 ] && { [ "$n_critica" = 0 ] || [ "$autoriz_cache" = ok ]; }; then
-      cache_gravar "$cls_chave" "$n_critica ${n_critica_solo:-0} ${autoriz_cache:--}"
+    # grava: crítica=0 (decisão só do conteúdo) ou autorização ok PRESA ao patch-id do comentário do revisor. Autorização
+    # que veio só do OK de sócio no banco não é guardada (a fila a confere de novo na via revisada).
+    if [ "$cls_hit" = 0 ]; then
+      c_aut=-; [ "$autoriz_cache" = ok ] && pid_c=$(pid_aut_comentario "$n") && [ -n "$pid_c" ] && c_aut="ok:$pid_c"
+      if [ "$n_critica" = 0 ] || [ "$c_aut" != - ]; then cache_gravar "$cls_chave" "$n_critica ${n_critica_solo:-0} $c_aut"; fi
     fi
     if [ "$deploy_travado" = 1 ]; then log "#$n tem migration: deploy-migrations da main não está verde — espera (todas as migrations)"; continue; fi
     if [ "$critica_na_main" = 1 ] && [ "$n_critica" = 1 ]; then log "#$n tem migration CRÍTICA: espera o @pos da crítica anterior (aditivas seguem)"; continue; fi

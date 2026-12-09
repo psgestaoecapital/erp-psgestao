@@ -5,10 +5,12 @@
 //  1. cache ENTRE rodadas: a 2ª rodada não baixa de novo arquivos nem SQL das PRs cujo head SHA, etiquetas e comentários não
 //     mudaram; comentário novo (ou etiqueta, ou commit) recalcula;
 //  2. revisada SEM nenhum sinal de autorização sai antes de baixar arquivos/SQL, com o MESMO aviso de sempre;
-//  3. PR parada há > 14 dias (sem commit do autor nem comentário fora da fila) volta para RASCUNHO com aviso reversível e
-//     sai da varredura; o merge da main feito pela fila e os avisos da fila NÃO contam como atividade; conserto-main fica;
-//  4. leituras do estado da main (deploy/@pos) uma vez por rodada, não uma por PR.
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+//  3. PR parada há > 14 dias NÃO vira rascunho (ajuste da #8302, opção b — mudar a PR de outro Code é decisão do CEO):
+//     ela só ganha a saída antecipada barata — avaliada a fundo 1× a cada 30 min ou a cada EVENTO (mudança na PR ou no
+//     estado da main: a autorizada que espera a vez publica assim que a main libera); legislação/conserto-main nunca saem;
+//  4. leituras do estado da main (deploy/@pos) uma vez por rodada, não uma por PR;
+//  5. a autorização em cache fica PRESA ao patch-id do comentário do revisor: outro patch-id → recalcula.
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { SCRIPT_FILA, comFilaSimulada, comentariosEm, merges, temFerramentas } from '../merge/fila-simulada'
@@ -61,19 +63,47 @@ if (!temFerramentas()) {
       x = rodar([{ n: 1, labels: ['revisao-eng-chefe', 'hub'] }])
       ok(!comentariosEm(x.escritas, 1).some((l) => /sem a autorização do revisor/.test(l)), 'hub (via expressa) não sai pela regra da revisada sem autorização')
 
-      // 3) inatividade > 14 dias → rascunho (FILA_AGORA_EPOCH do simulador = 25/10; PRs criadas em 07/10)
-      const on = { FILA_INATIVA_DIAS: '14' }
-      x = rodar([{ n: 1 }, { n: 2, ativoEm: '2026-10-20T10:00:00Z' }, { n: 3, labels: ['conserto-main'] }], false, 5000, on)
-      const drafts = x.chamadas.filter((l) => /graphql/.test(l) && /convertPullRequestToDraft/.test(l))
-      ok(drafts.length === 1 && /PR_1/.test(drafts[0]), 'PR sem commit do autor desde 07/10 (o merge da main de 24/10 feito pela fila não conta) → RASCUNHO')
-      ok(comentariosEm(x.escritas, 1).some((l) => /voltou para rascunho por inatividade/.test(l)) && x.escritas.join('\n').includes('Marque Ready for review para voltar à fila'),
-        'aviso reversível na PR ("marque Ready for review para voltar à fila")')
-      ok(!merges(x.escritas).includes(1) && merges(x.escritas).includes(2), 'a PR que virou rascunho sai da varredura; a ativa (commit de 20/10) segue e publica')
-      ok(!drafts.some((l) => /PR_3/.test(l)), 'conserto-main nunca vira rascunho por inatividade')
-      x = rodar([{ n: 1 }, { n: 2 }], false, 5000, { ...on, FILA_INATIVA_MAX: '1' })
-      ok(x.chamadas.filter((l) => /convertPullRequestToDraft/.test(l)).length === 1, 'no máximo FILA_INATIVA_MAX conferidas por rodada (custo limitado)')
-      x = rodar([{ n: 1 }], false, 5000, {})
-      ok(!x.chamadas.some((l) => /convertPullRequestToDraft/.test(l)), 'FILA_INATIVA_DIAS=0 desliga (padrão do simulador para os outros gates)')
+      // 3) PR parada > 14 dias (FILA_AGORA_EPOCH do simulador = 25/10; PRs criadas em 07/10): NUNCA vira rascunho
+      const paradaDir = mkdtempSync(join(tmpdir(), 'fila-parada-gate-'))
+      try {
+        const on = { FILA_INATIVA_DIAS: '14', FILA_CACHE_DIR: paradaDir }
+        const prs = [crit(1), { ...crit(2), ativoEm: '2026-10-20T10:00:00Z' }, { ...crit(3), titulo: 'fix(rh · NR-23): saídas de emergência' }]
+        x = rodar(prs, false, 5000, on, pos)
+        ok(!x.chamadas.some((l) => /convertPullRequestToDraft/.test(l)) && !x.escritas.join('\n').includes('rascunho'),
+          'parada: NADA vira rascunho e nenhum aviso de rascunho é postado (mudar a PR de outro Code é decisão do CEO)')
+        ok(/#1: parada desde 2026-10-07/.test(x.log) && !/#2: parada/.test(x.log) && !/#3: parada/.test(x.log),
+          'parada detectada só na #1 (o merge da main de 24/10 e o aviso da fila não contam); a #2 está ativa; a #3 (NR-23) é legislação e nunca sai cedo')
+        x = rodar(prs, false, 5000, on, pos)
+        ok(/#1: parada .* pula as contas caras/.test(x.log) && lidos(x.chamadas, /pulls\/1\/files/) === 0,
+          'rodada seguinte sem evento: a parada sai cedo (0 leituras de arquivos/SQL dela)')
+        ok(!/#3: parada/.test(x.log), 'a legislação (NR-23) continua avaliada a fundo em toda rodada')
+        x = rodar(prs, false, 5000, on, { conclusion: 'success' })
+        ok(!/#1: parada .* pula/.test(x.log) && merges(x.escritas).includes(1),
+          'EVENTO na main (o @pos liberou): a parada autorizada é avaliada na hora e PUBLICA — não espera os 30 min')
+        // isola o prazo: volta ao mesmo estado da main (avalia a fundo por causa do evento), repete sem evento (sai cedo) e
+        // depois só o relógio anda 31 min (avalia a fundo de novo)
+        x = rodar(prs, false, 5000, on, pos)
+        ok(!/#1: parada .* pula/.test(x.log), 'evento de novo (o @pos voltou a outro estado): avaliada a fundo')
+        x = rodar(prs, false, 5000, on, pos)
+        ok(/#1: parada .* pula/.test(x.log), 'mesmo estado e mesmo minuto: sai cedo')
+        x = rodar(prs, false, 5000, { ...on, FILA_AGORA_EPOCH: String(Math.floor(Date.UTC(2026, 9, 25, 0, 31) / 1000)) }, pos)
+        ok(!/#1: parada .* pula/.test(x.log), 'sem evento, mas passaram 31 min (> FILA_PARADA_REAVALIAR_MIN=30): avaliada a fundo de novo')
+      } finally { rmSync(paradaDir, { recursive: true, force: true }) }
+
+      // 5) autorização em cache presa ao patch-id do comentário
+      const pinDir = mkdtempSync(join(tmpdir(), 'fila-pin-gate-'))
+      try {
+        const envPin = { FILA_CACHE_DIR: pinDir }
+        x = rodar([crit(1)], false, 5000, envPin, pos)
+        const arqCls = readdirSync(pinDir).filter((f) => f.startsWith('cls-'))
+        const conteudo = arqCls.length ? readFileSync(join(pinDir, arqCls[0]), 'utf8') : ''
+        ok(arqCls.length === 1 && /^1 \d ok:[0-9a-f]{40}\s*$/.test(conteudo), `cache grava a autorização presa ao patch-id ("${conteudo.trim()}")`)
+        if (arqCls.length) writeFileSync(join(pinDir, arqCls[0]), conteudo.replace(/ok:[0-9a-f]{40}/, `ok:${'d'.repeat(40)}`))
+        x = rodar([crit(1)], false, 5000, envPin, pos)
+        ok(!/#1: classificação da migration em cache/.test(x.log), 'patch-id do cache ≠ patch-id do comentário que autoriza → NÃO usa o cache, recalcula')
+        x = rodar([crit(1)], false, 5000, envPin, pos)
+        ok(/#1: classificação da migration em cache/.test(x.log), 'recalculado e regravado com o patch-id certo → volta a sair do cache')
+      } finally { rmSync(pinDir, { recursive: true, force: true }) }
 
       // 4) estado da main lido 1× por rodada
       x = rodar([crit(1), crit(2), crit(3)], false, 5000, {}, pos)
@@ -84,4 +114,4 @@ if (!temFerramentas()) {
 }
 
 if (falhas) { console.error(`\ncheck-fila-rodada-rapida: ${falhas} falha(s)`); process.exit(1) }
-console.log('\nFrente B (rodada rápida: cache entre rodadas + saída cedo da revisada sem autorização + rascunho por inatividade): ok')
+console.log('\nFrente B (rodada rápida: cache entre rodadas preso ao patch-id + saída cedo da revisada sem autorização e da PR parada, sem rascunho): ok')

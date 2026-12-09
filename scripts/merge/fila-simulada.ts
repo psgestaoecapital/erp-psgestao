@@ -104,7 +104,7 @@ esac
       // sleep 2+4 s em cada leitura e os gates da fila com FILA_ACEITACAO_BLOQUEIA=1 estouravam os 180 s (23/10).
       put(`${R}/actions/workflows/aceitacao-main.yml/runs?branch=main&status=completed&per_page=10`, { workflow_runs: [] })
       put(`${R}/pulls?state=open&base=main&per_page=100`, prs.map((p, i) => ({
-        number: p.n, node_id: `PR_${p.n}`, title: p.titulo ?? `PR ${p.n}`, body: p.corpo ?? '', draft: !!p.draft, created_at: `2026-10-07T09:${String(i).padStart(2, '0')}:00Z`, base: { ref: 'main' },
+        number: p.n, title: p.titulo ?? `PR ${p.n}`, body: p.corpo ?? '', draft: !!p.draft, created_at: `2026-10-07T09:${String(i).padStart(2, '0')}:00Z`, base: { ref: 'main' },
         head: { ref: `pr${p.n}`, sha: sha[p.n], repo: { full_name: 'o/r' } }, labels: (p.labels ?? ['fila-merge']).map((name) => ({ name })) })))
       prs.forEach((p, i) => {
         const labels = p.labels ?? ['fila-merge']
@@ -165,7 +165,6 @@ esac
         put(`${R}/commits/${sha[p.n]}/status`, { statuses: [{ context: 'Vercel', state: 'success', description: 'Deployment has completed' }] })
       })
       put('rate_limit', { resources: { core: { remaining: cota } } })
-      put('graphql', { data: { convertPullRequestToDraft: { pullRequest: { isDraft: true } } } })
       const vermelho = prs.some((p) => p.migrationCorrige)   // deploy da main vermelho: o commit dele trouxe a migration do conserto
       const deployRun = { id: 1, head_sha: 'dead0001', status: mainOcupada ? 'in_progress' : 'completed', conclusion: mainOcupada ? null : vermelho ? 'failure' : 'success' }
       put(`${R}/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=1`, { workflow_runs: [deployRun] })
