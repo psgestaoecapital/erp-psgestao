@@ -80,6 +80,14 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
   const [recebiveis, setRecebiveis] = useState<Record<string, { valor: number; status: string }>>({})
   // Medição cujo título a receber está sendo gerado manualmente (desabilita o botão enquanto roda).
   const [gerandoId, setGerandoId] = useState<string | null>(null)
+  // Confirmação em modal do padrão PS (RD-106: nunca window.confirm/prompt do navegador). Aprovar, excluir
+  // (com motivo) e gerar conta a receber passam por este modal; aoConfirmar recebe o motivo quando pedeMotivo.
+  const [confirmacao, setConfirmacao] = useState<{
+    titulo: string; mensagem: string; rotuloConfirmar: string; destrutivo?: boolean; pedeMotivo?: boolean
+    aoConfirmar: (motivo: string | null) => void | Promise<void>
+  } | null>(null)
+  const [motivoConfirm, setMotivoConfirm] = useState('')
+  const [confirmando, setConfirmando] = useState(false)
 
   // Formulário de nova medição / edição de rascunho (RD-98 p2). editId != null → editando.
   const [abrirForm, setAbrirForm] = useState(false)
@@ -233,38 +241,65 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
     await carregar()
   }
 
-  async function aprovar(med: Medicao) {
-    if (!confirm(`Aprovar a medição nº ${med.numero} (${brl(med.valor_total)})? Ela trava o acumulado no contratado e soma a quantidade medida do escopo.`)) return
-    setErro(null)
-    const { data, error } = await supabase.rpc('fn_obra_medicao_aprovar', { p_medicao_id: med.id })
-    if (error) { setErro(erroAmigavel(error, 'Não foi possível aprovar a medição.')); return }
-    const r = (data ?? {}) as { ok?: boolean; erro?: string }
-    if (r.ok === false) { setErro(r.erro ?? 'Não foi possível aprovar a medição.'); return }
-    await carregar()
+  function aprovar(med: Medicao) {
+    setConfirmacao({
+      titulo: `Aprovar medição nº ${med.numero}`,
+      mensagem: `Aprovar a medição nº ${med.numero} (${brl(med.valor_total)})? Ela trava o acumulado no contratado e soma a quantidade medida do escopo.`,
+      rotuloConfirmar: 'Aprovar medição',
+      aoConfirmar: async () => {
+        setErro(null)
+        const { data, error } = await supabase.rpc('fn_obra_medicao_aprovar', { p_medicao_id: med.id })
+        if (error) { setErro(erroAmigavel(error, 'Não foi possível aprovar a medição.')); return }
+        const r = (data ?? {}) as { ok?: boolean; erro?: string }
+        if (r.ok === false) { setErro(r.erro ?? 'Não foi possível aprovar a medição.'); return }
+        await carregar()
+      },
+    })
   }
 
-  async function excluir(med: Medicao) {
-    const motivo = prompt(`Excluir a medição nº ${med.numero}? Fica registrado quem excluiu e o motivo (a medição não some do histórico). Motivo:`)
-    if (motivo === null) return
-    setErro(null)
-    const { data, error } = await supabase.rpc('fn_obra_medicao_excluir', { p_medicao_id: med.id, p_motivo: motivo || null })
-    if (error) { setErro(erroAmigavel(error, 'Não foi possível excluir a medição.')); return }
-    const r = (data ?? {}) as { ok?: boolean; erro?: string }
-    if (r.ok === false) { setErro(r.erro ?? 'Não foi possível excluir a medição.'); return }
-    await carregar()
+  function excluir(med: Medicao) {
+    setConfirmacao({
+      titulo: `Excluir medição nº ${med.numero}`,
+      mensagem: 'Fica registrado quem excluiu e o motivo (a medição não some do histórico). Informe o motivo da exclusão:',
+      rotuloConfirmar: 'Excluir medição',
+      destrutivo: true,
+      pedeMotivo: true,
+      aoConfirmar: async (motivo) => {
+        setErro(null)
+        const { data, error } = await supabase.rpc('fn_obra_medicao_excluir', { p_medicao_id: med.id, p_motivo: motivo || null })
+        if (error) { setErro(erroAmigavel(error, 'Não foi possível excluir a medição.')); return }
+        const r = (data ?? {}) as { ok?: boolean; erro?: string }
+        if (r.ok === false) { setErro(r.erro ?? 'Não foi possível excluir a medição.'); return }
+        await carregar()
+      },
+    })
   }
 
   // Gera (uma vez, sem duplicar) o título a receber de uma medição APROVADA que ainda não tem.
   // Cobre medições aprovadas antes do elo automático (#4397). Escrita no núcleo via RPC guardada.
-  async function gerarReceber(med: Medicao) {
-    if (!confirm(`Gerar a conta a receber da medição nº ${med.numero} (${brl(med.valor_total)})? O cliente passa a ter o título no financeiro. Fazer de novo não duplica.`)) return
-    setErro(null); setGerandoId(med.id)
-    const { data, error } = await supabase.rpc('fn_obra_medicao_gerar_receber_manual', { p_medicao_id: med.id })
-    setGerandoId(null)
-    if (error) { setErro(erroAmigavel(error, 'Não foi possível gerar a conta a receber.')); return }
-    const r = (data ?? {}) as { ok?: boolean; erro?: string }
-    if (r.ok === false) { setErro(r.erro ?? 'Não foi possível gerar a conta a receber.'); return }
-    await carregar()
+  function gerarReceber(med: Medicao) {
+    setConfirmacao({
+      titulo: `Gerar conta a receber — medição nº ${med.numero}`,
+      mensagem: `Gerar a conta a receber da medição nº ${med.numero} (${brl(med.valor_total)})? O cliente passa a ter o título no financeiro. Fazer de novo não duplica.`,
+      rotuloConfirmar: 'Gerar conta a receber',
+      aoConfirmar: async () => {
+        setErro(null); setGerandoId(med.id)
+        const { data, error } = await supabase.rpc('fn_obra_medicao_gerar_receber_manual', { p_medicao_id: med.id })
+        setGerandoId(null)
+        if (error) { setErro(erroAmigavel(error, 'Não foi possível gerar a conta a receber.')); return }
+        const r = (data ?? {}) as { ok?: boolean; erro?: string }
+        if (r.ok === false) { setErro(r.erro ?? 'Não foi possível gerar a conta a receber.'); return }
+        await carregar()
+      },
+    })
+  }
+
+  // Executa a ação confirmada no modal e fecha. Erros aparecem no aviso da própria tela (critério e).
+  async function confirmarAcao() {
+    if (!confirmacao) return
+    setConfirmando(true)
+    try { await confirmacao.aoConfirmar(confirmacao.pedeMotivo ? (motivoConfirm.trim() || null) : null) }
+    finally { setConfirmando(false); setConfirmacao(null); setMotivoConfirm('') }
   }
 
   // Abre o editor de retenção (só rascunho), pré-preenchido com os percentuais atuais.
@@ -603,6 +638,39 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
           </>
         )}
       </div>
+
+      {/* Confirmação no padrão PS (RD-106) — substitui window.confirm/prompt. */}
+      {confirmacao && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => { if (!confirmando) { setConfirmacao(null); setMotivoConfirm('') } }}
+          style={{ position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-estrutura) 45%, transparent)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            data-ajuda="projetos.medicao.confirmar"
+            style={{ ...card, width: '100%', maxWidth: 460, boxShadow: 'var(--ps-sombra)' }}
+          >
+            <div style={{ fontSize: 'var(--ps-fs-base)', fontWeight: 800, color: ESP }}>{confirmacao.titulo}</div>
+            <p style={{ fontSize: 'var(--ps-fs-sm)', color: MUT, marginTop: 8 }}>{confirmacao.mensagem}</p>
+            {confirmacao.pedeMotivo && (
+              <textarea
+                value={motivoConfirm}
+                onChange={(e) => setMotivoConfirm(e.target.value)}
+                rows={3}
+                placeholder="Motivo da exclusão"
+                data-testid="med-motivo-exclusao"
+                style={{ ...inp, marginTop: 10, resize: 'vertical' }}
+              />
+            )}
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 16, flexWrap: 'wrap' }}>
+              <button type="button" onClick={() => { setConfirmacao(null); setMotivoConfirm('') }} disabled={confirmando} style={btn(BG, ESP)} data-testid="med-confirma-voltar">Voltar</button>
+              <button type="button" onClick={() => void confirmarAcao()} disabled={confirmando} style={btn(confirmacao.destrutivo ? VERM : GOLD, confirmacao.destrutivo ? 'var(--ps-superficie)' : ESP)} data-testid="med-confirma-ok">{confirmando ? 'Processando…' : confirmacao.rotuloConfirmar}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
