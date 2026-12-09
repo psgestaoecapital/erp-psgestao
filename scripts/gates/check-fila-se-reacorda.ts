@@ -133,8 +133,22 @@ ok(prefiltro({ apiFalha: true }) === '1', 'pré-filtro: erro de API → roda (fa
 ok(prefiltro({ evento: 'push' }) === '1', 'pré-filtro: outro evento (push/comentário/schedule) → roda sempre')
 ok(prefiltro({ wf: 'Deploy Migrations (Production)' }) === '1', 'pré-filtro: workflow_run da main (deploy/@pos) → roda sempre')
 ok(prefiltro({ pr: '' }) === '1', 'pré-filtro: sem número no evento → acha a PR pelo SHA e decide por ela')
-ok(/sparse-checkout: scripts\/merge/.test(wf) && /id: prefiltro/.test(wf) && (wf.match(/if: steps\.prefiltro\.outputs\.rodar != '0'/g) || []).length === 3,
-  'fila-merge.yml: checkout completo, token e rodada só com o pré-filtro liberando')
+// AJUSTE #8299 (Eng. Chefe): o pré-filtro é um JOB PRÓPRIO, fora da concurrency — o descarte (rascunho, revisada sem
+// autorização, nao-publicar) vira job `fila` PULADO, que não entra no grupo e nunca toma o lugar da rodada pendente de
+// outra PR. Prova no YAML: (1) prefiltro fora da concurrency; (2) a fila depende dele; (3) fail-open em skipped e failure.
+const jobs = wf.slice(wf.indexOf('\njobs:'))
+const jobPre = (jobs.match(/\n  prefiltro:\n([\s\S]*?)(?=\n  [a-z][a-z_-]*:\n)/) || [])[1] || ''
+const jobFila = (jobs.match(/\n  fila:\n([\s\S]*)$/) || [])[1] || ''
+ok(jobPre.length > 0 && !/concurrency:/.test(jobPre.replace(/#[^\n]*/g, '')) && /run: scripts\/merge\/fila-prefiltro\.sh/.test(jobPre)
+  && /outputs:\s*\n\s+rodar: \$\{\{ steps\.pf\.outputs\.rodar \}\}/.test(jobPre),
+  'fila-merge.yml: (1) o prefiltro é um job próprio, SEM concurrency, que expõe outputs.rodar')
+ok(/github\.event_name == 'workflow_run' && github\.event\.workflow_run\.name == 'Build da PR \(compilação\)' &&\s*github\.event\.workflow_run\.conclusion == 'success'/.test(jobPre),
+  'fila-merge.yml: o prefiltro só roda no build-pr VERDE (workflow_run + conclusion success)')
+ok(/^\s+needs: prefiltro\s*$/m.test(jobFila) && /concurrency:\s*\n\s*group: fila-merge/.test(jobFila),
+  'fila-merge.yml: (2) o job fila (o que tem a concurrency) depende do prefiltro')
+ok(/always\(\) && !cancelled\(\) &&\s*\(needs\.prefiltro\.result == 'skipped' \|\| needs\.prefiltro\.result == 'failure' \|\| needs\.prefiltro\.outputs\.rodar != '0'\)/.test(jobFila),
+  'fila-merge.yml: (3) fail-open — prefiltro pulado (outros eventos) ou com falha → a fila roda; só rodar=0 pula')
+ok(!/steps\.prefiltro/.test(jobFila), 'fila-merge.yml: nenhum passo da fila depende de steps.prefiltro (o descarte é no nível do job)')
 
 if (falhas.length) { console.error('check-fila-se-reacorda: FALHOU\n - ' + falhas.join('\n - ')); process.exit(1) }
 console.log('check-fila-se-reacorda: OK (redispara quando publicou ou não terminou, com backlog; não redispara sem backlog, com rodada pendente ou cota baixa; máx. 1/rodada; gatilho do build-pr verde no lugar do pull_request_target)')

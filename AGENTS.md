@@ -326,8 +326,10 @@ Depois do merge: veredito `@pos-migration`, Gold nas telas tocadas e prova leve 
   **Fila que se reacorda / sem pull_request_target (FRENTE C, Eng. Chefe 09/12):** desde 02/12/2026 o GitHub BLOQUEIA o
   `pull_request_target` por padrão em repositório público (changelog de 02/11/2026) — todo run desse evento vira
   `startup_failure` (≥1000 em 24 h, 511 só da fila). A fila não usa mais esse gatilho: acorda pelo **build-pr VERDE**
-  (`workflow_run`, com pré-filtro de 1–2 chamadas em `scripts/merge/fila-prefiltro.sh`: só roda se ESSA PR é Ready, sem
-  `nao-publicar`, e via rápida ou já autorizada), por autorização (comentário), push na main, deploy/@pos da main e o
+  (`workflow_run`; 738 builds verdes em 24 h, 08–09/12), com o job `prefiltro` — PRÓPRIO, FORA da concorrência da fila
+  (1–2 chamadas, `scripts/merge/fila-prefiltro.sh`): só deixa a rodada seguir se ESSA PR é Ready, sem `nao-publicar`, e
+  via rápida ou já autorizada; o descarte vira job `fila` pulado (não entra no grupo e não toma o lugar da rodada pendente
+  de outra PR); prefiltro pulado ou com falha → a fila roda (fail-open), por autorização (comentário), push na main, deploy/@pos da main e o
   `schedule */5` (que o GitHub quase não entrega: 1 run em 24 h). No fim de cada rodada, o passo **"Reacordar a fila"**
   (`scripts/merge/fila-redisparo.sh`) dispara a própria fila (`workflow_dispatch`, debounce 60–90 s, no máximo 1) se a
   rodada publicou ou não terminou, ainda há PR elegível, não há rodada queued/pending e a cota > 1000. Os outros workflows

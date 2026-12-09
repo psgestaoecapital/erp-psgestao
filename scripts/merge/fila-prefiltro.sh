@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # FRENTE C — pré-filtro do gatilho "Build da PR (compilação)" verde (Eng. Chefe 09/12). Com o pull_request_target
 # bloqueado pelo GitHub (repo público, desde 02/12/2026), quem acorda a fila quando uma PR fica pronta é o fim do build-pr.
-# Em 24 h houve 744 builds verdes: rodar a fila inteira (~110 PRs, centenas de chamadas) a cada um esgotaria a cota do PAT.
+# 738 builds verdes em 24 h (08/12 19:29Z → 09/12 19:29Z; actions/workflows/build-pr.yml/runs?status=success, total_count):
+# rodar a fila inteira (~110 PRs, centenas de chamadas) a cada um esgotaria a cota do PAT. Roda num JOB próprio, fora da
+# concorrência da fila (ver fila-merge.yml), para o descarte não tomar o lugar da rodada pendente de outra PR.
 # Este passo custa 1–2 chamadas e só deixa a rodada seguir se ESSA PR pode publicar agora:
 #   - aberta, Ready (não-draft), na main, do próprio repositório, sem `nao-publicar`;
 #   - via rápida (sem `revisao-eng-chefe`), ou `hub`, ou `ceo-aprovado`, ou com comentário cuja 1ª linha é
