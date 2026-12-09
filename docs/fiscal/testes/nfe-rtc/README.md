@@ -1,7 +1,7 @@
 # Casos de teste esperados — saída NF-e/NFC-e no RTC (por CRT × CST IBS/CBS)
 
 Norma: NT 2025.002 v1.60 RTC · pacote **PL_010i v1.02** · NT 2026.005 v1.01 (Simples) · NT 2026.008
-(valor líquido) · RD-107 · trilha `RADAR-8640f2dce6`.
+(valor líquido) · **NT 2026.006 v1.02 (vínculo de pagamento)** · RD-107 · trilha `RADAR-8640f2dce6`.
 Code: **aud8claudeps** (catálogo/regras/testes). A geração do XML no emissor é **núcleo**
 (`code-desenvolvedor-3`, PR D). Estes arquivos são a **referência que o gate da PR C** usa para conferir
 o XML real gerado a partir da DEMO GE (`xmllint` contra o PL_010i + conferência dos grupos RTC).
@@ -93,6 +93,12 @@ Cada `.xml` é o grupo `det` esperado (fragmento, não a NF-e inteira) para o ga
 - `crt1-cst410-isencao.xml` — Simples, CST 410 (isenção/desoneração): esqueleto `CST`+`cClassTrib`, `gTribSN` omitido. A CONFIRMAR.
 - `crt1-cst550-suspensao.xml` — Simples, CST 550 (suspensão/diferimento): esqueleto `CST`+`cClassTrib`, `gTribSN` omitido. A CONFIRMAR.
 - `total-ibscbs-simples.xml`— totais `IBSCBSTot/gTribSN` do Simples (soma dos itens).
+- `vinc-pagamento-gpgtovinc.xml` — **NT 2026.006**, grupo `infNFe/gPgtoVinc` (tipo `TPgtoVinc`): vínculo
+  com a transação de pagamento iniciada **antes** da emissão (boleto/Pix dinâmico). É o grupo do **corpo
+  da NF-e**, não o evento `110300` (esse é do emissor = núcleo). Pela estrutura do schema (não do catálogo),
+  `nPag` e `idTransacao` são **atributos** de `gPgto`, e os filhos, em ordem, são `tpMeioPgto`, `CNPJReceb`,
+  `CNPJBasePSP`. `tpMeioPgto` fica **A CONFIRMAR** (domínio da Tabela Nacional de Meios de Pagamento,
+  IT DFe 2026.001, ainda não vendorizada); CNPJs/idTransacao ilustrativos.
 
 > Os esqueletos CST 400/410/550 provam **só** que `CST`+`cClassTrib` sem o `choice` de operação
 > tributada é estruturalmente válido em `TTribNFe` (o `choice` é `minOccurs=0`). `cClassTrib` é
@@ -127,6 +133,8 @@ nada) e só declara como raiz global os grupos que o gate confere:
 - `IBSCBSTot` → tipo real **`TIBSCBSMonoTot`** (é esse o tipo do `total/IBSCBSTot` em
   `leiauteNFe_v4.00.xsd:5846` — a seção "Fonte da estrutura" acima citava `TIBSCBSTot`, que é o tipo
   antigo; o total RTC usa `TIBSCBSMonoTot`, que tem o ramo `gTribSN` do Simples).
+- `gPgtoVinc` → tipo real **`TPgtoVinc`** (`infNFe/gPgtoVinc` em `leiauteNFe_v4.00.xsd:6359`, definido em
+  `DFeTiposBasicos_v1.00.xsd:1923`) — NT 2026.006 vínculo de pagamento.
 
 Saída atual (todos os grupos conformes ao PL_010i v1.02):
 
@@ -141,6 +149,7 @@ OK     CRT1 Simples  IBSCBS (CST 400) (esperado/crt1-cst400-nao-incidencia.xml)
 OK     CRT1 Simples  IBSCBS (CST 410) (esperado/crt1-cst410-isencao.xml)
 OK     CRT1 Simples  IBSCBS (CST 550) (esperado/crt1-cst550-suspensao.xml)
 OK     Total Simples IBSCBSTot (esperado/total-ibscbs-simples.xml)
+OK     NT006 Vínculo gPgtoVinc (esperado/vinc-pagamento-gpgtovinc.xml)
 ```
 
 A validação revelou (e esta PR corrigiu) dois descompassos estruturais nos fragmentos de referência:

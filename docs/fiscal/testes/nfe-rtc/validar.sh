@@ -32,4 +32,6 @@ val esperado/crt1-cst410-isencao.xml        '//IBSCBS' 'CRT1 Simples  IBSCBS (CS
 val esperado/crt1-cst550-suspensao.xml      '//IBSCBS' 'CRT1 Simples  IBSCBS (CST 550)'
 # total (total/IBSCBSTot -> TIBSCBSMonoTot)
 val esperado/total-ibscbs-simples.xml '//IBSCBSTot' 'Total Simples IBSCBSTot'
+# NT 2026.006: vínculo de pagamento (infNFe/gPgtoVinc -> TPgtoVinc); evento 110300 = núcleo
+val esperado/vinc-pagamento-gpgtovinc.xml '//gPgtoVinc' 'NT006 Vínculo gPgtoVinc'
 exit $rc
