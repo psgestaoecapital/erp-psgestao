@@ -40,6 +40,7 @@ const STATUS_OPC = ['planejada', 'ativa', 'encerrada', 'cancelada'] as const
 type Campanha = {
   id: string; nome: string; cliente_id: string | null; cliente_nome: string | null
   inicio: string | null; fim: string | null; status: string; objetivo: string | null; orcamento: number
+  contato: string | null
   n_jobs: number; receita: number; custo: number; resultado: number
 }
 type Cliente = { id: string; nome: string }
@@ -50,9 +51,9 @@ type PlanCampanha = {
   dias_total: number | null; dias_restantes: number | null; leads_janela: number; custo_por_lead: number | null
 }
 type Job = { id: string; titulo: string; valor_job: number | null; campanha_id: string | null }
-type FormState = { id: string | null; nome: string; cliente_id: string; inicio: string; fim: string; status: string; orcamento: string; objetivo: string }
+type FormState = { id: string | null; nome: string; cliente_id: string; inicio: string; fim: string; status: string; orcamento: string; objetivo: string; contato: string }
 
-const FORM_VAZIO: FormState = { id: null, nome: '', cliente_id: '', inicio: '', fim: '', status: 'ativa', orcamento: '', objetivo: '' }
+const FORM_VAZIO: FormState = { id: null, nome: '', cliente_id: '', inicio: '', fim: '', status: 'ativa', orcamento: '', objetivo: '', contato: '' }
 
 export default function CampanhasPage() {
   const { selInfo, companyIds } = useCompanyIds()
@@ -104,7 +105,7 @@ export default function CampanhasPage() {
 
   function abrirNovo() { setForm({ ...FORM_VAZIO }) }
   function abrirEditar(c: Campanha) {
-    setForm({ id: c.id, nome: c.nome, cliente_id: c.cliente_id ?? '', inicio: c.inicio?.slice(0, 10) ?? '', fim: c.fim?.slice(0, 10) ?? '', status: c.status, orcamento: c.orcamento ? numeroParaMoeda(c.orcamento) : '', objetivo: c.objetivo ?? '' })
+    setForm({ id: c.id, nome: c.nome, cliente_id: c.cliente_id ?? '', inicio: c.inicio?.slice(0, 10) ?? '', fim: c.fim?.slice(0, 10) ?? '', status: c.status, orcamento: c.orcamento ? numeroParaMoeda(c.orcamento) : '', objetivo: c.objetivo ?? '', contato: c.contato ?? '' })
   }
   async function salvar() {
     if (!empresa || !form) return
@@ -113,7 +114,7 @@ export default function CampanhasPage() {
     const orc = form.orcamento ? (moedaParaNumero(form.orcamento) ?? 0) : null
     if (orc != null && orc < 0) { setToast('O orçamento não pode ser negativo.'); return }
     setBusy(true)
-    const args = { p_nome: form.nome.trim(), p_cliente_id: form.cliente_id || null, p_inicio: form.inicio || null, p_fim: form.fim || null, p_status: form.status, p_objetivo: form.objetivo.trim() || null, p_orcamento: orc }
+    const args = { p_nome: form.nome.trim(), p_cliente_id: form.cliente_id || null, p_inicio: form.inicio || null, p_fim: form.fim || null, p_status: form.status, p_objetivo: form.objetivo.trim() || null, p_orcamento: orc, p_contato: form.contato.trim() || null }
     const { data, error } = form.id
       ? await supabase.rpc('fn_agency_campanha_editar', { p_id: form.id, ...args })
       : await supabase.rpc('fn_agency_campanha_criar', { p_company_id: empresa, ...args })
@@ -289,10 +290,28 @@ export default function CampanhasPage() {
               <input type="text" value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} style={inp} data-testid="campanha-f-nome" autoFocus placeholder="Ex.: Campanha de Verão 2026" />
             </Campo>
             <Campo label="Cliente (opcional)" ajuda="pm.campanhas.campo_cliente">
-              <select value={form.cliente_id} onChange={(e) => setForm({ ...form, cliente_id: e.target.value })} style={inp} data-testid="campanha-f-cliente">
+              <select value={form.cliente_id} onChange={(e) => {
+                const id = e.target.value
+                setForm({ ...form, cliente_id: id })
+                // req acfa5bf5 · herda o contato do cadastro do cliente SÓ quando o campo está vazio
+                // (nunca sobrescreve o que foi digitado, nem o que a campanha já tinha).
+                if (id && !form.contato.trim()) void (async () => {
+                  const { data } = await supabase.from('agency_clientes').select('contato_principal').eq('id', id).maybeSingle()
+                  const contatoCli = (data as { contato_principal: string | null } | null)?.contato_principal ?? ''
+                  if (contatoCli) setForm((f) => (f.cliente_id === id && !f.contato.trim() ? { ...f, contato: contatoCli } : f))
+                })()
+              }} style={inp} data-testid="campanha-f-cliente">
                 <option value="">— Sem cliente —</option>
                 {clientes.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
               </select>
+            </Campo>
+            {/* req acfa5bf5 · Contato do cliente herdado (editável): pré-preenchido do cadastro do cliente,
+                editável só quando muda — evita redigitar o contato em cada campanha. */}
+            <Campo label="Contato do cliente" ajuda="pm.campanhas.campo_contato">
+              <input type="text" value={form.contato} onChange={(e) => setForm({ ...form, contato: e.target.value })} style={inp} data-testid="campanha-f-contato" placeholder="quem fala pelo cliente (nome, e-mail ou telefone)" />
+              {form.contato && form.cliente_id ? (
+                <span style={{ marginTop: 4, display: 'block', fontSize: 'var(--ps-fs-xs)', color: TEXTM }} data-testid="campanha-f-contato-herdado">Herdado do cadastro do cliente — você pode trocar.</span>
+              ) : null}
             </Campo>
             <div style={{ display: 'flex', gap: 'var(--ps-space-3)', flexWrap: 'wrap' }}>
               <Campo label="Início" ajuda="pm.campanhas.campo_inicio" flex>
