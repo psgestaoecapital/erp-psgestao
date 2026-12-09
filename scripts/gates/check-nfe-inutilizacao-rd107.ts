@@ -16,7 +16,7 @@ import { FocusNFeProvider } from '../../src/lib/fiscal/providers/focusnfe'
 import { FiscalError } from '../../src/lib/fiscal/errors'
 import {
   montarCorpoInutilizacao, interpretarRetornoInutilizacao, classificarFalhaInutilizacao, acharNaConsulta,
-  mensagemErroInutilizacao,
+  mensagemErroInutilizacao, resumoConfirmacao,
 } from '../../src/lib/fiscal/inutilizacao'
 
 let falhas = 0
@@ -47,8 +47,13 @@ const PEDIDO = { serie: 1, numeroInicial: 199, numeroFinal: 200, justificativa: 
   ok(r.status === 'inutilizada' && r.protocolo === '342260000000001' && r.codigoStatus === 102 && !r.conferirNoEmissor, '200 + cStat 102 + protocolo → inutilizada com protocolo')
   const semProt = interpretarRetornoInutilizacao({ status: 'autorizado', status_sefaz: '102' })
   ok(semProt.status === 'enviada' && semProt.conferirNoEmissor && semProt.protocolo === null, '200 "autorizado" SEM protocolo → enviada + conferir no emissor (nunca inutilizada)')
-  const ja = interpretarRetornoInutilizacao({ status: 'erro_autorizacao', status_sefaz: '563', mensagem_sefaz: 'Rejeicao: Ja existe pedido de Inutilizacao com a mesma faixa' })
-  ok(ja.status === 'rejeitada' && /mesma faixa/.test(ja.motivo), '200 "faixa já utilizada" com recusa da SEFAZ → rejeitada, motivo mostrado')
+  // I2 (2º revisor): 256 (já inutilizada) e 563 (pedido com a mesma faixa) podem ser de um envio anterior aceito → conferir
+  const r563 = interpretarRetornoInutilizacao({ status: 'erro_autorizacao', status_sefaz: '563', mensagem_sefaz: 'Rejeicao: Ja existe pedido de Inutilizacao com a mesma faixa' })
+  ok(r563.status === 'enviada' && r563.conferirNoEmissor && /mesma faixa/.test(r563.motivo), '200 + cStat 563 (mesma faixa) → enviada + conferir no emissor (NÃO rejeitada), motivo mostrado')
+  const r256 = interpretarRetornoInutilizacao({ status: 'erro_autorizacao', status_sefaz: '256', mensagem_sefaz: 'Rejeicao: Uma NF-e da faixa ja esta inutilizada na Base de dados da SEFAZ' })
+  ok(r256.status === 'enviada' && r256.conferirNoEmissor && r256.codigoStatus === 256, '200 + cStat 256 (já inutilizada) → enviada + conferir no emissor (NÃO rejeitada)')
+  const r241 = interpretarRetornoInutilizacao({ status: 'erro_autorizacao', status_sefaz: '241', mensagem_sefaz: 'Rejeicao: Um numero da faixa ja foi utilizado' })
+  ok(r241.status === 'rejeitada' && /ja foi utilizado/.test(r241.motivo), '200 + cStat 241 (número da faixa já utilizado) → rejeitada, motivo mostrado')
   const jaSoTexto = interpretarRetornoInutilizacao({ mensagem: 'Faixa ja utilizada' })
   ok(jaSoTexto.status === 'enviada' && jaSoTexto.conferirNoEmissor && /Faixa ja utilizada/.test(jaSoTexto.motivo), '200 "faixa já utilizada" sem código nem protocolo → conferir no emissor, mostra a mensagem')
   ok(interpretarRetornoInutilizacao(null).status === 'enviada' && interpretarRetornoInutilizacao('texto').conferirNoEmissor, 'resposta vazia/estranha → conferir no emissor')
@@ -75,6 +80,11 @@ const PEDIDO = { serie: 1, numeroInicial: 199, numeroFinal: 200, justificativa: 
   const item = acharNaConsulta([{ serie: '1', numero_inicial: '199', numero_final: '200', status_sefaz: '102', protocolo_sefaz: '342260000000001' }, { serie: '2', numero_inicial: '199', numero_final: '200' }], { serie: 1, numeroInicial: 199, numeroFinal: 200 })
   ok(item?.protocolo_sefaz === '342260000000001' && interpretarRetornoInutilizacao(item).status === 'inutilizada', 'consulta: acha a MESMA série e faixa e confirma com protocolo')
   ok(acharNaConsulta([{ serie: '1', numero_inicial: '199', numero_final: '201' }], { serie: 1, numeroInicial: 199, numeroFinal: 200 }) === null, 'consulta: faixa diferente não conta')
+  const dois = acharNaConsulta([
+    { serie: '1', numero_inicial: '199', numero_final: '200', status_sefaz: '563', mensagem_sefaz: 'mesma faixa' },
+    { serie: '1', numero_inicial: '199', numero_final: '200', status_sefaz: '102', protocolo_sefaz: '342260000000009' },
+  ], { serie: 1, numeroInicial: 199, numeroFinal: 200 })
+  ok(dois?.protocolo_sefaz === '342260000000009', 'I5: com mais de um registro da faixa, prefere o que tem protocolo e código 102')
 }
 
 // ── mensagens do banco → usuário ──
@@ -110,7 +120,9 @@ async function provar() {
   const r2 = await prod.inutilizarNumeracao(65, PEDIDO)
   const c2 = caps[caps.length - 1]
   ok(c2.url === 'https://api.focusnfe.com.br/v2/nfce/inutilizacao', 'NFC-e 65: POST {produção}/v2/nfce/inutilizacao')
-  ok(interpretarRetornoInutilizacao(r2).status === 'rejeitada', '200 "faixa já utilizada" → rejeitada (tratado pelo conteúdo, não pelo HTTP)')
+  ok(interpretarRetornoInutilizacao(r2).status === 'enviada' && interpretarRetornoInutilizacao(r2).conferirNoEmissor, '200 "faixa já inutilizada" (256) → conferir no emissor (tratado pelo conteúdo, não pelo HTTP)')
+  proxima = json(200, { status: 'erro_autorizacao', status_sefaz: '241', mensagem_sefaz: 'Rejeicao: Um numero da faixa ja foi utilizado' })
+  ok(interpretarRetornoInutilizacao(await prod.inutilizarNumeracao(55, PEDIDO)).status === 'rejeitada', '200 "número da faixa já utilizado" (241) → rejeitada')
 
   for (const [st, esperado] of [[400, 'rejeitada'], [422, 'rejeitada'], [500, 'enviada']] as const) {
     proxima = json(st, { mensagem: `erro ${st}` })
@@ -129,6 +141,11 @@ async function provar() {
   await homolog.consultarInutilizacoes(55, { numeroInicial: 199, numeroFinal: 200 })
   const c3 = caps[caps.length - 1]
   ok(c3.metodo === 'GET' && c3.url === `https://homologacao.focusnfe.com.br/v2/nfe/inutilizacoes?cnpj=${CNPJ}&numero_inicial=199&numero_final=200`, 'consulta: GET /v2/nfe/inutilizacoes?cnpj=…&numero_inicial=…&numero_final=…')
+  const antesNfce = caps.length
+  let pegoNfce: unknown = null
+  try { await homolog.consultarInutilizacoes(65, { numeroInicial: 1, numeroFinal: 1 }) } catch (e) { pegoNfce = e }
+  ok(pegoNfce instanceof FiscalError && caps.length === antesNfce && /painel do emissor/.test((pegoNfce as Error).message),
+    'I7: consulta da NFC-e (sem documentação explícita) NÃO chama endpoint incerto — orienta conferir no painel do emissor')
 }
 
 provar().then(() => {
@@ -141,6 +158,15 @@ provar().then(() => {
     'rota: rascunho→enviada (re-confere no banco) ANTES de chamar o emissor')
   ok(/p\.ambiente === 1 && svc\.ambiente !== 'producao'/.test(rota), 'rota: pedido em produção nunca sai com empresa em homologação')
   ok(/registrarTentativaFiscal/.test(rota) && /fn_fiscal_inutilizacao_registrar_retorno/.test(rota), 'rota: toda tentativa registrada + retorno completo gravado')
+  ok(/export const maxDuration = \d+/.test(rota), 'M4: rota com maxDuration')
+  {
+    const iConsulta = rota.indexOf('svc.consultarInutilizacoes(')
+    const iReenvio = rota.indexOf("fn_fiscal_inutilizacao_registrar_reenvio")
+    const iSemItem = rota.indexOf('if (item)')
+    ok(iConsulta > 0 && iSemItem > iConsulta && iReenvio > iSemItem && iReenvio < rota.indexOf('svc.inutilizarNumeracao('),
+      'I4: reenviar só depois da consulta ao emissor SEM registro da faixa (com registro, grava o que ele diz e não reenvia)')
+  }
+  ok(/!caminhoConsultaInutilizacoes\(modelo\)/.test(rota) && /MSG_CONFERIR_PAINEL_NFCE/.test(rota), 'I7: conferir/reenviar NFC-e → orienta o painel do emissor')
 
   // ── migration ──
   const arq = readdirSync('supabase/migrations').find((f) => f.endsWith('_fiscal_inutilizacao_envio_tela.sql')) ?? ''
@@ -151,6 +177,16 @@ provar().then(() => {
     'banco: transições só com service_role (navegador não marca "inutilizada")')
   ok(/p_status = 'inutilizada' AND nullif\(btrim\(coalesce\(p_protocolo, ''\)\), ''\) IS NULL/.test(mig), 'banco: "inutilizada" exige protocolo')
   ok(/'autorizada', 'cancelada', 'denegada', 'processando'/.test(mig), 'banco: prévia bloqueia número de nota autorizada/cancelada/denegada/em processamento')
+  ok(/REVOKE INSERT, UPDATE, DELETE, TRUNCATE[^;]*ON public\.erp_fiscal_inutilizacao FROM authenticated, anon/.test(mig)
+    && /DROP POLICY IF EXISTS p_erp_fiscal_inutilizacao_tenant/.test(mig) && /FOR SELECT/.test(mig), 'B1: tabela só leitura para o usuário (REVOKE escrita + política FOR SELECT)')
+  ok((mig.match(/fn__fiscal_inutilizacao_pode_gerir\(/g) ?? []).length >= 4, 'B1/M2: criar/excluir rascunho e a tela exigem papel de gerência')
+  ok(/o emissor ainda vai usar este número; inutilizar agora faz a próxima nota ser rejeitada/.test(mig) && /SELECT 50/.test(mig),
+    'B2: número futuro recusado com o porquê + teto de 50 números por pedido')
+  ok(/em processamento ainda sem número/.test(mig), 'I1: nota em processamento sem número bloqueia a prévia')
+  ok((mig.match(/pg_advisory_xact_lock\(hashtext\('inutilizacao:'/g) ?? []).length >= 2, 'I3: trava por empresa+modelo+série+ambiente antes da prévia (envio e reenvio)')
+  ok(/legislacao\/ajustes\/2005\/AJ007_05/.test(mig), 'M5: fonte_url aponta para o ato (Ajuste SINIEF 07/05) no CONFAZ')
+  ok(!/= p_usuario[,\s]/.test(mig.replace(/COALESCE\(auth\.uid\(\), p_usuario\)/g, '')) && !/VALUES \(r\.company_id, p_usuario/.test(mig),
+    'autoria e auditoria por COALESCE(auth.uid(), p_usuario)')
   ok(/'AJUSTE-SINIEF-07\/2005-INUTILIZACAO'/.test(mig) && /DATE '2026-12-12'/.test(mig) && /WHERE NOT EXISTS/.test(mig), 'trilha RD-107: item do Ajuste SINIEF 07/2005 com prazo_erp 12/12/2026 (idempotente)')
 
   // ── tela: todo "?" usado existe na migration ──
@@ -158,7 +194,14 @@ provar().then(() => {
   const chaves = [...tela.matchAll(/chave="(fiscal\.nfe\.inutilizar_[a-z_]+)"/g)].map((m) => m[1])
   const faltam = [...new Set(chaves)].filter((k) => !mig.includes(`'${k}'`))
   ok(chaves.length >= 12 && faltam.length === 0, `tela: ${new Set(chaves).size} chaves de ajuda, todas semeadas na migration${faltam.length ? ' — faltam ' + faltam.join(', ') : ''}`)
-  ok(/fn_fiscal_inutilizacao_previa/.test(tela) && /Estes números nunca foram autorizados/.test(tela), 'tela: prévia "estes números nunca foram autorizados" pela checagem no banco')
+  ok(/fn_fiscal_inutilizacao_previa/.test(tela) && /Nenhuma nota registrada neste sistema usa estes números/.test(tela) && !/nunca foram autorizados/.test(tela),
+    'I6: prévia diz "nenhuma nota registrada neste sistema usa estes números" (nunca "nunca foram autorizados")')
+  ok(/const podeEnviarNovo = [^\n]*previa\?\.livre === true/.test(tela) && /disabled=\{!podeEnviarNovo\}/.test(tela), 'B3: "Enviar à SEFAZ" só com a prévia exibida e liberada')
+  ok(!/window\.confirm/.test(tela) && /inut-confirmacao/.test(tela) && /resumoConfirmacao\(/.test(tela) && /prepararRascunho/.test(tela),
+    'B3: resumo de confirmação na própria tela (sem window.confirm), também no "Enviar" dos rascunhos')
+  ok(/fn_fiscal_inutilizacao_permissao/.test(tela) && /!perm\.pode/.test(tela) && /ambiente_nfe/.test(tela), 'M1/M2: botão só para gerência (o membro vê o motivo) e ambiente padrão da configuração')
+  ok(/n\u00fameros, 120 a 122, s\u00e9rie 1, modelo NF-e \(55\), PRODU\u00c7\u00c3O \u2014 n\u00e3o se desfaz\./.test(resumoConfirmacao({ modelo: 55, serie: 1, numeroInicial: 120, numeroFinal: 122, ambiente: 1 })),
+    'B3: resumo "3 números, 120 a 122, série 1, modelo NF-e (55), PRODUÇÃO — não se desfaz."')
   ok(/<InutilizarNumeracao companyId=\{companyId\} \/>/.test(ler('src/app/dashboard/fiscal/nfe/NFeListClient.tsx')), 'tela: ação na lista de notas emitidas')
 
   if (falhas) { console.error(`\ncheck-nfe-inutilizacao-rd107: ${falhas} falha(s)`); process.exit(1) }

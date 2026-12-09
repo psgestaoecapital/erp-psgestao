@@ -34,9 +34,26 @@ export interface CorpoInutilizacaoFocus {
 export function caminhoInutilizacao(modelo: ModeloInutilizacao): string {
   return modelo === 65 ? '/v2/nfce/inutilizacao' : '/v2/nfe/inutilizacao'
 }
-export function caminhoConsultaInutilizacoes(modelo: ModeloInutilizacao): string {
-  return modelo === 65 ? '/v2/nfce/inutilizacoes' : '/v2/nfe/inutilizacoes'
+// Consulta das inutilizações: só a da NF-e (GET /v2/nfe/inutilizacoes) está documentada pelo emissor. Para a NFC-e a
+// documentação diz apenas "análogo" — sem prova, NÃO se chama endpoint incerto: a tela orienta a conferir no painel do
+// emissor (I7 do 2º revisor). Quando houver documentação explícita, troque para true e devolva o caminho.
+export const CONSULTA_INUTILIZACOES_NFCE_DOCUMENTADA = false
+export function caminhoConsultaInutilizacoes(modelo: ModeloInutilizacao): string | null {
+  if (modelo === 65) return CONSULTA_INUTILIZACOES_NFCE_DOCUMENTADA ? '/v2/nfce/inutilizacoes' : null
+  return '/v2/nfe/inutilizacoes'
 }
+export const MSG_CONFERIR_PAINEL_NFCE = 'Na NFC-e, a consulta de inutilizações não está documentada pelo emissor: confira o pedido no painel do emissor antes de qualquer nova tentativa.'
+
+// Resumo de confirmação antes de enviar (B3): o que vai sair, em uma linha, com o aviso de que não se desfaz.
+export function resumoConfirmacao(p: { modelo: number; serie: number; numeroInicial: number; numeroFinal: number; ambiente: number }): string {
+  const n = p.numeroFinal - p.numeroInicial + 1
+  const faixa = n === 1 ? `nº ${p.numeroInicial}` : `${p.numeroInicial} a ${p.numeroFinal}`
+  return `${n} ${n === 1 ? 'número' : 'números'}, ${faixa}, série ${p.serie}, modelo ${p.modelo === 65 ? 'NFC-e (65)' : 'NF-e (55)'}, ${p.ambiente === 1 ? 'PRODUÇÃO' : 'HOMOLOGAÇÃO'} — não se desfaz.`
+}
+
+// cStat que dizem "a faixa já está inutilizada / já existe pedido com a mesma faixa": o pedido pode ter sido aceito
+// antes (resposta perdida) — vai para "conferir no emissor", nunca para "rejeitada" (I2 do 2º revisor).
+export const CSTAT_CONFERIR_NO_EMISSOR = new Set(['256', '563'])
 
 // Valida e monta o corpo. Devolve o motivo (em linguagem do usuário) quando inválido — nunca envia pedido torto.
 export function montarCorpoInutilizacao(cnpj: string, p: PedidoInutilizacao): { ok: true; corpo: CorpoInutilizacaoFocus } | { ok: false; motivo: string } {
@@ -95,6 +112,13 @@ export function interpretarRetornoInutilizacao(raw: unknown): RetornoInutilizaca
   if (homologada && protocolo) {
     return { status: 'inutilizada', protocolo, codigoStatus, motivo: msg ?? 'Inutilização de número homologada pela SEFAZ.', conferirNoEmissor: false }
   }
+  if (cstat != null && CSTAT_CONFERIR_NO_EMISSOR.has(cstat)) {
+    return {
+      status: 'enviada', protocolo: null, codigoStatus,
+      motivo: `${msg ?? `A SEFAZ informou o código ${cstat}`} — a faixa pode já estar inutilizada por um envio anterior; confira no emissor o protocolo antes de considerar concluído.`,
+      conferirNoEmissor: true,
+    }
+  }
   const recusaExplicita = ['erro_autorizacao', 'erro', 'rejeitado', 'denegado'].includes(status)
     || (cstat != null && cstat !== CSTAT_INUTILIZACAO_HOMOLOGADA)
   if (recusaExplicita) {
@@ -130,30 +154,37 @@ export function classificarFalhaInutilizacao(err: { code?: string; message?: str
   }
 }
 
-// Procura, na consulta do emissor (lista), o registro da MESMA série e faixa.
+// Procura, na consulta do emissor (lista), o registro da MESMA série e faixa. Se houver mais de um (ex.: um envio
+// recusado e outro aceito), PREFERE o que tem protocolo e código 102; só cai para os outros se não houver (I5).
 export function acharNaConsulta(raw: unknown, p: { serie: number; numeroInicial: number; numeroFinal: number }): Record<string, unknown> | null {
   const lista = Array.isArray(raw) ? raw : raw && typeof raw === 'object' && Array.isArray((raw as Record<string, unknown>).inutilizacoes)
     ? ((raw as Record<string, unknown>).inutilizacoes as unknown[]) : []
-  for (const it of lista) {
-    if (!it || typeof it !== 'object') continue
-    const o = it as Record<string, unknown>
-    if (Number(o.serie) === p.serie && Number(o.numero_inicial) === p.numeroInicial && Number(o.numero_final) === p.numeroFinal) return o
-  }
-  return null
+  const mesmos = lista.filter((it): it is Record<string, unknown> => !!it && typeof it === 'object'
+    && Number((it as Record<string, unknown>).serie) === p.serie
+    && Number((it as Record<string, unknown>).numero_inicial) === p.numeroInicial
+    && Number((it as Record<string, unknown>).numero_final) === p.numeroFinal)
+  const homologado = mesmos.find((o) => texto(o.status_sefaz) === CSTAT_INUTILIZACAO_HOMOLOGADA
+    && (texto(o.protocolo_sefaz) ?? texto(o.protocolo) ?? texto(o.numero_protocolo)) != null)
+  return homologado ?? mesmos[0] ?? null
 }
 
+type PreviaMsg = { motivos?: string[]; usados?: Array<{ numero: number; status: string; serie_desconhecida?: boolean }>; faixa_ja_enviada?: boolean } | null
+
 // Erros das funções do banco (fn_fiscal_inutilizacao_*) → linguagem do usuário, com o porquê e o que fazer.
-export function mensagemErroInutilizacao(erro: string | null | undefined, previa?: { usados?: Array<{ numero: number; status: string; serie_desconhecida?: boolean }>; faixa_ja_enviada?: boolean } | null): string {
+export function mensagemErroInutilizacao(erro: string | null | undefined, previa?: PreviaMsg): string {
   const e = String(erro ?? '').toLowerCase()
+  if (previa?.motivos?.length) return previa.motivos.join(' ')
+  if (e.includes('gerencia')) return 'Só a gerência da empresa (dono, sócio, diretor ou gerente) pode inutilizar numeração, porque o pedido aceito pela SEFAZ não se desfaz. Peça a essa pessoa.'
   if (e.includes('sem permissao')) return 'Você não tem permissão para inutilizar numeração nesta empresa. Peça a quem administra a empresa.'
   if (e.includes('justificativa')) return `A justificativa precisa ter de ${JUSTIFICATIVA_MIN} a ${JUSTIFICATIVA_MAX} caracteres (regra da SEFAZ).`
   if (e.includes('ano corrente')) return 'O emissor só inutiliza números do ano corrente. Números de ano anterior: trate com o contador.'
   if (e.includes('so rascunho')) return 'Este pedido já foi enviado. Acompanhe a situação na lista de pedidos.'
-  if (e.includes('ja usado') || e.includes('ja existe inutilizacao') || e.includes('ja enviada')) {
+  if (e.includes('so pedido enviado')) return 'Só pedidos na situação "enviada" podem ser reenviados ou conferidos.'
+  if (e.includes('bloqueada') || e.includes('ja usado') || e.includes('ja existe inutilizacao') || e.includes('ja enviada')) {
     const usados = previa?.usados ?? []
     if (usados.length) {
       const lista = usados.slice(0, 10).map((u) => `nº ${u.numero} (${u.serie_desconhecida ? 'nota sem série registrada' : u.status})`).join(', ')
-      return `Não dá para inutilizar: ${lista} já tem nota. Só números que NUNCA foram autorizados podem ser inutilizados — ajuste a faixa.`
+      return `Não dá para inutilizar: já há nota registrada com ${lista}. Só números sem nota podem ser inutilizados — ajuste a faixa.`
     }
     return 'Esta faixa já tem pedido de inutilização enviado ou concluído. Confira a lista de pedidos.'
   }

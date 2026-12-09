@@ -7,7 +7,7 @@ import { camposIndOpFocus } from '../rtcIndOp'   // RD-107 · NT 2025.002 v1.60 
 import { campoAtividadeSimplesFocus } from '../rtcAtividadeSimples'   // RD-107 · NT 2026.005 (cAtivSN)
 import { campoTpRegimeIbsCbsFocus } from '../rtcTpRegimeIbsCbs'   // RD-107 · NT 2026.005 (tpRegimeIBSCBS)
 import { camposAntecipacaoFocus } from '../rtcAntecipacao'   // RD-107 · grupo VD (NT 2025.002 v1.60)
-import { montarCorpoInutilizacao, caminhoInutilizacao, caminhoConsultaInutilizacoes, type ModeloInutilizacao, type PedidoInutilizacao } from '../inutilizacao'   // RD-107 · SC-PR item 1
+import { montarCorpoInutilizacao, caminhoInutilizacao, caminhoConsultaInutilizacoes, MSG_CONFERIR_PAINEL_NFCE, type ModeloInutilizacao, type PedidoInutilizacao } from '../inutilizacao'   // RD-107 · SC-PR item 1
 import type {
   FiscalProvider,
   NFSeRequest,
@@ -989,17 +989,20 @@ export class FocusNFeProvider implements FiscalProvider {
     return data ?? {}
   }
 
-  // Consulta das inutilizações no emissor (GET {base}/v2/nfe/inutilizacoes?cnpj=…, NFC-e análogo). Só leitura.
+  // Consulta das inutilizações no emissor (GET {base}/v2/nfe/inutilizacoes?cnpj=…). Só leitura. A da NFC-e não tem
+  // documentação explícita do emissor: não se chama endpoint incerto (caminhoConsultaInutilizacoes devolve null).
   async consultarInutilizacoes(
     modelo: ModeloInutilizacao,
     filtro: { numeroInicial?: number; numeroFinal?: number; dataRecebimentoInicial?: string; dataRecebimentoFinal?: string } = {},
   ): Promise<unknown> {
+    const caminho = caminhoConsultaInutilizacoes(modelo)
+    if (!caminho) throw new FiscalError('PAYLOAD_INVALIDO', MSG_CONFERIR_PAINEL_NFCE)
     const qs = new URLSearchParams({ cnpj: String(this.opts.cnpjEmpresa).replace(/[^0-9A-Za-z]/g, '') })
     if (filtro.numeroInicial != null) qs.set('numero_inicial', String(filtro.numeroInicial))
     if (filtro.numeroFinal != null) qs.set('numero_final', String(filtro.numeroFinal))
     if (filtro.dataRecebimentoInicial) qs.set('data_recebimento_inicial', filtro.dataRecebimentoInicial)
     if (filtro.dataRecebimentoFinal) qs.set('data_recebimento_final', filtro.dataRecebimentoFinal)
-    return this.request<unknown>('GET', `${caminhoConsultaInutilizacoes(modelo)}?${qs.toString()}`)
+    return this.request<unknown>('GET', `${caminho}?${qs.toString()}`)
   }
 
   private mapFocusNFeResponse(referencia: string, data: FocusNFeNFeResponse): NFeResponse {
