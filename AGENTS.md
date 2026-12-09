@@ -291,6 +291,20 @@ Depois do merge: veredito `@pos-migration`, Gold nas telas tocadas e prova leve 
   migration continuam valendo. O classificador de conteúdo não re-rotula hub como revisada. A qualidade de tela (RD-95 "?"
   é gate) segue cobrada; o que o hub dispensa é o **revisor** (RD-96/no-copy, julgamento humano) e a **serialização de
   crítica** — reauditados pelo PDCA depois. No script: `n_hub`. Gate: `scripts/gates/check-fila-hub-expressa.ts`.
+  **FRENTE D — LOTE DE ATÉ 3 CRÍTICAS (CEO 08/12 21:59, caixa 34644ae5) — atrás de `vars.LOTE_CRITICAS_ATIVO`, DESLIGADA
+  até o Eng. Chefe ligar.** Ligada: o SOLO deixa de ser por categoria e passa a ser pelo que a migration FAZ
+  (`scripts/merge/critica-solo-lote.ts`): **(1)** escreve em dado real — INSERT/UPDATE/DELETE/MERGE/TRUNCATE executado na
+  migration (nível superior ou bloco DO; `SELECT`/`PERFORM` de função de correção conta) fora de tabela criada na própria
+  migration, de catálogo global sem dono (lista conferida no banco) e de guarda `is_demo`/`b0700000-`; **(2)** remove ou
+  muda estrutura — DROP TABLE/VIEW/TYPE/COLUMN, DROP FUNCTION/POLICY/TRIGGER/CONSTRAINT **sem recriar o mesmo nome**,
+  ALTER COLUMN TYPE, RENAME. Dúvida (vazia, ilegível, EXECUTE dinâmico que não seja DDL aditiva) → SOLO; `conserto-main`
+  segue SOLO pela etiqueta; `so-demo` continua valendo. O resto da crítica (CREATE OR REPLACE FUNCTION, tabela/coluna/
+  índice/policy nova, GRANT/REVOKE, seed de catálogo/DEMO) vai em lote de até **`LOTE_CRITICAS_MAX` (3)** por `@pos`
+  (suíte completa: migration crítica → escopo full). `@pos` do lote VERMELHO → **bisseção automática sem mexer na main**
+  (`scripts/merge/bissecao-lote.ts`: revert de PR com migration apagaria o arquivo e quebraria o deploy-migrations): isola
+  a culpada cruzando os specs que falharam com a área (arquivos + SQL) de cada PR do lote desde o último `@pos` verde, ou
+  devolve o plano em metades; a fila comenta 1× por run e manda tarefa ao `gilberto-esteira`; as críticas continuam
+  seguras até o verde. Desligada = comportamento de hoje. Gate: `scripts/gates/check-fila-lote-criticas-d.ts`.
   **ESCALA NO ADITIVO, CAUTELA NO CRÍTICO (CEO 23/10):** a serialização de migration é em 2 níveis.
   `deploy-migrations` da `main` não-verde segura **TODAS** as migrations (não dá para aplicar nada). O `@pos-migration` de
   uma migration **CRÍTICA** (via revisada) em andamento/vermelho segura só as **OUTRAS CRÍTICAS** — a migration **ADITIVA**
