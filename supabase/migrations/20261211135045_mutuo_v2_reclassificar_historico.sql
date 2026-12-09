@@ -302,10 +302,14 @@ BEGIN
            fn__mutuo_cita_forte(tn.nome||' '||tn.descr||' '||tn.ext, o.cnpj, o.razao_social, o.nome_fantasia) AS forte,
            EXISTS (SELECT 1 FROM unnest(ARRAY[o.w_razao, o.w_fantasia]) x
                     WHERE length(x) >= 4 AND NOT (x = ANY (v_stop)) AND tn.n_all LIKE '% '||x||' %') AS tem_palavra,
-           -- a palavra só vale como indício fora de nome de pessoa física (no cadastro ou no extrato)
+           -- a palavra só vale como indício fora de nome de pessoa física (no cadastro, no extrato e — 3ª revisão —
+           -- na DESCRIÇÃO quando o fornecedor/cliente é PF e o nome dele vem seguido da palavra, com até 2 palavras
+           -- entre eles: ex. cadastro só com o 1º nome e a descrição com o nome completo, sobrenome = 1ª palavra da empresa)
            EXISTS (SELECT 1 FROM unnest(ARRAY[o.w_razao, o.w_fantasia]) x
                     WHERE length(x) >= 4 AND NOT (x = ANY (v_stop))
-                      AND (tn.n_descr LIKE '% '||x||' %'
+                      AND ((tn.n_descr LIKE '% '||x||' %'
+                            AND NOT (tn.nome_pf AND btrim(tn.n_nome) <> ''
+                                     AND tn.n_descr ~ (' '||btrim(tn.n_nome)||' ([A-Z]+ ){0,2}'||x||' ')))
                         OR (tn.n_nome LIKE '% '||x||' %' AND NOT tn.nome_pf)
                         OR (tn.n_ext  LIKE '% '||x||' %' AND NOT tn.ext_pf))) AS indicio
     FROM tn JOIN emp o ON o.id <> tn.company_id
