@@ -14,7 +14,7 @@ import { authFetch } from '@/lib/authFetch'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import {
   JUSTIFICATIVA_MAX, JUSTIFICATIVA_MIN, mensagemErroInutilizacao, resumoConfirmacao, caminhoConsultaInutilizacoes,
-  MSG_CONFERIR_PAINEL_NFCE,
+  MSG_CONFERIR_PAINEL_NFCE, MSG_SERIE_SEM_NOTA_NO_SISTEMA,
 } from '@/lib/fiscal/inutilizacao'
 
 type Previa = { ok: boolean; erro?: string; livre?: boolean; motivos?: string[]; quantidade?: number; usados?: Array<{ numero: number; status: string; serie_desconhecida?: boolean }>; faixa_ja_enviada?: boolean }
@@ -82,6 +82,22 @@ export default function InutilizarNumeracao({ companyId }: { companyId: string |
   }, [companyId])
 
   useEffect(() => { if (aberto) void carregar() }, [aberto, carregar])
+  // N1: ao abrir (e a cada troca de modelo/série/ambiente), avisa se o ERP não tem NENHUMA nota emitida nessa série —
+  // aí o sistema não consegue conferir o que aconteceu fora dele (mesma regra do banco: maior número emitido = nulo).
+  const [semNotaNaSerie, setSemNotaNaSerie] = useState(false)
+  useEffect(() => {
+    const ser = Number(serie)
+    if (!aberto || !companyId || serie.trim() === '' || !Number.isInteger(ser) || ser < 0 || ser > 999) { setSemNotaNaSerie(false); return }
+    let vivo = true
+    void (async () => {
+      const { data, error } = await supabase.rpc('fn_fiscal_inutilizacao_previa', {
+        p_company_id: companyId, p_modelo: modelo, p_serie: ser, p_numero_inicial: 1, p_numero_final: 1, p_ambiente: ambiente,
+      })
+      const r = (data ?? {}) as { ok?: boolean; maior_numero_emitido?: number | null }
+      if (vivo) setSemNotaNaSerie(!error && r.ok === true && r.maior_numero_emitido == null)
+    })()
+    return () => { vivo = false }
+  }, [aberto, companyId, modelo, serie, ambiente])
   // mudar a faixa invalida a prévia e a confirmação anteriores
   useEffect(() => { setPrevia(null); setConfirmar(null) }, [modelo, serie, ini, fim, ambiente])
 
@@ -243,6 +259,13 @@ export default function InutilizarNumeracao({ companyId }: { companyId: string |
                 </span>
               </label>
             </div>
+
+            {semNotaNaSerie && (
+              <div className="mt-3 rounded-lg border p-3 text-[12.5px] border-[var(--ps-borda)] bg-[var(--ps-superficie)] text-[var(--ps-texto)] flex items-start gap-1.5" data-testid="inut-serie-sem-nota">
+                <AlertCircle size={14} className="mt-0.5 flex-shrink-0" style={{ color: 'var(--ps-amarelo)' }} />
+                <span>{MSG_SERIE_SEM_NOTA_NO_SISTEMA}</span>
+              </div>
+            )}
 
             {previa && (
               <div className="mt-3 rounded-lg border p-3 text-[12.5px] border-[var(--ps-borda)] bg-[var(--ps-superficie)]" data-testid="inut-previa">

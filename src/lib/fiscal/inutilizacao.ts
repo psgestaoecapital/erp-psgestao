@@ -42,6 +42,9 @@ export function caminhoConsultaInutilizacoes(modelo: ModeloInutilizacao): string
   if (modelo === 65) return CONSULTA_INUTILIZACOES_NFCE_DOCUMENTADA ? '/v2/nfce/inutilizacoes' : null
   return '/v2/nfe/inutilizacoes'
 }
+// N1 (RD-107): série/ambiente sem nenhuma nota emitida NESTE sistema — o ERP não sabe o que houve fora dele. Mesmo texto
+// do bloqueio em fn__fiscal_inutilizacao_bloqueios; a tela mostra ao abrir o painel.
+export const MSG_SERIE_SEM_NOTA_NO_SISTEMA = 'Este sistema não tem nota emitida nesta série e ambiente, então não consegue conferir se estes números já foram usados em outro sistema ou se ainda serão. Se foram pulados fora daqui, inutilize pelo painel do emissor ou com o contador.'
 export const MSG_CONFERIR_PAINEL_NFCE = 'Na NFC-e, a consulta de inutilizações não está documentada pelo emissor: confira o pedido no painel do emissor antes de qualquer nova tentativa.'
 
 // Resumo de confirmação antes de enviar (B3): o que vai sair, em uma linha, com o aviso de que não se desfaz.
@@ -179,6 +182,7 @@ export function mensagemErroInutilizacao(erro: string | null | undefined, previa
   if (e.includes('justificativa')) return `A justificativa precisa ter de ${JUSTIFICATIVA_MIN} a ${JUSTIFICATIVA_MAX} caracteres (regra da SEFAZ).`
   if (e.includes('ano corrente')) return 'O emissor só inutiliza números do ano corrente. Números de ano anterior: trate com o contador.'
   if (e.includes('so rascunho')) return 'Este pedido já foi enviado. Acompanhe a situação na lista de pedidos.'
+  if (e.includes('reenvio recente')) return 'Este pedido foi reenviado há menos de 2 minutos e o retorno da SEFAZ pode ainda estar a caminho. Aguarde e use "Conferir no emissor" antes de reenviar de novo.'
   if (e.includes('so pedido enviado')) return 'Só pedidos na situação "enviada" podem ser reenviados ou conferidos.'
   if (e.includes('bloqueada') || e.includes('ja usado') || e.includes('ja existe inutilizacao') || e.includes('ja enviada')) {
     const usados = previa?.usados ?? []

@@ -137,7 +137,8 @@ BEGIN
     AND e.status IN ('autorizada', 'cancelada', 'denegada')
     AND coalesce(nullif(ltrim(e.serie, '0'), ''), '0') = p_serie::text;
   IF v_maior IS NULL THEN
-    v_motivos := v_motivos || ('Não há nota emitida nesta série e ambiente neste sistema: o emissor ainda vai usar estes números; inutilizar agora faz a próxima nota ser rejeitada.'::text);
+    -- N1 (RD-107): o sistema não sabe o que aconteceu fora dele — não afirma, explica o limite e o caminho.
+    v_motivos := v_motivos || ('Este sistema não tem nota emitida nesta série e ambiente, então não consegue conferir se estes números já foram usados em outro sistema ou se ainda serão. Se foram pulados fora daqui, inutilize pelo painel do emissor ou com o contador.'::text);
   ELSIF p_numero_final > v_maior THEN
     v_motivos := v_motivos || ('O número final (' || p_numero_final || ') passa do último número emitido nesta série (' || v_maior || '): o emissor ainda vai usar este número; inutilizar agora faz a próxima nota ser rejeitada.');
   END IF;
@@ -422,6 +423,12 @@ BEGIN
   SELECT * INTO r FROM erp_fiscal_inutilizacao WHERE id = p_id FOR UPDATE;
   IF r.status <> 'enviada' THEN
     RETURN jsonb_build_object('ok', false, 'erro', 'so pedido enviado pode ser reenviado (situacao atual: ' || r.status || ')');
+  END IF;
+  -- N2: dois reenvios simultâneos do mesmo pedido — o segundo espera a trava acima, relê a linha (FOR UPDATE) e encontra
+  -- o marcador do primeiro: recusa enquanto o reenvio anterior pode estar em curso no emissor (2 minutos).
+  IF r.resposta_provider ? 'reenvio_em'
+     AND (r.resposta_provider->>'reenvio_em')::timestamptz > now() - interval '2 minutes' THEN
+    RETURN jsonb_build_object('ok', false, 'erro', 'reenvio recente: este pedido foi reenviado ha menos de 2 minutos e o retorno pode ainda estar a caminho');
   END IF;
   v_prev := fn__fiscal_inutilizacao_bloqueios(r.company_id, r.modelo, r.serie, r.numero_inicial, r.numero_final, r.ambiente, p_id);
   IF NOT coalesce((v_prev->>'livre')::boolean, false) THEN

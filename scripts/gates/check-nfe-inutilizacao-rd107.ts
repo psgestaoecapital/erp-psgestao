@@ -16,7 +16,7 @@ import { FocusNFeProvider } from '../../src/lib/fiscal/providers/focusnfe'
 import { FiscalError } from '../../src/lib/fiscal/errors'
 import {
   montarCorpoInutilizacao, interpretarRetornoInutilizacao, classificarFalhaInutilizacao, acharNaConsulta,
-  mensagemErroInutilizacao, resumoConfirmacao,
+  mensagemErroInutilizacao, resumoConfirmacao, MSG_SERIE_SEM_NOTA_NO_SISTEMA,
 } from '../../src/lib/fiscal/inutilizacao'
 
 let falhas = 0
@@ -183,6 +183,11 @@ provar().then(() => {
   ok(/o emissor ainda vai usar este número; inutilizar agora faz a próxima nota ser rejeitada/.test(mig) && /SELECT 50/.test(mig),
     'B2: número futuro recusado com o porquê + teto de 50 números por pedido')
   ok(/em processamento ainda sem número/.test(mig), 'I1: nota em processamento sem número bloqueia a prévia')
+  ok(mig.includes(MSG_SERIE_SEM_NOTA_NO_SISTEMA) && !/Não há nota emitida nesta série e ambiente neste sistema: o emissor ainda vai usar/.test(mig),
+    'N1: série sem nota no sistema — o banco diz o limite (não afirma que o emissor vai usar), mesmo texto da tela')
+  ok(/reenvio_em'\)::timestamptz > now\(\) - interval '2 minutes'/.test(mig) && /'reenvio recente:/.test(mig)
+    && /há menos de 2 minutos/.test(mensagemErroInutilizacao('reenvio recente: este pedido foi reenviado ha menos de 2 minutos')),
+    'N2: segundo reenvio em menos de 2 minutos é recusado (sob a trava + FOR UPDATE), com o porquê')
   ok((mig.match(/pg_advisory_xact_lock\(hashtext\('inutilizacao:'/g) ?? []).length >= 2, 'I3: trava por empresa+modelo+série+ambiente antes da prévia (envio e reenvio)')
   ok(/legislacao\/ajustes\/2005\/AJ007_05/.test(mig), 'M5: fonte_url aponta para o ato (Ajuste SINIEF 07/05) no CONFAZ')
   ok(!/= p_usuario[,\s]/.test(mig.replace(/COALESCE\(auth\.uid\(\), p_usuario\)/g, '')) && !/VALUES \(r\.company_id, p_usuario/.test(mig),
@@ -199,6 +204,8 @@ provar().then(() => {
   ok(/const podeEnviarNovo = [^\n]*previa\?\.livre === true/.test(tela) && /disabled=\{!podeEnviarNovo\}/.test(tela), 'B3: "Enviar à SEFAZ" só com a prévia exibida e liberada')
   ok(!/window\.confirm/.test(tela) && /inut-confirmacao/.test(tela) && /resumoConfirmacao\(/.test(tela) && /prepararRascunho/.test(tela),
     'B3: resumo de confirmação na própria tela (sem window.confirm), também no "Enviar" dos rascunhos')
+  ok(/MSG_SERIE_SEM_NOTA_NO_SISTEMA/.test(tela) && /inut-serie-sem-nota/.test(tela) && /maior_numero_emitido == null/.test(tela),
+    'N1: a tela avisa ao abrir quando a série escolhida não tem nota no sistema')
   ok(/fn_fiscal_inutilizacao_permissao/.test(tela) && /!perm\.pode/.test(tela) && /ambiente_nfe/.test(tela), 'M1/M2: botão só para gerência (o membro vê o motivo) e ambiente padrão da configuração')
   ok(/n\u00fameros, 120 a 122, s\u00e9rie 1, modelo NF-e \(55\), PRODU\u00c7\u00c3O \u2014 n\u00e3o se desfaz\./.test(resumoConfirmacao({ modelo: 55, serie: 1, numeroInicial: 120, numeroFinal: 122, ambiente: 1 })),
     'B3: resumo "3 números, 120 a 122, série 1, modelo NF-e (55), PRODUÇÃO — não se desfaz."')
