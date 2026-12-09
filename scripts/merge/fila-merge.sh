@@ -333,6 +333,14 @@ bissecar_lote() {
 # (#8297 e outras 5, com a última migration da main, 7cfd5c5, já verde no run 48388521358). O que a crítica precisa é que a
 # ÚLTIMA MIGRATION da main já tenha um @pos VERDE: devolve o id do run success cujo head contém a última migration (vazio
 # se não houver). Mesma lógica que já valia para o run cancelado. Lista de success lida 1× por rodada (api_rodada).
+# P0 inanição 2 (Eng. Chefe 09/12 22:47Z): a "última migration" tem de ser a última CRÍTICA. A migration ADITIVA (via
+# rápida, Mundo 1) entra SEM esperar o @pos, por desenho; com a régua "última migration qualquer", cada aditiva que entrava
+# reiniciava o relógio da crítica (precisava de um @pos novo, 20–30 min). Caso real: @pos verde 22:40Z; a #8285 (crítica
+# autorizada, 1ª da ordem, esperando desde 20:42Z) devia sair e às 22:47Z a fila publicou a #8313 (aditiva, migration
+# 20261211170045) na frente — a #8285 voltou para o fim da espera; com o fluxo de seeds/aditivas, ~100 críticas quase
+# nunca saíam. Agora o estado_main mede o @pos contra a última migration CRÍTICA da main (ult_mig_critica). O que a
+# aditiva faz de errado continua pego: deploy-migrations não-verde segura TODAS, e o @pos VERMELHO (de qualquer commit)
+# segura as críticas e dispara a bisseção do lote D (ramos inalterados).
 pos_verde_da_ult_mig() {
   local ult_mig=$1 rid h
   while read -r rid h; do
@@ -341,6 +349,48 @@ pos_verde_da_ult_mig() {
     if [ -z "$ult_mig" ] || git merge-base --is-ancestor "$ult_mig" "$h"; then echo "$rid"; return 0; fi
   done < <(api_rodada "repos/$REPO/actions/workflows/aceitacao-pos-migration.yml/runs?branch=main&status=success&per_page=30" --jq '.workflow_runs[] | "\(.id) \(.head_sha)"' 2> /dev/null)
   return 1
+}
+
+# P0 inanição 2: sha do commit mais novo da main (até FILA_ULT_MIG_LIMITE = 40 commits que tocam supabase/migrations) com
+# alguma migration CRÍTICA — classificada por ultima-migration-critica.ts com os MESMOS classificadores que a fila usa
+# para a PR (soCatalogo → migracaoCriticidade). Viés de segurança: .sql ilegível/vazio, commit sem arquivo legível (só
+# remoção, sem pai no clone raso) ou com mais de FILA_ULT_MIG_ARQS (30) arquivos → crítico. Vazio = não achou (ou o
+# classificador falhou): o estado_main cai na régua antiga (última migration qualquer) — fail-closed. Calculado 1× por
+# head da main na rodada (cache em $TMPF, como o api_rodada; o estado_main roda em subshell por PR).
+ult_mig_critica() {
+  local head f e h p nomes nome narq res
+  head=$(git rev-parse -q --verify origin/main 2> /dev/null) || return 0
+  f="$TMPF/ult-mig-crit-$head"
+  [ -f "$f" ] && { cat "$f"; return 0; }
+  e="$TMPF/ult-mig-crit-$head.entrada"; : > "$e"
+  while read -r h; do
+    [ -n "$h" ] || continue
+    : > "$e.arqs"; narq=0
+    if p=$(git rev-parse -q --verify "$h^1" 2> /dev/null) \
+       && nomes=$(git diff-tree -r --no-commit-id --name-only --diff-filter=d "$p" "$h" -- supabase/migrations 2> /dev/null); then
+      narq=$(grep -c . <<< "$nomes" || true)
+      if [ "$narq" -le "${FILA_ULT_MIG_ARQS:-30}" ]; then
+        while IFS= read -r nome; do
+          [ -n "$nome" ] || continue
+          if git show "$h:$nome" > "$e.sql" 2> /dev/null; then jq -Rsc --arg n "$nome" '{nome: $n, sql: .}' < "$e.sql" >> "$e.arqs"
+          else jq -nc --arg n "$nome" '{nome: $n, sql: null}' >> "$e.arqs"; fi
+        done <<< "$nomes"
+        jq -sc --arg s "$h" '{sha: $s, arquivos: .}' < "$e.arqs" >> "$e"
+      else
+        jq -nc --arg s "$h" '{sha: $s, arquivos: [], ilegivel: true}' >> "$e"
+      fi
+    else
+      jq -nc --arg s "$h" '{sha: $s, arquivos: [], ilegivel: true}' >> "$e"
+    fi
+  done < <(git log -n "${FILA_ULT_MIG_LIMITE:-40}" --format=%H origin/main -- supabase/migrations 2> /dev/null)
+  res=''
+  if [ -s "$e" ] && jq -sc . < "$e" > "$e.json" 2> /dev/null; then
+    res=$(npx --yes tsx "$(dirname "${BASH_SOURCE[0]}")/ultima-migration-critica.ts" "$e.json" 2> /dev/null | jq -r '.sha // empty' 2> /dev/null || true)
+    # só um sha que EXISTE na main conta; qualquer outra coisa = sem resposta (régua antiga)
+    { [ -n "$res" ] && git merge-base --is-ancestor "$res" "$head" 2> /dev/null; } || res=''
+  fi
+  printf '%s' "$res" > "$f"
+  printf '%s' "$res"
 }
 
 estado_main() {
@@ -354,15 +404,18 @@ estado_main() {
   # Via rápida (Mundo 1): deploy-migrations verde basta — a migration aditiva já está na produção. Não espera o @pos (banco de testes).
   [ "$via" = rapida ] && { echo livre; return; }
 
-  ult_mig=$(git log -1 --format=%H origin/main -- supabase/migrations)
+  # P0 inanição 2: régua = última migration CRÍTICA da main (aditiva não reinicia a espera da crítica); sem resposta do
+  # classificador → última migration qualquer (comportamento anterior, fail-closed).
+  ult_mig=$(ult_mig_critica)
+  [ -n "$ult_mig" ] || ult_mig=$(git log -1 --format=%H origin/main -- supabase/migrations)
   r=$(api_rodada "repos/$REPO/actions/workflows/aceitacao-pos-migration.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.id) \(.status) \(.conclusion)"')
   read -r id st conc <<< "$r"
   if [ "$st" != completed ]; then
-    # @pos em andamento/na fila: se a ÚLTIMA MIGRATION já teve @pos verde, o run em andamento é de commit SEM migration
-    # (ou de migration anterior já julgada) — não segura a crítica. Se o run em andamento é o da própria última migration
-    # (nenhum verde a contém ainda), espera como antes.
+    # @pos em andamento/na fila: se a ÚLTIMA MIGRATION CRÍTICA já teve @pos verde, o run em andamento é de commit SEM
+    # migration ou só com migration ADITIVA (ou de crítica anterior já julgada) — não segura a crítica. Se o run em
+    # andamento é o da própria última crítica (nenhum verde a contém ainda), espera como antes.
     if verde=$(pos_verde_da_ult_mig "$ult_mig"); then
-      log "@pos em andamento ($id) é de commit sem migration; a última migration (${ult_mig:0:7}) já teve @pos verde (run $verde)" >&2
+      log "@pos em andamento ($id) é de commit sem migration; a última migration (${ult_mig:0:7}) já teve @pos verde (run $verde) · régua = última migration CRÍTICA (aditiva não reinicia a espera)" >&2
       echo livre; return
     fi
     echo "esperar:@pos-migration da main em andamento ($id)"; return
@@ -390,7 +443,7 @@ estado_main() {
       [ "$LOTE_CRITICAS_ATIVO" = 1 ] && bissecar_lote "$id" >&2
       echo "esperar:@pos-migration da main VERMELHO (run $id) — reverter a PR culpada"; return;;
   esac
-  # cancelado / pulado / estourou tempo: não é vermelho. A última migration da main já teve run verde?
+  # cancelado / pulado / estourou tempo: não é vermelho. A última migration CRÍTICA da main já teve run verde?
   pos_verde_da_ult_mig "$ult_mig" > /dev/null && { echo livre; return; }
   rerodar "$id" >&2
   echo "esperar:@pos-migration da main $conc (run $id) sem verde depois da última migration — re-rodando"
