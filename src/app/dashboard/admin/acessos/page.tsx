@@ -798,10 +798,20 @@ function AdicionarPessoa({ areasContratadas, plantas, companyId, pessoas, empres
       // Convite: papel e código ficam guardados no convite e são aplicados SOZINHOS ao aceitar (um passo).
       const full = origin + (res.link || "");
       const aplica = ehVendedor ? ` A função e o código ${codigoVend} são aplicados sozinhos quando a pessoa aceitar.` : (papelSlug ? " A função é aplicada sozinha quando a pessoa aceitar." : "");
-      setMsg({ ok: true, t: (res.email_enviado
-        ? `Convite enviado para ${email}.`
-        : "Convite criado. O e-mail não saiu (provedor não configurado).") + aplica });
-      setResultado({ tipo: "convite", email, nome: nome || null, inviteId: (res as { invite_id?: string }).invite_id || "", link: full, validadeAte: new Date(Date.now() + 14 * 86400000).toISOString() });
+      // chamado #14622: o banco reaproveita o convite pendente do mesmo e-mail (não cria outro) e devolve
+      // acao = 'convite_reenviado' — a tela diz isso, em vez de parecer que nasceu um convite novo.
+      const r2 = res as { invite_id?: string; validade_ate?: string; outros_pendentes?: number };
+      const reenviado = res.acao === "convite_reenviado";
+      const sobra = reenviado && (r2.outros_pendentes ?? 0) > 0
+        ? ` Há ${r2.outros_pendentes} convite(s) antigo(s) repetido(s) para este e-mail na lista abaixo — cancele-os.` : "";
+      setMsg({ ok: true, t: (reenviado
+        ? `Já havia um convite pendente para ${email}: renovamos a validade por 14 dias, atualizamos as áreas e a função e ${res.email_enviado ? "reenviamos o e-mail" : "o e-mail não saiu (provedor não configurado)"}. O link continua o mesmo.`
+        : res.email_enviado
+          ? `Convite enviado para ${email}.`
+          : "Convite criado. O e-mail não saiu (provedor não configurado).") + aplica + sobra });
+      setResultado({ tipo: "convite", email, nome: nome || null, inviteId: r2.invite_id || "", link: full, validadeAte: r2.validade_ate || new Date(Date.now() + 14 * 86400000).toISOString() });
+      // a lista "Convites pendentes" recarrega na hora (antes só recarregava no vínculo direto — o convite não aparecia)
+      onReload();
     }
   }
 
