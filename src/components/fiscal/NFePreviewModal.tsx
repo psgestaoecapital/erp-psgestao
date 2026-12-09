@@ -7,6 +7,7 @@ import { baixarEspelhoNFePdf, type EspelhoNota } from '@/lib/fiscal/espelhoPdf'
 import { supabase } from '@/lib/supabase'
 import { X, Loader2, Trash2, FileCheck, AlertTriangle, ExternalLink } from 'lucide-react'
 import { esperaConsulta } from '@/lib/fiscal/consultaRetorno'
+import { traduzirRejeicaoSefaz } from '@/lib/fiscal/rejeicoes-sefaz'
 
 interface Props {
   open: boolean
@@ -159,7 +160,7 @@ export default function NFePreviewModal(props: Props) {
         props.onSucesso?.(id)
       } else if (json.status === 'rejeitada' || json.status === 'denegada') {
         setResposta((prev) => ({ ...(prev ?? {}), ...json }))
-        setErro(json.motivoRejeicao ?? 'Nota rejeitada pela SEFAZ (motivo não informado)')
+        setErro(traduzirRejeicaoSefaz(json.motivoRejeicao))   // RD-107 SC-PR 2c · o que aconteceu + o que fazer
         setStatus('rejeitada')
       } else {
         pollStatus(id, attempt + 1)
@@ -252,7 +253,7 @@ export default function NFePreviewModal(props: Props) {
         setStatus('autorizada')
         if (json.nfeId) props.onSucesso?.(json.nfeId)
       } else if (json.status === 'rejeitada' || json.status === 'denegada') {
-        setErro(json.motivoRejeicao ?? 'Nota rejeitada pela SEFAZ (motivo não informado)')
+        setErro(traduzirRejeicaoSefaz(json.motivoRejeicao))   // RD-107 SC-PR 2c · o que aconteceu + o que fazer
         setStatus('rejeitada')
       } else if (json.status === 'processando') {
         setStatus('consultando')
