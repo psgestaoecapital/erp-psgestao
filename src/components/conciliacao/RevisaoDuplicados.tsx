@@ -7,6 +7,7 @@
 // Tudo decidido pelo usuário — nada automático (RD-98).
 
 import { useCallback, useEffect, useState } from 'react'
+import { AlertTriangle, CalendarClock, CheckCircle2 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { erroAmigavel } from '@/lib/erroAmigavel'
@@ -117,7 +118,7 @@ export default function RevisaoDuplicados({
       {possiveis.length > 0 && (
         <div style={{ background: '#FFF8E7', border: '1px solid #E6C66A', borderRadius: 10, padding: 14, marginBottom: 10 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, color: '#8A6400', fontSize: 14, marginBottom: 8 }}>
-            <span aria-hidden>⚠️</span>
+            <AlertTriangle size={16} aria-hidden />
             {possiveis.length} {possiveis.length === 1 ? 'lançamento parece repetido' : 'lançamentos parecem repetidos'} — confira
             <AjudaCampo chave="conciliacao.status_possivel_duplicado" />
           </div>
@@ -142,7 +143,7 @@ export default function RevisaoDuplicados({
 
       {agendados.length > 0 && (
         <div style={{ background: '#EEF3FB', border: '1px solid #A9C2E6', borderRadius: 10, padding: '10px 14px', marginBottom: 10, fontSize: 13, color: '#2B4A73', display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span aria-hidden>📅</span>
+          <CalendarClock size={16} aria-hidden style={{ flexShrink: 0 }} />
           {agendados.length} {agendados.length === 1 ? 'lançamento agendado' : 'lançamentos agendados'} (ainda não aconteceram — entram quando o extrato do dia trouxer).
           <AjudaCampo chave="conciliacao.status_agendado" />
         </div>
@@ -166,7 +167,7 @@ export default function RevisaoDuplicados({
           </div>
           {carregandoDobro && <div style={{ fontSize: 13, color: 'rgba(61,35,20,0.6)' }}>Carregando…</div>}
           {!carregandoDobro && dobro !== null && dobro.length === 0 && (
-            <div style={{ fontSize: 13, color: '#3B6D11' }}>Nenhuma conciliação em dobro encontrada. ✅</div>
+            <div style={{ fontSize: 13, color: '#3B6D11', display: 'flex', alignItems: 'center', gap: 6 }}><CheckCircle2 size={14} aria-hidden /> Nenhuma conciliação em dobro encontrada.</div>
           )}
           {!carregandoDobro && dobro !== null && dobro.length > 0 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
