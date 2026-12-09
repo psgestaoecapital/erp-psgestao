@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { authFetch } from '@/lib/authFetch'
 import { fmtData, fmtDataHora } from '@/lib/psgc-tokens'
 import { UploadDocumentoModal, type UploadContext } from '../../_components/UploadDocumentoModal'
@@ -312,17 +312,9 @@ type CatJornada = { codigo: string; descricao: string; vigencia_inicio: string |
 type JornadaAtual = { tp_jornada: string | null; precisa_ajuste: boolean | null; prazo_s2206: string | null; aviso: string | null }
 
 // Mesma regra de validade do banco (fn__esocial_tp_jornada_validar, usada pela ficha e pelo lote): a data de referência
-// é o dia seguinte ao maior fim de vigência do catálogo; código não vigente nela fica DESABILITADO com o motivo.
-// Nada cravado aqui — as datas vêm do catálogo parametrizado (esocial_tp_jornada, com fonte_url).
+// vem do banco (fn__esocial_tp_jornada_data_referencia — helper único); código não vigente nela fica DESABILITADO com o
+// motivo. Nada cravado aqui — as datas vêm do catálogo parametrizado (esocial_tp_jornada, com fonte_url).
 const fmtDataBR = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`
-function dataReferencia(cat: CatJornada[]): string | null {
-  const fins = cat.map((c) => c.vigencia_fim).filter(Boolean) as string[]
-  if (fins.length === 0) return null
-  const max = fins.sort().at(-1) as string
-  const d = new Date(`${max.slice(0, 10)}T12:00:00Z`)
-  d.setUTCDate(d.getUTCDate() + 1)
-  return d.toISOString().slice(0, 10)
-}
 function motivoInvalido(c: CatJornada, ref: string | null): string | null {
   const r = ref ?? new Date().toISOString().slice(0, 10)
   if (c.vigencia_fim && c.vigencia_fim.slice(0, 10) < r) return `não aceito depois de ${fmtDataBR(c.vigencia_fim)} (EC 141/2026)`
@@ -340,14 +332,18 @@ function JornadaEsocial({ funcionarioId }: { funcionarioId: string }) {
   const [valor, setValor] = useState<string>('')
   const [salvando, setSalvando] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
+  const [refData, setRefData] = useState<string | null>(null)
 
   const carregar = useCallback(async () => {
     const hoje = new Date().toISOString().slice(0, 10)
-    const [cat, cur] = await Promise.all([
+    const [cat, cur, ref] = await Promise.all([
       supabase.rpc('fn_esocial_tp_jornada_listar', { p_data: hoje, p_somente_vigentes: false }),
       supabase.rpc('fn_rh_funcionario_jornada_obter', { p_funcionario_id: funcionarioId }),
+      supabase.rpc('fn__esocial_tp_jornada_data_referencia'),
     ])
     if (!cat.error && cat.data) setCatalogo(cat.data as CatJornada[])
+    // sem resposta do banco: usa hoje (o banco valida de novo ao gravar)
+    setRefData(!ref.error && typeof ref.data === 'string' ? ref.data : hoje)
     const row = !cur.error && Array.isArray(cur.data) ? (cur.data[0] as JornadaAtual | undefined) : (cur.data as JornadaAtual | null)
     setAtual(row ?? null)
     setValor(row?.tp_jornada ?? '')
@@ -377,7 +373,6 @@ function JornadaEsocial({ funcionarioId }: { funcionarioId: string }) {
   }
 
   const precisaAjuste = atual?.precisa_ajuste === true
-  const refData = useMemo(() => dataReferencia(catalogo), [catalogo])
 
   return (
     <div style={{ marginTop: 16, maxWidth: 520 }}>
