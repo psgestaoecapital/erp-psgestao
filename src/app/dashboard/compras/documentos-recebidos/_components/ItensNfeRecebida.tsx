@@ -4,7 +4,7 @@
 // Le fn_nfe_item_depara_sugerir e grava via fn_nfe_item_vincular.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Receipt, RotateCcw, Plus, Trash2, Check, AlertTriangle, Wallet } from 'lucide-react'
+import { Receipt, RotateCcw, Plus, Trash2, Check, AlertTriangle, Wallet, History } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { parseNumBR } from '@/lib/num'
 import AnexosCard from '@/components/crm/AnexosCard'
@@ -226,7 +226,9 @@ export function ItensNfeRecebida({ nfeId, companyId, onChange, onConcluida }: Pr
     if (!r?.ok) { setMsg(r?.erro === 'motivo_obrigatorio' ? 'Quantidade diferente da nota — escolha o motivo (faltou/avaria/sobra/recusado).' : 'Não consegui salvar a conferência.'); return }
     await carregar()
   }
-  // NFE-F2 · E2 · fator de conversão (CX→UN) no de-para (pergunta uma vez, vale sempre)
+  // NFE-F2 · E2 · fator de conversão (CX→UN) no de-para: lembra por fornecedor+item e volta nas próximas notas (editável).
+  // Usa fn_nfe_depara_fator_set (leva o código do item do fornecedor — #573: sem ele o 1º fator era recusado).
+  // A fn_nfe_item_set_conversao (item-based, mesma memória) existe para chamadas por item_id quando preciso.
   async function salvarFator(itemId: string, produtoId: string | null, unidadeFornecedor: string | null, fator: number) {
     if (!produtoId) { setMsg('Vincule o produto antes de definir o fator.'); return }
     const { data } = await supabase.rpc('fn_nfe_depara_fator_set', { p_company_id: companyId, p_fornecedor_cnpj: notaInfo?.emitente_cnpj ?? null, p_produto_id: produtoId,
@@ -234,7 +236,7 @@ export function ItensNfeRecebida({ nfeId, companyId, onChange, onConcluida }: Pr
       p_codigo_fornecedor: itens.find((x) => x.item_id === itemId)?.codigo_produto ?? null, p_unidade_fornecedor: unidadeFornecedor, p_fator: fator })
     const r = data as { ok?: boolean } | null
     if (!r?.ok) { setMsg('Não consegui salvar o fator.'); return }
-    setMsg(`Fator salvo: 1 ${unidadeFornecedor ?? 'emb.'} = ${fator} un. Vale sempre para este item deste fornecedor.`)
+    setMsg(`Fator salvo: 1 ${unidadeFornecedor ?? 'emb.'} = ${fator} un. Fica lembrado para este item deste fornecedor e volta nas próximas notas (sempre editável).`)
     await carregar()
   }
   // #573 · unidade de estoque do produto (litro, metro, pacote…). Muda o cadastro do produto — pede confirmação.
@@ -381,10 +383,12 @@ export function ItensNfeRecebida({ nfeId, companyId, onChange, onConcluida }: Pr
     const { data, error } = await supabase.rpc('fn_nfe_item_set_cfop_entrada', { p_item_id: itemId, p_cfop_entrada: novo })
     setBusy(false)
     if (error) { setErro(error.message); return }
-    const r = data as { ok: boolean; erro?: string; detalhe?: string; cfop_entrada?: string; categoria_codigo?: string | null } | null
+    const r = data as { ok: boolean; erro?: string; detalhe?: string; cfop_entrada?: string; categoria_codigo?: string | null; memoria_fornecedor?: boolean } | null
     if (!r?.ok) { setErro(r?.detalhe ?? (r?.erro === 'cfop_invalido' ? 'CFOP de entrada inválido (começa com 1 ou 2, 4 dígitos).' : r?.erro) ?? 'Não consegui alterar o CFOP de entrada'); return }
     setExtras((prev) => ({ ...prev, [itemId]: { ...(prev[itemId] ?? EXTRA0), cfop_entrada: r.cfop_entrada ?? novo, categoria_codigo: r.categoria_codigo ?? null } }))
-    setMsg(`CFOP de entrada do item alterado para ${r.cfop_entrada ?? novo}.`)
+    setMsg(r.memoria_fornecedor
+      ? `CFOP de entrada alterado para ${r.cfop_entrada ?? novo} e lembrado para este fornecedor+item (volta nas próximas notas, sempre editável).`
+      : `CFOP de entrada do item alterado para ${r.cfop_entrada ?? novo}.`)
     onChange?.()
   }
 
@@ -720,6 +724,13 @@ export function ItensNfeRecebida({ nfeId, companyId, onChange, onConcluida }: Pr
                       </select>
                       {ex.custo_unitario_real != null && <span className="text-[#3D2314]/45">custo/un divide pelo fator</span>}
                     </span>
+                    {/* memória por fornecedor+item: CFOP/unidade/fator lembrados, sempre editáveis (nunca travam) */}
+                    {it.produto_id && (
+                      <span className="basis-full flex items-center gap-1 text-[10px] text-[#3D2314]/45">
+                        <History size={12} strokeWidth={1.5} className="text-[#C8941A] shrink-0" />
+                        CFOP de entrada, unidade e fator ficam lembrados para este fornecedor + item e voltam nas próximas notas — troque quando precisar.
+                      </span>
+                    )}
                   </div>
                 )
               })()}
