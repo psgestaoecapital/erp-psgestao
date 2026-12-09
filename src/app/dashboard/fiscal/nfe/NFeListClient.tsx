@@ -21,7 +21,7 @@ import {
 import { authFetch } from '@/lib/authFetch'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { AVISO_PROCESSANDO, resumoConsulta } from '@/lib/fiscal/consultaRetorno'
-import RemessaAtivoControle from './RemessaAtivoControle'
+import RemessaRetornoControle from './RemessaRetornoControle'
 
 interface Documento {
   grupo_chave: string
@@ -137,6 +137,8 @@ export default function NFeListClient() {
   const [justifCancel, setJustifCancel] = useState('')
   const [enviandoCancel, setEnviandoCancel] = useState(false)
   const [erroCancel, setErroCancel] = useState<string | null>(null)
+  // RD-107 · art. 61-A — aviso de "corrigir / substituir" nota autorizada (substituição ainda sem regulamentação)
+  const [substituicaoAberta, setSubstituicaoAberta] = useState<{ id: string; numero: string | null } | null>(null)
   // carta de correção
   const [ccAberta, setCcAberta] = useState<{ id: string; numero: string | null } | null>(null)
   const [ccCorrecao, setCcCorrecao] = useState('')
@@ -144,6 +146,14 @@ export default function NFeListClient() {
   const [erroCC, setErroCC] = useState<string | null>(null)
   type EventoCC = { id: string; sequencia: number; correcao: string | null; status: string; protocolo: string | null; motivo_rejeicao: string | null; criado_em: string }
   const [historicoCC, setHistoricoCC] = useState<EventoCC[]>([])
+
+  // RD-107 · dossiê NF-e/NFC-e SC-PR · painel "Rejeições por motivo" (consome fn_nfe_rejeicoes_resumo, agregado no banco, sem corte de 1.000 linhas)
+  type RejeicaoResumo = { codigo_rejeicao: string | null; motivo: string | null; quantidade: number; ultima_em: string | null; exemplo_chave: string | null; exemplo_numero: string | null }
+  const [rejAberto, setRejAberto] = useState(false)
+  const [rejLista, setRejLista] = useState<RejeicaoResumo[]>([])
+  const [rejLoading, setRejLoading] = useState(false)
+  const [rejErro, setRejErro] = useState<string | null>(null)
+  const [rejCarregado, setRejCarregado] = useState(false)
 
   const chaveAberta = aberta?.grupo_chave ?? null
 
@@ -199,6 +209,30 @@ export default function NFeListClient() {
       .eq('nfe_id', nfeId).eq('tipo', 'carta_correcao').order('sequencia', { ascending: true })
     setHistoricoCC((data ?? []) as EventoCC[])
   }, [])
+
+  const carregarRejeicoes = useCallback(async () => {
+    if (!companyId) return
+    setRejLoading(true); setRejErro(null)
+    try {
+      const { data, error } = await supabase.rpc('fn_nfe_rejeicoes_resumo', {
+        p_company_id: companyId,
+        p_dt_ini: dataInicio || null,
+        p_dt_fim: dataFim || null,
+      })
+      if (error) throw error
+      setRejLista((data ?? []) as RejeicaoResumo[])
+      setRejCarregado(true)
+    } catch (e) {
+      setRejErro(mensagemAmigavel(e, 'Não foi possível carregar as rejeições agora. Tente novamente em instantes.'))
+    } finally {
+      setRejLoading(false)
+    }
+  }, [companyId, dataInicio, dataFim])
+
+  // recarrega o resumo quando o painel está aberto e o período/empresa muda
+  useEffect(() => {
+    if (rejAberto && companyId) void carregarRejeicoes()
+  }, [rejAberto, carregarRejeicoes, companyId])
 
   useEffect(() => {
     if (!aberta) { setTimeline(null); setHistoricoCC([]); return }
@@ -370,8 +404,8 @@ export default function NFeListClient() {
           </div>
         </header>
 
-        {/* #5167 etapa (b) · controle "em remessa" de ativo imobilizado (saiu e não voltou) */}
-        <RemessaAtivoControle companyId={companyId} />
+        {/* Notas pendentes: remessas com retorno esperado (ativo/obra, conserto, comodato, demonstração) — #5167 b + Eng. Chefe 08/12 */}
+        <RemessaRetornoControle companyId={companyId} />
 
         <div className="bg-white border border-[#3D2314]/10 rounded-xl p-4 mb-4">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
@@ -436,6 +470,71 @@ export default function NFeListClient() {
           </div>
         </div>
 
+        {/* RD-107 · dossiê SC-PR (item 3) · Rejeições por motivo — agregado no banco, respeita o período filtrado acima */}
+        <div className="bg-white border border-[#3D2314]/10 rounded-xl mb-4 overflow-hidden">
+          <button type="button" data-testid="nfe-rejeicoes-toggle"
+            onClick={() => setRejAberto((v) => !v)}
+            className="w-full flex items-center justify-between gap-2 px-4 py-3 text-left hover:bg-[#3D2314]/5">
+            <span className="flex items-center gap-2 text-[13px] font-semibold text-[#3D2314]">
+              <AlertTriangle size={15} className="text-[#C8941A]" />
+              Rejeições por motivo
+              <AjudaCampo chave="fiscal.nfe.rejeicoes_painel" />
+              <span className="text-[11.5px] font-normal text-[#3D2314]/60">(período dos filtros acima)</span>
+            </span>
+            {rejAberto ? <ChevronDown size={16} className="text-[#3D2314]/50" /> : <ChevronRight size={16} className="text-[#3D2314]/50" />}
+          </button>
+          {rejAberto && (
+            <div className="border-t border-[#3D2314]/10 px-4 py-3">
+              {rejErro ? (
+                <div className="flex items-start gap-2 text-[12px] text-[#791F1F]">
+                  <AlertCircle size={14} className="flex-shrink-0 mt-0.5" /><span>{rejErro}</span>
+                </div>
+              ) : rejLoading ? (
+                <div className="py-6 flex justify-center"><Loader2 className="animate-spin text-[#C8941A]" size={20} /></div>
+              ) : rejCarregado && rejLista.length === 0 ? (
+                <div className="py-5 text-center text-[12.5px] text-[#3D2314]/60">
+                  Nenhuma recusa da Sefaz no período. As NF-e autorizadas não aparecem aqui — só as tentativas rejeitadas.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-[12.5px]">
+                    <thead className="text-[11px] text-[#3D2314]/70 uppercase tracking-[0.5px]">
+                      <tr className="border-b border-[#3D2314]/10">
+                        <th className="px-2 py-2 text-left font-medium whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1">Código <AjudaCampo chave="fiscal.nfe.rejeicoes_codigo" /></span>
+                        </th>
+                        <th className="px-2 py-2 text-left font-medium">
+                          <span className="inline-flex items-center gap-1">Motivo da rejeição <AjudaCampo chave="fiscal.nfe.rejeicoes_motivo" /></span>
+                        </th>
+                        <th className="px-2 py-2 text-right font-medium whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1 justify-end">Ocorrências <AjudaCampo chave="fiscal.nfe.rejeicoes_quantidade" /></span>
+                        </th>
+                        <th className="px-2 py-2 text-left font-medium whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1">Última <AjudaCampo chave="fiscal.nfe.rejeicoes_ultima" /></span>
+                        </th>
+                        <th className="px-2 py-2 text-left font-medium whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1">Exemplo (nº) <AjudaCampo chave="fiscal.nfe.rejeicoes_exemplo" /></span>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rejLista.map((r, i) => (
+                        <tr key={`${r.codigo_rejeicao ?? 's'}-${i}`} className="border-b border-[#3D2314]/5 last:border-0">
+                          <td className="px-2 py-2 font-mono text-[#3D2314]">{r.codigo_rejeicao ?? '—'}</td>
+                          <td className="px-2 py-2 text-[#3D2314]/85">{r.motivo ?? '—'}</td>
+                          <td className="px-2 py-2 text-right font-semibold text-[#3D2314] tabular-nums">{r.quantidade}</td>
+                          <td className="px-2 py-2 text-[#3D2314]/70 whitespace-nowrap">{fmtDataHora(r.ultima_em)}</td>
+                          <td className="px-2 py-2 font-mono text-[#3D2314]/70">{r.exemplo_numero ?? '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
         {erro && (
           <div className="mb-3 bg-[#FCEBEB] border-l-4 border-[#C94544] rounded-lg p-3 flex items-start gap-2 text-[12px] text-[#791F1F]">
             <AlertCircle size={14} className="flex-shrink-0 mt-0.5" />
@@ -492,6 +591,7 @@ export default function NFeListClient() {
                       onReenviar={() => corrigirEReenviar(doc)}
                       onCancelar={() => { setJustifCancel(''); setErroCancel(null); setCancelando({ id: doc.principal_id, numero: doc.numero }) }}
                       onCartaCorrecao={() => { setCcCorrecao(''); setErroCC(null); setCcAberta({ id: doc.principal_id, numero: doc.numero }) }}
+                      onSubstituir={() => setSubstituicaoAberta({ id: doc.principal_id, numero: doc.numero })}
                       onBaixar={(notaId, tipo, url) => baixarNota(notaId, tipo, url, doc)}
                     />
                   ))}
@@ -595,6 +695,41 @@ export default function NFeListClient() {
           </div>
         </div>
       )}
+
+      {/* Modal "Corrigir / substituir" — RD-107 art. 61-A: a substituição ainda depende de regulamentação (ato conjunto não publicado) */}
+      {substituicaoAberta && (
+        <div onClick={() => setSubstituicaoAberta(null)} className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div onClick={(e) => e.stopPropagation()} className="bg-white rounded-xl max-w-md w-full p-5 border border-[#3D2314]/10" data-testid="nfe-substituir-modal">
+            <div className="flex items-start gap-3 mb-4">
+              <FileSignature size={20} className="text-[#C8941A] flex-shrink-0 mt-0.5" />
+              <div>
+                <h3 className="text-[15px] font-semibold text-[#3D2314]">Corrigir / substituir NF-e nº {substituicaoAberta.numero ?? substituicaoAberta.id}</h3>
+                <p className="text-[12px] text-[#3D2314]/70 mt-1">A substituição de documento fiscal com erro (art. 61-A da reforma) ainda depende de regulamentação — o ato conjunto dos órgãos competentes não foi publicado. Enquanto isso, corrija a nota por um destes caminhos:</p>
+              </div>
+            </div>
+            <div className="mb-4 rounded-lg bg-[#FBF6EC] border border-[#C8941A]/25 p-3 flex items-start gap-2">
+              <AlertTriangle size={14} className="text-[#BA7517] flex-shrink-0 mt-0.5" />
+              <span className="text-[11.5px] text-[#3D2314]/80">A substituição automática da nota só existirá quando a regulamentação for publicada. Até lá, use o cancelamento (dentro do prazo) ou a nota de crédito/débito.</span>
+            </div>
+            <div className="flex flex-col gap-2">
+              <button type="button" data-testid="nfe-substituir-cancelar"
+                onClick={() => { const alvo = substituicaoAberta; setSubstituicaoAberta(null); setJustifCancel(''); setErroCancel(null); setCancelando(alvo) }}
+                className="w-full px-4 py-2.5 text-[12.5px] font-semibold rounded-lg border border-[#3D2314]/25 text-[#3D2314] hover:bg-[#3D2314]/5 flex items-center justify-center gap-1.5">
+                <Ban size={13} /> Cancelar nota (se ainda no prazo)
+              </button>
+              <Link href="/dashboard/fiscal/nfe/remessa" data-testid="nfe-substituir-nota-ajuste"
+                onClick={() => setSubstituicaoAberta(null)}
+                className="w-full px-4 py-2.5 text-[12.5px] font-semibold rounded-lg bg-[#C8941A] text-white hover:bg-[#A87810] flex items-center justify-center gap-1.5">
+                <FileText size={13} /> Emitir nota de crédito/débito
+              </Link>
+            </div>
+            <p className="text-[11px] text-[#3D2314]/55 mt-3">A nota de crédito/débito é emitida como NF-e complementar (débito a mais) ou de ajuste, referenciando a nota original.</p>
+            <div className="flex justify-end mt-4">
+              <button type="button" onClick={() => setSubstituicaoAberta(null)} className="px-4 py-2 text-[12.5px] font-medium rounded-lg border border-[#3D2314]/20 text-[#3D2314] hover:bg-[#3D2314]/5">Fechar</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
@@ -606,10 +741,10 @@ function DocumentoLinhas(props: {
   historicoCC: { id: string; sequencia: number; correcao: string | null; status: string; protocolo: string | null; motivo_rejeicao: string | null; criado_em: string }[]
   reabrindo: string | null; baixando: string | null; consultando: string | null
   onConsultar: () => void
-  onReenviar: () => void; onCancelar: () => void; onCartaCorrecao: () => void
+  onReenviar: () => void; onCancelar: () => void; onCartaCorrecao: () => void; onSubstituir: () => void
   onBaixar: (notaId: string, tipo: 'xml' | 'pdf', url?: string | null) => void
 }) {
-  const { doc, aberto, onToggle, timeline, historicoCC, reabrindo, baixando, consultando, onConsultar, onReenviar, onCancelar, onCartaCorrecao, onBaixar } = props
+  const { doc, aberto, onToggle, timeline, historicoCC, reabrindo, baixando, consultando, onConsultar, onReenviar, onCancelar, onCartaCorrecao, onSubstituir, onBaixar } = props
   const finBadge = doc.finalidade && doc.finalidade !== 'normal' ? (FINALIDADE_BADGE[doc.finalidade] ?? doc.finalidade.toUpperCase()) : null
 
   return (
@@ -699,6 +834,11 @@ function DocumentoLinhas(props: {
                     <Ban size={12} /> Cancelar nota
                   </button>
                   <AjudaCampo chave="fiscal.nfe.acao_cancelar" />
+                  <button type="button" onClick={onSubstituir} data-testid="nfe-substituir"
+                    className="px-3 py-1.5 text-[11.5px] font-medium rounded-lg border border-[#C8941A]/40 text-[#3D2314] hover:bg-[#C8941A]/10 flex items-center gap-1.5">
+                    <FileSignature size={12} /> Corrigir / substituir
+                  </button>
+                  <AjudaCampo chave="fiscal.nfe.acao_substituir" />
                 </>
               )}
             </div>
