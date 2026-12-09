@@ -6,7 +6,7 @@
 // RD-95: "?" em todo campo (CampoFormulario ajudaChave / coluna ajudaChave). RD-98: exclusão rastreável.
 // Até a migration #6720 chegar à produção, a lista vem vazia com estado honesto (a RPC ainda não existe).
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
-import { Plus, Pencil, Trash2, Megaphone, Download } from 'lucide-react'
+import { Plus, Pencil, Trash2, Megaphone, Download, ChevronUp, ChevronDown } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { fmtR } from '@/lib/psgc-tokens'
@@ -116,6 +116,8 @@ export default function MidiaPiPage() {
 
   const [excluir, setExcluir] = useState<Pi | null>(null)
   const [excluindo, setExcluindo] = useState(false)
+  // req c8ae0127 · assistente de mídia em linguagem simples (aberto por padrão no PI novo)
+  const [assistente, setAssistente] = useState(true)
 
   async function carregar() {
     if (!companyId) { setLoading(false); return }
@@ -288,6 +290,48 @@ export default function MidiaPiPage() {
       >
         {erroForm ? (
           <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-vermelho)' }}>{erroForm}</div>
+        ) : null}
+
+        {/* req c8ae0127 · assistente de mídia em linguagem simples: perguntas curtas que PREENCHEM os campos
+            técnicos do PI (veículo, praça, período, valor). Reaproveita os próprios campos do form (ligação de
+            mão dupla): o que se responde aqui aparece nos campos técnicos abaixo e vice-versa. Só no PI novo. */}
+        {!form.id ? (
+          <div style={{ border: `1px solid ${BORDA}`, borderLeft: '3px solid var(--ps-destaque)', borderRadius: 'var(--ps-raio-cartao, 12px)', background: SUPERF, padding: '10px 12px', marginBottom: 'var(--ps-space-3, 12px)' }}>
+            <button type="button" onClick={() => setAssistente((v) => !v)} style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%', background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: TEXTO, fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700 }}>
+              {assistente ? <ChevronUp size={16} strokeWidth={2} aria-hidden /> : <ChevronDown size={16} strokeWidth={2} aria-hidden />}
+              Assistente de mídia (em linguagem simples)
+              <AjudaCampo chave="pm.midia.assistente" />
+            </button>
+            {assistente ? (
+              <div style={{ marginTop: 'var(--ps-space-2, 8px)' }}>
+                <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave)', marginBottom: 'var(--ps-space-2, 8px)' }}>
+                  Responda em linguagem do dia a dia — vamos preencher os campos técnicos do PI para você. Dá para ajustar tudo nos campos abaixo depois.
+                </div>
+                <CampoPI rotulo="Onde o anúncio vai aparecer?" chave="pm.midia.pi.veiculo">
+                  <input style={inp} value={form.veiculo} onChange={(e) => setForm({ ...form, veiculo: e.target.value })} placeholder="Ex.: Instagram do cliente, Rádio da cidade, Portal de notícias" />
+                </CampoPI>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--ps-space-3, 12px)' }}>
+                  <CampoPI rotulo="Em que cidade ou região?" chave="pm.midia.pi.praca">
+                    <input style={inp} value={form.praca} onChange={(e) => setForm({ ...form, praca: e.target.value })} placeholder="Cidade / mercado" />
+                  </CampoPI>
+                  <CampoPI rotulo="Que tipo de anúncio é?" chave="pm.midia.pi.formato">
+                    <input style={inp} value={form.formato} onChange={(e) => setForm({ ...form, formato: e.target.value })} placeholder='Ex.: post patrocinado, spot de 30s, banner' />
+                  </CampoPI>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--ps-space-3, 12px)' }}>
+                  <CampoPI rotulo="Começa quando?" chave="pm.midia.pi.periodo_inicio">
+                    <input type="date" style={inp} value={form.periodo_inicio} onChange={(e) => setForm({ ...form, periodo_inicio: e.target.value })} />
+                  </CampoPI>
+                  <CampoPI rotulo="Termina quando?" chave="pm.midia.pi.periodo_fim">
+                    <input type="date" style={inp} value={form.periodo_fim} onChange={(e) => setForm({ ...form, periodo_fim: e.target.value })} />
+                  </CampoPI>
+                </div>
+                <CampoPI rotulo="Quanto o cliente vai investir (valor cheio)?" chave="pm.midia.pi.valor_bruto">
+                  <CampoMoeda value={form.valor_bruto} onChange={(v) => setForm({ ...form, valor_bruto: v })} placeholder="R$ 0,00" style={inp} />
+                </CampoPI>
+              </div>
+            ) : null}
+          </div>
         ) : null}
 
         <CampoPI rotulo="Veículo" chave="pm.midia.pi.veiculo" obrigatorio>
