@@ -186,6 +186,17 @@ export default function CampanhasPage() {
         ]} carregando={loading} />
       </div>
 
+      {/* tela 102 · req 5d2e8128 — fronteira P&M × GE: a tela diz o que é produção (P&M) e o que é
+          faturamento/comissão (GE), para não misturar campanha de produção com campanha comercial. */}
+      <div style={{ marginBottom: 'var(--ps-space-4)', border: `1px solid ${BORDA}`, borderLeft: `3px solid ${DESTAQUE}`, borderRadius: 'var(--ps-raio-cartao)', background: SUPERF, padding: '10px 12px' }}>
+        <div style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: TEXTO, marginBottom: 2 }}>
+          Produção na P&M, faturamento na GE<AjudaCampo chave="pm.campanhas.fronteira_ge" rota={ROTA} />
+        </div>
+        <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>
+          Estas campanhas agrupam os <strong>jobs</strong> e mostram o <strong>custo e o resultado da agência</strong>. O <strong>faturamento ao cliente</strong> e a <strong>comissão</strong> de cada campanha ficam na GE. A &ldquo;Receita ligada&rdquo; aqui é o valor dos jobs (produção), não o valor faturado.
+        </div>
+      </div>
+
       {/* req 4313d344 fatia 2 · Planejamento por objetivo: agrupa as campanhas pelo objetivo e mostra orçamento,
           dias restantes, leads gerados na janela e custo por lead — determinístico, sem IA paga. */}
       {!loading && gruposObjetivo.length > 0 && (
