@@ -19,11 +19,12 @@ import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { CardCienciaMutuo, type CienciaMutuo } from "@/components/financeiro/CardCienciaMutuo";
 import { RodapeMutuo } from "@/components/financeiro/RodapeMutuo";
 import { HistoricoMutuoGrupo, type GrupoMutuo } from "@/components/financeiro/HistoricoMutuoGrupo";
+import { MutuoDespesaPorConta } from "@/components/financeiro/MutuoDespesaPorConta";
 import { MutuoTransferencia } from "@/components/financeiro/MutuoTransferencia";
 import { MutuoComunicado } from "@/components/financeiro/MutuoComunicado";
 import {
   ArrowLeftRight, Banknote, HandCoins, Plus, RefreshCw, ShieldAlert, CheckCircle2, Clock, FileWarning, History, Undo2,
-  Send, FileText, CornerDownLeft,
+  Send, FileText, CornerDownLeft, Receipt,
 } from "lucide-react";
 
 const ROTA = "/dashboard/financeiro/mutuo";
@@ -38,7 +39,7 @@ type ItemSaldo = {
   iof_a_confirmar: boolean; tem_contrato: boolean; saldo_aberto: number;
   nome_mutuante: string; nome_mutuaria: string;
   // Mútuo V2: histórico reclassificado (origem) e desfeito
-  origem?: "registrado" | "convertido" | "reclassificado" | "contrato"; desfeito_em?: string | null; liberacoes?: number;
+  origem?: "registrado" | "convertido" | "reclassificado" | "contrato" | "despesa_por_conta"; desfeito_em?: string | null; liberacoes?: number;
   // Mútuo V2.2: contrato do par sem valor + transferências com conta + comunicado legal
   limite?: number | null; prazo_devolucao?: string | null; signatario_mutuante?: string | null; signatario_mutuaria?: string | null;
   contrato_anexo_path?: string | null; contrato_anexo_nome?: string | null;
@@ -200,12 +201,15 @@ function AbaEmprestimos({
   onFeito: (m: { tipo: "ok" | "erro"; texto: string }) => void;
 }) {
   const [historicoAberto, setHistoricoAberto] = useState(false);
+  const [despesaAberta, setDespesaAberta] = useState(false);   // Mútuo V2.1: despesa paga por outra empresa
   // contrato recém-criado: já abre "Registrar transferência" nele (o valor vem de cada transferência)
   const [abrirTransfId, setAbrirTransfId] = useState<string | null>(null);
   return (
     <div>
       <div className="mb-4">
-        {historicoAberto ? (
+        {despesaAberta ? (
+          <MutuoDespesaPorConta grupos={grupos} empresas={empresas} onFechar={() => setDespesaAberta(false)} onFeito={onFeito} />
+        ) : historicoAberto ? (
           <HistoricoMutuoGrupo
             grupos={grupos}
             onFechar={() => setHistoricoAberto(false)}
@@ -235,6 +239,17 @@ function AbaEmprestimos({
                 <History className="h-4 w-4" /> Trazer histórico entre as empresas
               </button>
               <AjudaCampo chave="mutuo.historico" rota={ROTA} />
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <button
+                onClick={() => setDespesaAberta(true)}
+                data-testid="mutuo-despesa-por-conta-abrir"
+                className="inline-flex items-center justify-center gap-2 rounded-lg border px-4 py-2 text-sm font-semibold"
+                style={{ borderColor: "var(--ps-borda)", color: "var(--ps-estrutura)", background: "var(--ps-superficie)" }}
+              >
+                <Receipt className="h-4 w-4" /> Despesa paga por outra empresa
+              </button>
+              <AjudaCampo chave="mutuo.despesa_por_conta" rota={ROTA} />
             </span>
           </div>
         ) : (
