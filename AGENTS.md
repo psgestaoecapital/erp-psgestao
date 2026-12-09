@@ -246,6 +246,13 @@ Depois do merge: veredito `@pos-migration`, Gold nas telas tocadas e prova leve 
   `main` está liberada; se não teve, o gate (a fila de merge) re-roda o run cancelado e espera. Vermelho é só `failure`.
 - **(b) PR SEM migration não espera o `@pos-migration`** nem o `deploy-migrations`: exige gates + build/Vercel + aceitação
   (preview) verdes. A condição (3) da RD-94 vale só para PR **com** arquivo em `supabase/migrations/`.
+  **O `@pos` NÃO roda a suíte em commit SEM migration (Eng. Chefe 09/12):** o `deploy-migrations` — e, com ele, o
+  `aceitacao-pos-migration` — dispara em TODO push na `main` (inclusive commit sem migration), e cada `@pos` ocupa a raia
+  `demo-e2e` ~20 min, segurando as críticas atrás. O job `julgar` (sem `concurrency`, não entra na raia) decide ANTES:
+  se a ÚLTIMA migration do histórico do commit JÁ teve um `@pos` VERDE (mesmo critério `pos_verde_da_ult_mig` da #8304),
+  não há migration nova desde o último veredito → `rodar=0` e o `producao` é pulado. Só `success` conta; qualquer dúvida
+  ou erro → `rodar=1` (suíte completa, conservador). Efeito aceito: ao pular, o `fn_dev_main_teste_set` não grava e o
+  próximo `@pos` real pega o diff maior. `scripts/merge/pos-julgar.sh`; gate `scripts/gates/check-pos-sem-migration-rapido.ts`.
 - **(c) A autorização vale pelo CONTEÚDO, não pelo SHA.** O `gilberto-revisor` autoriza com
   `MERGE AUTORIZADO #NNNN — gilberto-revisor · patch-id <40 hex>`, onde o patch-id sai de `scripts/merge/patch-id.sh NNNN`
   (diff da PR contra o merge-base com a `main`). Atualizar com a `main` mantém o patch-id e a autorização; mudar o código

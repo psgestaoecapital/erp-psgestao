@@ -58,9 +58,45 @@ jobs:
           WF: aceitacao-pos-migration.yml
         run: scripts/merge/pos-superado-cancelar.sh
 
+  # @pos NÃO roda a suíte em commit SEM migration (Eng. Chefe 09/12): o deploy-migrations roda em TODO push na main
+  # (inclusive sem migration) e dispara este @pos, que ocupa a raia demo-e2e ~20 min e segura as PRs críticas. Este
+  # job julga ANTES de entrar na raia: se a última migration do commit já teve @pos verde, não há o que julgar
+  # (rodar=0) e o producao é pulado. SEM concurrency, para NÃO entrar na raia demo-e2e. Fail-safe: dúvida → rodar=1.
+  julgar:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    permissions:
+      actions: read
+      contents: read
+    timeout-minutes: 5
+    outputs:
+      rodar: ${{ steps.decide.outputs.rodar }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+          sparse-checkout: scripts/merge
+      - name: Decidir se o @pos roda a suíte (há migration nova desde o último verde?)
+        id: decide
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENTO: ${{ github.event_name }}
+          COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: bash scripts/merge/pos-julgar.sh
+
   producao:
     # só depois de um deploy de migrations VERDE (vermelho lá já é o alarme do próprio deploy-migrations)
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    needs: julgar
+    # julgar pode pular a suíte (rodar=0) quando não há migration nova desde o último @pos verde. Fail-safe: se o job
+    # julgar não concluiu com sucesso (result != 'success'), ou não decidiu 0, roda normalmente (conservador).
+    if: >-
+      always() && !cancelled()
+      && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+      && (needs.julgar.result != 'success' || needs.julgar.outputs.rodar != '0')
     runs-on: ubuntu-24.04 # Playwright 1.59 não suporta ubuntu-26.04 (latest)
     # Fila única da demo (CEO 30/09): todo workflow que roda Playwright na demonstração entra no MESMO grupo e espera
     # a vez em FIFO (queue: max, até 100), sem ocupar runner e sem estourar tempo. Antes, cada run pegava um runner e
