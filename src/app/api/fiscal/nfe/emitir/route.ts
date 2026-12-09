@@ -4,6 +4,7 @@ import { withAuth } from '@/lib/withAuth'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { createFiscalService } from '@/lib/fiscal/service'
 import { conferirAntecipacaoNota } from '@/lib/fiscal/rtcAntecipacao'   // RD-107 · grupo VD
+import { TIPO_NOTA_DEBITO_ANTECIPACAO, chavesAntecipacaoDoPedido, unirChavesAntecipacao, type NotaEmitidaResumo } from '@/lib/fiscal/rtcNotaDebitoAntecipacao'
 import { buildNFeRequest, type NFeBuilderItemInput } from '@/lib/fiscal/nfe-builder'
 import { validateNFeRequest } from '@/lib/fiscal/nfe-validator'
 import { isFiscalError, FiscalError } from '@/lib/fiscal/errors'
@@ -169,9 +170,21 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
       devolucaoVendaVeic = await carregarDevolucaoVenda(body.companyId, body.devolucaoVendaId)
     }
 
+    // RD-107 · grupo VD (decisão do CEO 08/12 "os dois, campo primeiro"): a nota de entrega do pedido cita SOZINHA as
+    // notas de adiantamento (débito tipo 06) AUTORIZADAS desse pedido, além das chaves digitadas. Leitura tolerante:
+    // sem a coluna tipo_nota_debito (migration ainda não aplicada) fica só o que veio digitado, como antes.
+    let chavesAntecipacao = body.chavesAntecipacao ?? []
+    if (body.pedidoId) {
+      const { data: notasDebito, error: erroDebito } = await supabaseAdmin
+        .from('erp_nfe_emitidas')
+        .select('chave,status,finalidade,tipo_nota_debito,modelo')
+        .eq('company_id', body.companyId).eq('pedido_id', body.pedidoId)
+        .eq('finalidade', 'debito').eq('tipo_nota_debito', TIPO_NOTA_DEBITO_ANTECIPACAO).eq('status', 'autorizada')
+      if (!erroDebito) chavesAntecipacao = unirChavesAntecipacao(chavesAntecipacaoDoPedido((notasDebito ?? []) as NotaEmitidaResumo[]), chavesAntecipacao)
+    }
     // RD-107 · grupo VD: confere as chaves de antecipação ANTES de montar (VD01-10/VD03-05/10/20 da NT 2025.002 v1.60).
-    if (body.chavesAntecipacao?.length) {
-      const falhasAnt = conferirAntecipacaoNota({ modelo: 55, chaves: body.chavesAntecipacao })
+    if (chavesAntecipacao.length) {
+      const falhasAnt = conferirAntecipacaoNota({ modelo: 55, chaves: chavesAntecipacao })
       if (falhasAnt.length) {
         return NextResponse.json({ ok: false, mensagem: falhasAnt.map((f) => f.mensagem).join(' '), regras: falhasAnt }, { status: 400 })
       }
@@ -179,7 +192,7 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
 
     const nfeReq = await buildNFeRequest({
       companyId: body.companyId,
-      chavesAntecipacao: body.chavesAntecipacao,
+      chavesAntecipacao,
       vendaVeiculo: vendaVeic,
       onVeiculoMontado: (m) => { veicMontado = m },
       entradaVeiculo: entradaVeic,

@@ -15,12 +15,13 @@ import { supabase } from "@/lib/supabase";
 import ImportarMaoObraModal from "@/components/projetos/ImportarMaoObraModal";
 import MaoObraCatalogoLegado from "@/components/projetos/MaoObraCatalogoLegado";
 import {
-  calcularCustoMaoObra, chavesPadrao, encargosFolhaPct, fatorFolhaReoneracao, meiServicoObraPadrao, rpaInssPadrao, temComponenteComValor, valorMesComponente,
+  anoVigenciaMinimo, calcularCustoMaoObra, chavesPadrao, salarioMinimoEfetivo, encargosFolhaPct, fatorFolhaReoneracao, meiServicoObraPadrao, rpaInssPadrao, temComponenteComValor, valorMesComponente,
   TIPOS_COMPONENTE, VINCULOS, type ChavesIncidencia, type Componente, type Encargos, type FichaCusto, type FormaPagamento, type PadroesFicha, type TipoComponente, type Vinculo,
 } from "@/lib/hub/custoMaoObra";
 import { cpfValido, mascaraCpf } from "@/lib/documentos/cpf";
 import { carregarFolhaPorPessoa, type FolhaMes } from "@/lib/folha/porPessoa";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
+import { FaixaSalarioMinimo, textoMinimoNacional } from "@/components/maoObra/FaixaSalarioMinimo";
 import { erroAmigavel, codigoAmigavel } from "@/lib/erroAmigavel";
 
 type CustoFuncao = { usa_he?: "sem" | "com"; custo_hora_sem_he?: number | null; custo_hora_com_he?: number | null; custo_hora: number | null; custo_m2: number | null; custo_unidade?: number | null; unidade?: string | null; origem: "media_grupo" | "manual" | "sem_dado"; pessoas_conferidas: number; empresas: number; nao_conferidas: number };
@@ -242,6 +243,7 @@ export function MaoObraTela({ contexto = "hub" }: { contexto?: "hub" | "industri
           {pode && <button className={btnSec} onClick={() => setModal({ tipo: "encargos" })} data-testid="mao-obra-encargos-editar">Configurar padrões</button>}{pode && <AjudaCampo chave="projetos.mao_obra.acao.configurar_padroes" />}
         </div>
       )}
+      <FaixaSalarioMinimo enc={enc} ajudaRota="/dashboard/projetos/mao-obra" />
       {!pode && dados && (
         <div className="rounded-md border border-[#3D2314]/15 bg-[#FAF7F2] px-3 py-2 text-[12.5px] flex items-center gap-1.5" data-testid="mao-obra-lgpd">
           <Lock size={13} /> Salário e custo de cada pessoa só aparecem para gestor e financeiro da empresa. Aqui você vê a média de cada função.
@@ -550,9 +552,17 @@ function hojeBR() { return new Date(Date.now() - 3 * 3600 * 1000).toISOString().
 const txt = (n: number | null | undefined) => (n === null || n === undefined ? "" : String(n).replace(".", ","));
 const PADRAO_FICHA: PadroesFicha = {
   horas_produtivas_mes: 176, vinculo: "clt", forma_pagamento: "mensal", beneficio_vt: 0, beneficio_alimentacao: 0, beneficio_saude: 0, beneficio_seguro: 0, beneficio_epi: 0,
-  dsr_fator: 0.16667, rpa_inss_pct: 20, salario_minimo: 1518, incidencia: {},
+  dsr_fator: 0.16667, rpa_inss_pct: 20, salario_minimo: null, incidencia: {},  // RD-107: o mínimo vem do banco (vigente), nunca daqui
 };
 const padroesDe = (e: Encargos): PadroesFicha => ({ ...PADRAO_FICHA, ...(e.padroes ?? {}) } as PadroesFicha);
+// RD-107: "20% de R$ 1.621,00 (mínimo 2026) = R$ 324,20" — a base usada, vinda do banco (ou "a confirmar").
+function baseInsalubridade(c: Componente, sm: number | null, e: Encargos): string {
+  const pctv = Number(c.percentual ?? 20);
+  if (sm === null) return `${pctv}% do salário mínimo — a confirmar (mínimo não cadastrado)`;
+  const ano = anoVigenciaMinimo(e);
+  const origem = e.salario_minimo_origem === "empresa" ? "outra base, convenção coletiva" : ano ? `mínimo ${ano}` : "mínimo vigente";
+  return `${pctv.toLocaleString("pt-BR")}% de ${brl(sm)} (${origem}) = ${brl(Math.round(pctv * sm) / 100)}`;
+}
 // percentuais do cálculo que podem ser ajustados na ficha (vêm do padrão da empresa)
 const AJUSTES: { k: "encargos_folha_pct_ajuste" | "prov_13_pct_ajuste" | "prov_ferias_pct_ajuste" | "prov_rescisao_pct_ajuste" | "dsr_fator_ajuste"; padrao: (e: Encargos) => number; l: string; ajuda: string }[] = [
   { k: "encargos_folha_pct_ajuste", padrao: (e) => Number(e.encargos_folha_pct), l: "Encargos da folha %", ajuda: "projetos.mao_obra.ajuste.encargos" },
@@ -774,7 +784,7 @@ function ModalFicha({ companyId, modo, item, pessoaExistente, funcoes, encargos,
   };
   const calc = calcularCustoMaoObra(ficha, encargos);
   const fixoMes = comps.filter((c) => c.tipo === "fixo" && (c.subtipo ?? "mensal") === "mensal").reduce((s, c) => s + Number(c.valor ?? 0), 0);
-  const ctx = { fixoMes, horaBase: fixoMes / 220 + comps.filter((c) => c.tipo === "fixo" && c.subtipo === "hora").reduce((s, c) => s + Number(c.valor ?? 0), 0), salarioMinimo: Number(pad.salario_minimo) || 1518 };
+  const ctx = { fixoMes, horaBase: fixoMes / 220 + comps.filter((c) => c.tipo === "fixo" && c.subtipo === "hora").reduce((s, c) => s + Number(c.valor ?? 0), 0), salarioMinimo: salarioMinimoEfetivo(encargos) };
   const temAjuste = AJUSTES.some((a) => v[a.k] !== "");
   const clt = ehClt(v.vinculo);
   const corpoFicha = { ...ficha, tipo, funcao_id: v.funcao_id, descricao: v.descricao || null, setor: v.setor || null, chaves_confirmadas: clt && chavesOk,
@@ -934,7 +944,10 @@ function ModalFicha({ companyId, modo, item, pessoaExistente, funcoes, encargos,
                   </Campo>
                 )}
                 <CamposComponente l={l} onChange={(patch) => mudarLinha(l.key, patch)} />
-                <div className="text-[12px] text-right sm:col-span-1">Valor do mês<br /><b data-testid="componente-valor-mes">{brl(Math.round(valorMes * 100) / 100)}</b></div>
+                <div className="text-[12px] text-right sm:col-span-1">Valor do mês<br />{l.tipo === "adicional" && l.subtipo === "insalubridade" && ctx.salarioMinimo === null
+                  ? <b className="text-[#8A5A00]" data-testid="componente-valor-mes">a confirmar</b>
+                  : <b data-testid="componente-valor-mes">{brl(Math.round(valorMes * 100) / 100)}</b>}
+                  {l.tipo === "adicional" && l.subtipo === "insalubridade" && <span className="block text-[11px] text-[#3D2314]/60" data-testid="componente-insalubridade-base">{baseInsalubridade(c, ctx.salarioMinimo, encargos)}</span>}</div>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
                 <span className="flex items-center"><input className={inp + " max-w-[260px]"} value={l.descricao} onChange={(e) => mudarLinha(l.key, { descricao: e.target.value })} placeholder="descrição (opcional)" /><AjudaCampo chave="projetos.mao_obra.comp.descricao" /></span>
@@ -1149,11 +1162,15 @@ function ModalEncargos({ companyId, enc, onClose, onSalvar }: { companyId: strin
     horas_produtivas_padrao: txt(padroesDe(enc).horas_produtivas_mes), vinculo_padrao: padroesDe(enc).vinculo,
     forma_padrao: padroesDe(enc).forma_pagamento === "m2" ? "producao" : padroesDe(enc).forma_pagamento,
     ...Object.fromEntries(BENEFICIOS_PADRAO.map(([k]) => [`${k}_padrao`, txt(Number(padroesDe(enc)[k] ?? 0))])),
-    dsr_fator: txt(padroesDe(enc).dsr_fator), rpa_inss_pct: txt(padroesDe(enc).rpa_inss_pct), salario_minimo_ref: txt(padroesDe(enc).salario_minimo),
+    dsr_fator: txt(padroesDe(enc).dsr_fator), rpa_inss_pct: txt(padroesDe(enc).rpa_inss_pct),
+    // RD-107: vazio = automático (mínimo nacional vigente); número = outra base por convenção, com motivo
+    salario_minimo_ref: txt(padroesDe(enc).salario_minimo_ref ?? null), salario_minimo_motivo: padroesDe(enc).salario_minimo_motivo ?? "",
   }));
   // chaves de incidência por tipo de componente (CLT) — padrão interno, salvo o que a empresa mudou
   const [inc, setInc] = useState<Record<string, ChavesIncidencia>>(() => Object.fromEntries(LINHAS_INCIDENCIA.map((l) => [l.k, chavesPadrao("clt", l.tipo, l.subtipo, padroesDe(enc).incidencia ?? {})])));
   const [confirmar, setConfirmar] = useState(false);
+  const [outraBase, setOutraBase] = useState<boolean>(() => padroesDe(enc).salario_minimo_ref != null);
+  const [erroBase, setErroBase] = useState<string | null>(null);
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setV((o) => ({ ...o, [k]: e.target.value }));
   const total = encargosFolhaPct({ inss_patronal_pct: numBR(v.inss_patronal_pct), desoneracao_fator_folha: v.desoneracao ? numBR(v.desoneracao_fator_folha) : 1, rat_pct: numBR(v.rat_pct), fap: numBR(v.fap), terceiros_pct: numBR(v.terceiros_pct), fgts_pct: numBR(v.fgts_pct) });
   function aplicarPadrao(anexo: string) {
@@ -1201,7 +1218,20 @@ function ModalEncargos({ companyId, enc, onClose, onSalvar }: { companyId: strin
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <Campo ajuda="projetos.mao_obra.padrao.dsr" rotulo="DSR (fração do mês; 1/6 = 0,16667)"><input className={inp} value={v.dsr_fator} onChange={set("dsr_fator")} inputMode="decimal" data-testid="padrao-dsr" /></Campo>
           <Campo ajuda="projetos.mao_obra.padrao.rpa" rotulo={`INSS do autônomo (RPA) % — regra do regime: ${rpaInssPadrao(v.regime, v.simples_anexo)}%`}><input className={inp} value={v.rpa_inss_pct} onChange={set("rpa_inss_pct")} inputMode="decimal" data-testid="padrao-rpa" /></Campo>
-          <Campo ajuda="projetos.mao_obra.padrao.salario_minimo" rotulo="Salário mínimo de referência (insalubridade)"><input className={inp} value={v.salario_minimo_ref} onChange={set("salario_minimo_ref")} inputMode="decimal" data-testid="padrao-salario-minimo" /></Campo>
+        </div>
+        <div className="rounded-md border border-[#3D2314]/15 bg-white px-2 py-2 space-y-1.5" data-testid="padrao-base-insalubridade">
+          <div className="text-[12px] text-[#3D2314]/70">Base da insalubridade (CLT art. 192)<AjudaCampo chave="projetos.mao_obra.padrao.base_insalubridade" /></div>
+          <label className="flex items-start gap-2 text-[12.5px]"><input type="radio" name="base-insalubridade" className="mt-0.5" checked={!outraBase} onChange={() => { setOutraBase(false); setErroBase(null); }} data-testid="padrao-base-automatico" />
+            <span>Salário mínimo nacional (automático)<AjudaCampo chave="projetos.mao_obra.padrao.base_insalubridade" testid="base-automatico" /><span className="block text-[11.5px] text-[#3D2314]/60" data-testid="padrao-base-nacional-texto">{textoMinimoNacional(enc)}</span></span></label>
+          <label className="flex items-start gap-2 text-[12.5px]"><input type="radio" name="base-insalubridade" className="mt-0.5" checked={outraBase} onChange={() => setOutraBase(true)} data-testid="padrao-base-outra" />
+            <span>Outra base (convenção coletiva)<AjudaCampo chave="projetos.mao_obra.padrao.base_insalubridade" testid="base-outra" /></span></label>
+          {outraBase && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pl-5">
+              <Campo ajuda="projetos.mao_obra.padrao.salario_minimo" rotulo="Valor da base (R$)"><input className={inp} value={v.salario_minimo_ref} onChange={set("salario_minimo_ref")} inputMode="decimal" data-testid="padrao-salario-minimo" /></Campo>
+              <div className="sm:col-span-2"><Campo ajuda="projetos.mao_obra.padrao.base_insalubridade" rotulo={<>Motivo <Obrig /></>}><input className={inp} value={v.salario_minimo_motivo} onChange={set("salario_minimo_motivo")} placeholder="ex.: convenção coletiva X / piso da categoria" data-testid="padrao-salario-minimo-motivo" /></Campo></div>
+            </div>
+          )}
+          {erroBase && <p className="text-[11.5px] text-[#791F1F]" data-testid="padrao-base-erro">{erroBase}</p>}
         </div>
         <p className="text-[11px] text-[#3D2314]/60">RPA: 0% no Simples Anexo III ou V (o INSS já está no DAS); 20% no Anexo IV, Lucro Real e Presumido. MEI em serviço de obra: 20% (LC 123). Diarista é calculado como autônomo.</p>
         <div className="overflow-x-auto">
@@ -1219,7 +1249,10 @@ function ModalEncargos({ companyId, enc, onClose, onSalvar }: { companyId: strin
       <div className="flex justify-end gap-2">
         <button className={btnSec} onClick={onClose}>Voltar</button>
         <button className={btnPri} data-testid="encargos-salvar" onClick={async () => {
-          const dados: Record<string, unknown> = { ...Object.fromEntries(Object.entries(v).map(([k, x]) => [k, ["regime", "simples_anexo", "vigencia_inicio", "vinculo_padrao", "forma_padrao"].includes(k) ? x : k === "desoneracao" ? !!x : x === "" ? null : numBR(x)])) };
+          if (outraBase && (!(numBR(v.salario_minimo_ref) > 0) || !v.salario_minimo_motivo.trim())) { setErroBase("Outra base: informe o valor e o motivo (ex.: convenção coletiva X / piso da categoria)."); return; }
+          const dados: Record<string, unknown> = { ...Object.fromEntries(Object.entries(v).map(([k, x]) => [k, ["regime", "simples_anexo", "vigencia_inicio", "vinculo_padrao", "forma_padrao", "salario_minimo_motivo"].includes(k) ? x : k === "desoneracao" ? !!x : x === "" ? null : numBR(x)])) };
+          // RD-107: automático = NULL (segue o mínimo nacional vigente); outra base = valor + motivo
+          if (!outraBase) { dados.salario_minimo_ref = null; dados.salario_minimo_motivo = null; } else dados.salario_minimo_motivo = v.salario_minimo_motivo.trim();
           // INSS do RPA igual à regra do regime = sem valor próprio (segue o regime se ele mudar)
           if (dados.rpa_inss_pct === rpaInssPadrao(v.regime, v.simples_anexo)) dados.rpa_inss_pct = null;
           // só as chaves que a empresa mudou em relação ao padrão interno

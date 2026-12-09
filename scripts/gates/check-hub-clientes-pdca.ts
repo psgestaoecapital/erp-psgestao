@@ -64,7 +64,7 @@ const tela = readFileSync('src/app/dashboard/projetos/clientes/page.tsx', 'utf8'
 ok(!/\{c\.tipo_pessoa \|\| 'PJ'\}/.test(tela) && /tipoOf\(c\)/.test(tela), 'a tela usa o tipo normalizado')
 ok(/comercialPorCliente\(/.test(tela) && /oportunidades\/\$\{o\.id\}/.test(tela) && /orcamentos\?id=\$\{x\.id\}/.test(tela), 'a tela liga cliente a oportunidade e proposta')
 ok(/obrasPorCliente\(/.test(tela) && /iniciais\(nomeOf\(c\)\)/.test(tela), 'a tela mostra obras por cliente e iniciais')
-ok(/obraRecentePorCliente\(/.test(tela) && /ganhasSemObra\(/.test(tela) && /novaObra\(c, op\)/.test(tela) && /is_demo/.test(tela) && /etapaPorCliente\(/.test(tela) && /buscarCEP\(/.test(tela) && /linkNovaOportunidade\(c\.id\)/.test(tela), 'a tela mostra a etapa do funil, busca o CEP, a obra na linha, avisa ganha sem obra, abre a obra da venda e sinaliza empresa demo')
+ok(/obraRecentePorCliente\(/.test(tela) && /ganhasSemObra\(/.test(tela) && (/novaObra\(c, op\)/.test(tela) || (/setNovaObraAlvo\(\{ c, op \}\)/.test(tela) && /oportunidade_id: op\.id/.test(tela))) && /is_demo/.test(tela) && /etapaPorCliente\(/.test(tela) && /buscarCEP\(/.test(tela) && /linkNovaOportunidade\(c\.id\)/.test(tela), 'a tela mostra a etapa do funil, busca o CEP, a obra na linha, avisa ganha sem obra, abre a obra da venda e sinaliza empresa demo')
 // PDCA 24/10 tarde · a obra do cliente é a do Hub (projetos_obras), não a planta de takeoff (erp_obra_planta): DEMO 006 tem
 // 4 obras e 4 plantas "Planta baixa – …" com o mesmo cliente; a tela mostrava a planta e abria o cockpit com o id dela.
 ok(!/from\('erp_obra_planta'\)/.test(tela) && (tela.match(/from\('projetos_obras'\)/g) ?? []).length >= 2, 'obras do cliente vêm de projetos_obras (lista e detalhe), nunca da planta de takeoff')

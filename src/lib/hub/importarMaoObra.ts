@@ -18,7 +18,7 @@ export const COLUNAS_FUNC = [
 // campos da aba 1_Encargos_empresa (vertical campo/valor)
 export const CAMPOS_ENC = [
   'Regime tributário*', 'Anexo do Simples', 'INSS patronal %', 'RAT %', 'FAP', 'Terceiros %', 'FGTS %', 'Provisão 13º %', 'Provisão férias + 1/3 %', 'Provisão rescisão %',
-  'Desoneração da folha (Sim/Não)', 'CPRB %', 'Horas produtivas padrão', 'Salário mínimo de referência (R$)', 'Benefício padrão — vale-transporte (R$)',
+  'Desoneração da folha (Sim/Não)', 'CPRB %', 'Horas produtivas padrão', 'Salário mínimo de referência (R$)', 'Motivo da outra base da insalubridade', 'Benefício padrão — vale-transporte (R$)',
   'Benefício padrão — alimentação (R$)', 'Benefício padrão — plano de saúde (R$)', 'Benefício padrão — seguro de vida (R$)', 'Benefício padrão — EPI e uniforme (R$)', 'Vigência a partir de',
 ] as const
 
@@ -200,7 +200,12 @@ export function lerEncargos(pares: [Celula, Celula][]): EncargosLidos {
   const anexo = get('Anexo do Simples'); if (!vazio(anexo)) d.simples_anexo = String(anexo).trim().toUpperCase()
   n('INSS patronal %', 'inss_patronal_pct'); n('RAT %', 'rat_pct'); n('FAP', 'fap'); n('Terceiros %', 'terceiros_pct'); n('FGTS %', 'fgts_pct')
   n('Provisão 13º %', 'prov_13_pct'); n('Provisão férias + 1/3 %', 'prov_ferias_pct'); n('Provisão rescisão %', 'prov_rescisao_pct'); n('CPRB %', 'cprb_pct')
-  n('Horas produtivas padrão', 'horas_produtivas_padrao'); n('Salário mínimo de referência (R$)', 'salario_minimo_ref')
+  n('Horas produtivas padrão', 'horas_produtivas_padrao')
+  // RD-107: "Salário mínimo de referência" VAZIO = automático (mínimo nacional vigente, com o decreto). Número = outra base
+  // por convenção/acordo coletivo — exige o motivo (o banco recusa sem ele; um mínimo oficial sem motivo vira automático).
+  n('Salário mínimo de referência (R$)', 'salario_minimo_ref')
+  if (d.salario_minimo_ref === 0) delete d.salario_minimo_ref
+  const motSm = get('Motivo da outra base da insalubridade'); if (!vazio(motSm)) d.salario_minimo_motivo = String(motSm).trim()
   n('Benefício padrão — vale-transporte (R$)', 'beneficio_vt_padrao'); n('Benefício padrão — alimentação (R$)', 'beneficio_alimentacao_padrao')
   n('Benefício padrão — plano de saúde (R$)', 'beneficio_saude_padrao'); n('Benefício padrão — seguro de vida (R$)', 'beneficio_seguro_padrao'); n('Benefício padrão — EPI e uniforme (R$)', 'beneficio_epi_padrao')
   const des = simNao(get('Desoneração da folha (Sim/Não)')); if (des === null) erros.push('Desoneração: responda Sim ou Não.'); else d.desoneracao = des
