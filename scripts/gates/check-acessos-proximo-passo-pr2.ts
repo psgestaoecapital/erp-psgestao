@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 let falhas = 0
 const ok = (cond: boolean, msg: string) => { if (!cond) { falhas++; console.error('✗', msg) } else console.log('✓', msg) }
 
-const mig = readFileSync('supabase/migrations/20261211120145_acessos_proximo_passo_pr2.sql', 'utf8')
+const mig = readFileSync('supabase/migrations/20261211120545_acessos_proximo_passo_pr2.sql', 'utf8')
 
 // 1) toda função nova/recriada é SECURITY DEFINER, guardada por fn_acessos_pode_gerir e sem anon.
 for (const fn of ['fn_acessos_convite_cancelar', 'fn_acessos_convite_corrigir_email', 'fn_acessos_primeiro_acesso_criar', 'fn_acessos_remover_pessoa']) {
