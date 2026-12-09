@@ -658,7 +658,7 @@ function PessoaRow({ p, aberto, onToggle, areasContratadas, plantas, papeisRbac,
           <ProximoPasso companyId={companyId} empresaNome={empresaNome} nome={p.nome} email={p.email}
             vendedorCodigo={codigoAtual}
             situacao={{ tipo: "conta", userId: p.user_id, jaEntrou: p.situacao !== "NUNCA_LOGOU" }}
-            ultimoEnvio={ultimoEnvio} onEnviado={onEnviado} />
+            ultimoEnvio={ultimoEnvio} onEnviado={onEnviado} onMudou={onSaved} />
         </div>
       )}
     </div>
@@ -694,7 +694,7 @@ function ConviteRow({ c, companyId, empresaNome, ultimoEnvio, equipeVend, onEnvi
       <ProximoPasso companyId={companyId} empresaNome={empresaNome} nome={null} email={c.email}
         vendedorCodigo={c.vendedor_codigo ?? null}
         situacao={{ tipo: "convite", inviteId: c.id, link, validadeAte: c.expires_at ?? null }}
-        ultimoEnvio={ultimoEnvio} onEnviado={onEnviado} />
+        ultimoEnvio={ultimoEnvio} onEnviado={onEnviado} onMudou={onTrocado} />
 
       <label data-ajuda="acessos.vendedor_codigo" style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, color: TXM }}>Trocar código
         <select data-testid="convite-trocar-codigo" value={c.vendedor_codigo ?? ""} disabled={trocando} onChange={(e) => void trocarCodigo(e.target.value)}
@@ -907,13 +907,13 @@ function AdicionarPessoa({ areasContratadas, plantas, companyId, pessoas, empres
           precisa criar senha) ou SIT 3 (já entrou, só religar / mandar senha nova). jaEntrou vem da lista recém-recarregada. */}
       {resultado && (resultado.tipo === "convite" ? (
         <ProximoPasso companyId={companyId} empresaNome={empresaNome} nome={resultado.nome} email={resultado.email}
-          situacao={{ tipo: "convite", inviteId: resultado.inviteId, link: resultado.link, validadeAte: resultado.validadeAte }} />
+          situacao={{ tipo: "convite", inviteId: resultado.inviteId, link: resultado.link, validadeAte: resultado.validadeAte }} onMudou={onReload} />
       ) : (() => {
         const pes = pessoas.find((x) => x.email.toLowerCase() === resultado.email.toLowerCase());
         return (
           <ProximoPasso companyId={companyId} empresaNome={empresaNome} nome={resultado.nome ?? pes?.nome ?? null} email={resultado.email}
             vendedorCodigo={resultado.vendedorCodigo}
-            situacao={{ tipo: "conta", userId: pes?.user_id ?? resultado.userId, jaEntrou: pes ? pes.situacao !== "NUNCA_LOGOU" : true }} />
+            situacao={{ tipo: "conta", userId: pes?.user_id ?? resultado.userId, jaEntrou: pes ? pes.situacao !== "NUNCA_LOGOU" : true }} onMudou={onReload} />
         );
       })())}
     </div>
