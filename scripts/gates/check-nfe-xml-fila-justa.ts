@@ -4,11 +4,14 @@
 // empresas reais; (2) o worker resolve o token ANTES de montar a fila e só alimenta a fila com
 // empresas COM token, devolvendo resumo por empresa. Executa o MESMO módulo que roda em produção.
 import { readFileSync } from 'node:fs'
+// Sem a extensão .ts no import: o `next build` (tsc) inclui scripts/ e recusa import com
+// extensão .ts (TS5097). Sem extensão, o tsc resolve o módulo (puro) e o tsx/esbuild também.
+// O worker (Deno, fora do tsconfig) mantém o próprio import ./fila.ts.
 import {
   montarFilaRoundRobin,
   temTokenValido,
   type NotaPendente,
-} from '../../supabase/functions/nfe-baixar-xml-pendentes/fila.ts'
+} from '../../supabase/functions/nfe-baixar-xml-pendentes/fila'
 
 let falhas = 0
 const ok = (c: boolean, m: string) => { if (!c) { falhas++; console.error('✗', m) } else console.log('✓', m) }
