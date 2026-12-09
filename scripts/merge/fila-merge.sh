@@ -303,8 +303,24 @@ bissecar_lote() {
 #     — esse fica para o crítico. Assim a migration aditiva não fica represada por @pos vermelho de causa ambiental
 #     (incidente 21/10: 22 PRs prontas travadas; @pos vermelho com 3 specs de ambiente, produção provada limpa).
 #   - VIA REVISADA (Mundo 2 = núcleo crítico): comportamento intacto — espera deploy-migrations E @pos-migration verdes.
+# P0 inanição (Eng. Chefe 09/12 20:27Z, rodada 48396899952): o deploy-migrations — e com ele o @pos — roda em TODO push na
+# main, inclusive de commit SEM migration. Com a fila rápida (C+B), a via rápida publica sem parar e sempre há um @pos "em
+# andamento" de um commit sem migration; como o estado_main lia só o ÚLTIMO run, a migration CRÍTICA esperava para sempre
+# (#8297 e outras 5, com a última migration da main, 7cfd5c5, já verde no run 48388521358). O que a crítica precisa é que a
+# ÚLTIMA MIGRATION da main já tenha um @pos VERDE: devolve o id do run success cujo head contém a última migration (vazio
+# se não houver). Mesma lógica que já valia para o run cancelado. Lista de success lida 1× por rodada (api_rodada).
+pos_verde_da_ult_mig() {
+  local ult_mig=$1 rid h
+  while read -r rid h; do
+    [ -n "$h" ] || continue
+    git cat-file -e "$h^{commit}" 2> /dev/null || continue
+    if [ -z "$ult_mig" ] || git merge-base --is-ancestor "$ult_mig" "$h"; then echo "$rid"; return 0; fi
+  done < <(api_rodada "repos/$REPO/actions/workflows/aceitacao-pos-migration.yml/runs?branch=main&status=success&per_page=30" --jq '.workflow_runs[] | "\(.id) \(.head_sha)"' 2> /dev/null)
+  return 1
+}
+
 estado_main() {
-  local via=${1:-revisada} ult_mig r st conc id falhos novos
+  local via=${1:-revisada} ult_mig r st conc id falhos novos verde
   # deploy-migrations: rodando ou vermelho → espera (vermelho é trabalho AGORA de quem quebrou)
   r=$(api_rodada "repos/$REPO/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.id) \(.status) \(.conclusion)"')
   read -r id st conc <<< "$r"
@@ -314,9 +330,19 @@ estado_main() {
   # Via rápida (Mundo 1): deploy-migrations verde basta — a migration aditiva já está na produção. Não espera o @pos (banco de testes).
   [ "$via" = rapida ] && { echo livre; return; }
 
+  ult_mig=$(git log -1 --format=%H origin/main -- supabase/migrations)
   r=$(api_rodada "repos/$REPO/actions/workflows/aceitacao-pos-migration.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.id) \(.status) \(.conclusion)"')
   read -r id st conc <<< "$r"
-  [ "$st" = completed ] || { echo "esperar:@pos-migration da main em andamento ($id)"; return; }
+  if [ "$st" != completed ]; then
+    # @pos em andamento/na fila: se a ÚLTIMA MIGRATION já teve @pos verde, o run em andamento é de commit SEM migration
+    # (ou de migration anterior já julgada) — não segura a crítica. Se o run em andamento é o da própria última migration
+    # (nenhum verde a contém ainda), espera como antes.
+    if verde=$(pos_verde_da_ult_mig "$ult_mig"); then
+      log "@pos em andamento ($id) é de commit sem migration; a última migration (${ult_mig:0:7}) já teve @pos verde (run $verde)" >&2
+      echo livre; return
+    fi
+    echo "esperar:@pos-migration da main em andamento ($id)"; return
+  fi
   case "$conc" in
     success) echo livre; return;;
     failure)
@@ -341,11 +367,7 @@ estado_main() {
       echo "esperar:@pos-migration da main VERMELHO (run $id) — reverter a PR culpada"; return;;
   esac
   # cancelado / pulado / estourou tempo: não é vermelho. A última migration da main já teve run verde?
-  ult_mig=$(git log -1 --format=%H origin/main -- supabase/migrations)
-  for h in $(api "repos/$REPO/actions/workflows/aceitacao-pos-migration.yml/runs?branch=main&status=success&per_page=30" --jq '.workflow_runs[].head_sha'); do
-    git cat-file -e "$h^{commit}" 2> /dev/null || continue
-    if [ -z "$ult_mig" ] || git merge-base --is-ancestor "$ult_mig" "$h"; then echo livre; return; fi
-  done
+  pos_verde_da_ult_mig "$ult_mig" > /dev/null && { echo livre; return; }
   rerodar "$id" >&2
   echo "esperar:@pos-migration da main $conc (run $id) sem verde depois da última migration — re-rodando"
 }
