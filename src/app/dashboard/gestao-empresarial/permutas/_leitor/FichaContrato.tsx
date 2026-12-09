@@ -11,11 +11,16 @@ import { listarObrigacoes, marcarObrigacao, resolverAlerta, type Obrigacao } fro
 
 type Alerta = { id: string; severidade: string; descricao: string; clausula_ref: string | null; resolvido: boolean }
 type Doc = { id: string; nome_arquivo: string; tipo_doc: string; status: string; criado_em: string; resumo: string | null; erro_msg: string | null }
+// HUB-2 fatia 3 (CEO 03/12): desembolso PREVISTO da permuta, mês a mês, pelas parcelas do contrato (hub_permuta_parcela).
+// Só LEITURA e projeção — não lança título nem move dinheiro; o realizado (parcela baixada) abate o previsto.
+type Desembolso = { mes: string; previsto: number; realizado: number; aDesembolsar: number; n: number }
 const SIT: Record<string, { l: string; cor: string }> = {
   atrasada: { l: 'Atrasada', cor: T.vermelho }, vencendo: { l: 'Vence em breve', cor: T.amarelo }, em_dia: { l: 'Em dia', cor: T.suave },
   cumprida: { l: 'Cumprida', cor: T.verde }, dispensada: { l: 'Dispensada', cor: T.suave },
 }
 const dataBR = (iso: string | null) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '—')
+const mesBR = (m: string) => (m === 'sem-data' ? 'Sem vencimento' : `${m.slice(5, 7)}/${m.slice(0, 4)}`)
+const brl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const aba = (ativa: boolean) => ({ ...btnSecundario, minHeight: 34, background: ativa ? tom(T.destaque, 18) : T.sup, borderColor: ativa ? T.destaque : T.borda })
 
 // HUB-2 (CEO 03/12): mensagem de erro do botão liga/desliga em linguagem do usuário (nunca o código cru do banco).
@@ -26,10 +31,11 @@ const ERRO_FLUXO: Record<string, string> = {
 
 export function FichaContrato({ permutaId, onMudou }: { permutaId: string; onMudou: () => void }) {
   const [companyId, setCompanyId] = useState<string | null>(null)
-  const [vista, setVista] = useState<'obrigacoes' | 'alertas' | 'documentos' | null>(null)
+  const [vista, setVista] = useState<'obrigacoes' | 'alertas' | 'documentos' | 'desembolso' | null>(null)
   const [obr, setObr] = useState<Obrigacao[]>([])
   const [alertas, setAlertas] = useState<Alerta[]>([])
   const [docs, setDocs] = useState<Doc[]>([])
+  const [des, setDes] = useState<Desembolso[]>([])
   const [aditivo, setAditivo] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
   const [nota, setNota] = useState<Record<string, string>>({})
@@ -43,12 +49,24 @@ export function FichaContrato({ permutaId, onMudou }: { permutaId: string; onMud
     setCompanyId(cid)
     setIncluirFluxo(linha?.incluir_fluxo_previsto ?? false)
     if (!cid) return
-    const [o, a, d] = await Promise.all([
+    const [o, a, d, pr] = await Promise.all([
       listarObrigacoes([cid], permutaId),
       supabase.from('hub_permuta_alerta').select('id, severidade, descricao, clausula_ref, resolvido').eq('permuta_id', permutaId).is('deleted_at', null).order('resolvido').order('criado_em', { ascending: false }),
       supabase.rpc('fn_permuta_documento_listar', { p_company_ids: [cid], p_permuta_id: permutaId }),
+      supabase.from('hub_permuta_parcela').select('vencimento, valor, baixada').eq('permuta_id', permutaId).is('deleted_at', null),
     ])
     setObr(o.itens); setAlertas((a.data as Alerta[]) ?? []); setDocs(((d.data as { documentos?: Doc[] } | null)?.documentos) ?? [])
+    // projeção do desembolso por mês (previsto = todas as parcelas; realizado = parcelas baixadas; a desembolsar = o resto)
+    const mapa = new Map<string, Desembolso>()
+    for (const row of ((pr.data as { vencimento: string | null; valor: number | string | null; baixada: boolean | null }[] | null) ?? [])) {
+      const mes = row.vencimento ? row.vencimento.slice(0, 7) : 'sem-data'
+      const v = Number(row.valor) || 0
+      const cur = mapa.get(mes) ?? { mes, previsto: 0, realizado: 0, aDesembolsar: 0, n: 0 }
+      cur.previsto += v; cur.n += 1
+      if (row.baixada) cur.realizado += v; else cur.aDesembolsar += v
+      mapa.set(mes, cur)
+    }
+    setDes([...mapa.values()].sort((x, y) => x.mes.localeCompare(y.mes)))
   }, [permutaId])
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void carregar() }, [carregar])
@@ -92,6 +110,9 @@ export function FichaContrato({ permutaId, onMudou }: { permutaId: string; onMud
         </button>
         <button type="button" onClick={() => setVista(vista === 'documentos' ? null : 'documentos')} style={aba(vista === 'documentos')}>
           Documentos ({docs.length})<AjudaCampo chave="ge.permutas.leitor.documentos" rota={ROTA} />
+        </button>
+        <button type="button" onClick={() => setVista(vista === 'desembolso' ? null : 'desembolso')} style={aba(vista === 'desembolso')}>
+          Desembolso previsto<AjudaCampo chave="ge.permutas.desembolso.aba" rota={ROTA} />
         </button>
         <span style={{ flex: 1 }} />
         <button
@@ -171,6 +192,39 @@ export function FichaContrato({ permutaId, onMudou }: { permutaId: string; onMud
           ))}
         </div>
       )}
+
+      {vista === 'desembolso' && (() => {
+        const tPrev = des.reduce((s, m) => s + m.previsto, 0)
+        const tReal = des.reduce((s, m) => s + m.realizado, 0)
+        const tFalta = des.reduce((s, m) => s + m.aDesembolsar, 0)
+        return (
+          <div style={{ display: 'grid', gap: T.s2 }}>
+            {des.length === 0 ? (
+              <div style={{ fontSize: T.sm, color: T.suave }}>Sem parcelas lançadas nesta permuta. O desembolso previsto aparece quando o contrato tem parcelas (dinheiro) com vencimento.</div>
+            ) : (
+              <>
+                <div style={{ display: 'flex', gap: T.s2, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <span style={{ fontSize: T.sm, color: T.suave }}>Previsto total: <strong style={{ color: T.texto }}>{brl(tPrev)}</strong></span>
+                  <span style={{ fontSize: T.sm, color: T.suave }}>Já desembolsado: <strong style={{ color: T.verde }}>{brl(tReal)}</strong></span>
+                  <span style={{ fontSize: T.sm, color: T.suave }}>A desembolsar: <strong style={{ color: T.texto }}>{brl(tFalta)}</strong><AjudaCampo chave="ge.permutas.desembolso.a_desembolsar" rota={ROTA} /></span>
+                </div>
+                <div style={{ display: 'grid', gap: T.s1 }}>
+                  {des.map((m) => (
+                    <div key={m.mes} style={{ display: 'flex', gap: T.s2, alignItems: 'center', flexWrap: 'wrap', border: `1px solid ${T.borda}`, borderRadius: T.raioCampo, padding: T.s2 }}>
+                      <strong style={{ fontSize: T.sm, minWidth: 92 }}>{mesBR(m.mes)}</strong>
+                      <span style={{ fontSize: T.xs, color: T.suave }}>{m.n} parcela(s)</span>
+                      <span style={{ flex: 1 }} />
+                      <span style={{ fontSize: T.sm, color: T.texto }}>{brl(m.previsto)}</span>
+                      {m.realizado > 0 && <span style={selo(T.verde)}>pago {brl(m.realizado)}</span>}
+                      {m.aDesembolsar > 0 && <span style={selo(T.destaque)}>a pagar {brl(m.aDesembolsar)}</span>}
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        )
+      })()}
 
       {aditivo && <AditivoLeitor permutaId={permutaId} onFechar={() => setAditivo(false)} onAplicado={() => { void carregar(); onMudou() }} />}
     </div>
