@@ -11,7 +11,7 @@
 -- + relatorio "Conciliacoes em dobro" (leitura) e acao de resolver o possivel duplicado.
 --
 -- AJUSTES do revisor (Eng. Chefe 08/12, AJUSTES ANTES DO MERGE):
---   1. versao unica da migration (renomeada: 20261210221545, acima da main e dentro de now+2d);
+--   1. versao unica da migration (renumerada acima da ultima da main e dentro de now+2d; segundos :45);
 --   2. os 'ignorado'/'lancamento_futuro' antigos (gatilho velho) saem da contagem da dedup (0) e
 --      sao migrados para 'agendado' com backup e contagem antes/depois (esta migration e SOLO: toca
 --      dado de cliente no nivel superior);
