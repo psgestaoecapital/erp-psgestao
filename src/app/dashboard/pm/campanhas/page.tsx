@@ -306,7 +306,7 @@ export default function CampanhasPage() {
                   const contatoCli = cli?.contato_principal ?? ''
                   const respCli = cli?.responsavel_id ?? ''
                   setForm((f) => {
-                    if (f.cliente_id !== id) return f
+                    if (!f || f.cliente_id !== id) return f
                     const next = { ...f }
                     if (contatoCli && !f.contato.trim()) next.contato = contatoCli
                     if (respCli && !f.responsavel_id && pessoas.some((p) => p.id === respCli)) next.responsavel_id = respCli

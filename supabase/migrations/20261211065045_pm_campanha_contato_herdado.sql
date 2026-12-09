@@ -149,6 +149,9 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'campanhas', v_arr);
 END $function$;
 
+REVOKE ALL ON FUNCTION public.fn_agency_campanhas_rollup(uuid) FROM anon, PUBLIC;
+GRANT EXECUTE ON FUNCTION public.fn_agency_campanhas_rollup(uuid) TO authenticated, service_role;
+
 -- 4) Ajuda "?" (RD-95) dos campos novos "Contato do cliente" e "Responsável"
 INSERT INTO public.erp_ajuda_campo (chave, grupo, rotulo, o_que_preencher, para_que_serve, exemplo, erro_comum, ordem, rota, vertical, status)
 SELECT v.chave, v.grupo, v.rotulo, v.o_que, v.para_que, v.exemplo, v.erro, v.ordem, v.rota, 'pm', 'publicado'
