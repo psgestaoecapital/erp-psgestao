@@ -136,7 +136,7 @@ export default function SidebarHeader() {
   }
 
   return (
-    <div className="border-b border-[#4D2E1D]">
+    <div className="border-b border-[color-mix(in_srgb,var(--ps-estrutura-texto)_15%,transparent)]">
       {/* FIX-DASHBOARD-GE-DUPLO (07/07 · CEO Opcao B):
           Antes: logo -> /dashboard/home (Dashboard Universal generico).
           Empresa GE clicava e caia na tela errada em vez do DashboardRico.
