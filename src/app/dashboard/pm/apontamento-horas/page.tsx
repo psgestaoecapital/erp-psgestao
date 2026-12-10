@@ -7,6 +7,7 @@
 // escolhido e os atalhos +15 min/+30 min/+1 h/+2 h gravam direto, sem digitar.
 // RD-106 (CEO 28/11): casco PaginaPremium + tokens --ps-* (sem hex/fonte solta e sem emoji; cronômetro com ícone lucide).
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import Link from 'next/link'
 import { Play, Square, CalendarCheck, ShieldCheck, Timer } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
@@ -538,9 +539,20 @@ export default function ApontamentoHorasPage() {
             </div>
             <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginBottom: 8 }}>A agência aprende o próprio tempo padrão pela mediana das etapas concluídas nas últimas 4 semanas. A etapa com menos de 4 amostras ainda está aprendendo.</div>
             <div style={{ display: 'grid', gap: 12 }}>
-              {tempoPadrao.map((s) => (
+              {tempoPadrao.map((s) => {
+                // Total aprendido do serviço = soma das etapas MADURAS (>= 4 amostras) — exatamente a base de horas
+                // que fn_pm_preco_sugerido e fn_pm_projecao_ritmo usam (FILTER amostras >= 4), req de05cacd.
+                const totalMaduro = s.etapas.filter((e) => e.maduro).reduce((a, e) => a + Number(e.tempo_padrao_horas ?? 0), 0)
+                return (
                 <div key={s.servico_id}>
-                  <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: ESTRUT, marginBottom: 6 }}>{s.servico_nome}</div>
+                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 6, flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: ESTRUT }}>{s.servico_nome}</span>
+                    {totalMaduro > 0 && (
+                      <span data-testid="apont-tempo-padrao-total" style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, fontVariantNumeric: 'tabular-nums' }}>
+                        total aprendido <b style={{ color: ESTRUT }}>{totalMaduro.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}h</b>
+                      </span>
+                    )}
+                  </div>
                   <div style={{ display: 'grid', gap: 4 }}>
                     {s.etapas.map((e) => (
                       <div key={e.servico_etapa_id} style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 'var(--ps-fs-sm)' }}>
@@ -555,7 +567,20 @@ export default function ApontamentoHorasPage() {
                     ))}
                   </div>
                 </div>
-              ))}
+                )
+              })}
+            </div>
+            {/* req de05cacd: deixa visível para o usuário QUE o tempo padrão aprendido não fica só na tela — ele
+                alimenta o preço sugerido e a previsão de estouro. Links de 1 toque para onde o número é usado. */}
+            <div data-testid="apont-tempo-padrao-usos" style={{ marginTop: 10, paddingTop: 10, borderTop: `1px solid ${BORDA}`, fontSize: 'var(--ps-fs-xs)', color: TEXTM, display: 'flex', alignItems: 'flex-start', gap: 6, flexWrap: 'wrap' }}>
+              <span>
+                Este tempo padrão aprendido alimenta o{' '}
+                <Link href="/dashboard/pm/ia-preco" style={{ color: DOURADO, fontWeight: 600 }}>preço sugerido</Link>{' '}
+                (base de horas quando o serviço ainda não tem horas apontadas) e a{' '}
+                <Link href="/dashboard/pm/margem-job" style={{ color: DOURADO, fontWeight: 600 }}>previsão de estouro</Link>{' '}
+                (estimativa do job quando não há uma informada), e é a referência da prova do ganho 4–5× com IA.
+              </span>
+              <AjudaCampo chave="pm.apontamento.tempo_padrao_usos" />
             </div>
           </section>
         )}
