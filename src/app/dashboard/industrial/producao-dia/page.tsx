@@ -3,7 +3,8 @@
 // Indústria · Produção genérica · fatia c (FRONTEND) — tarefa 8b73ea60 (Code: auditor_pdca_2).
 // "Lançar produção do dia" no MODO PRÓPRIO: a empresa SEM sistema de produção integrado lança aqui,
 // celular primeiro, em poucos toques. Mesmos campos do modelo canônico (prod_producao_mov). O modo
-// CONECTADO (vem do sistema de produção) é só leitura e entra noutra fatia.
+// CONECTADO (vem do sistema de produção) é só leitura; esta fatia liga o DISPARO da sincronização
+// a partir da tela (fn_prod_producao_dia_sync_conectado, #8500) — idempotente, não toca o modo próprio.
 // Backend já na main: fn_prod_producao_dia_lancar (#8499) + fn_prod_producao_dia_listar (#8476)
 //   + fn_prod_producao_dia_corrigir + fn_prod_producao_dia_excluir (#8499).
 // RD-98 (CRUD completo): esta fatia liga EDITAR e EXCLUIR nos lançamentos do modo próprio; as linhas
@@ -73,6 +74,8 @@ export default function LancarProducaoDiaPage() {
   const [editId, setEditId] = useState<string | null>(null)
   const [pendenteExcluir, setPendenteExcluir] = useState<Mov | null>(null)
   const [excluindo, setExcluindo] = useState(false)
+  // Modo conectado: trazer para o modelo canônico o que já veio do sistema de produção (idempotente).
+  const [sincronizando, setSincronizando] = useState(false)
 
   const semEmpresa = !companyId
   const semPlanta = !!companyId && !carregandoPl && plantas.length === 0
@@ -201,6 +204,26 @@ export default function LancarProducaoDiaPage() {
     } catch (e: any) {
       avisar(erroAmigavel(e, 'Não foi possível excluir o lançamento agora.'), 'erro')
     } finally { setExcluindo(false) }
+  }
+
+  // Modo conectado: puxa do sistema de produção integrado os movimentos da data escolhida para o
+  // modelo canônico (fn_prod_producao_dia_sync_conectado, #8500). Não toca o lançamento do modo próprio.
+  async function sincronizar() {
+    if (!companyId || !plantId) { avisar('Escolha a empresa no topo e a planta antes de sincronizar.', 'erro'); return }
+    setSincronizando(true); setAviso(null)
+    try {
+      const { data, error } = await supabase.rpc('fn_prod_producao_dia_sync_conectado', {
+        p_company_id: companyId, p_plant_id: plantId, p_data_ini: form.data, p_data_fim: form.data,
+      })
+      if (error) throw error
+      const r = (data ?? {}) as { movimentos_gravados?: number; origens_lidas?: number }
+      const gravados = Number(r.movimentos_gravados ?? 0)
+      if (gravados > 0) avisar(`${fmtN(gravados)} lançamento(s) trazido(s) do sistema de produção para ${ddmm(form.data)}.`, 'ok')
+      else avisar(`Nada a trazer para ${ddmm(form.data)} — o dia ainda não foi importado do sistema de produção. Os lançamentos do modo próprio não mudam.`, 'info')
+      await carregarLista()
+    } catch (e: any) {
+      avisar(erroAmigavel(e, 'Não foi possível sincronizar com o sistema de produção agora.'), 'erro')
+    } finally { setSincronizando(false) }
   }
 
   const avisoCor = (t: 'ok' | 'erro' | 'info') => t === 'ok' ? 'var(--ps-verde)' : t === 'erro' ? 'var(--ps-vermelho)' : 'var(--ps-amarelo)'
@@ -354,11 +377,20 @@ export default function LancarProducaoDiaPage() {
       </button>
 
       <div className='space-y-2 pt-2'>
-        <div className='flex items-center'>
-          <span className='text-xs font-bold uppercase tracking-wider' style={{ color: 'color-mix(in srgb, var(--ps-texto, #3D2314) 60%, transparent)' }}>
+        <div className='flex items-center justify-between gap-3'>
+          <span className='inline-flex items-center text-xs font-bold uppercase tracking-wider' style={{ color: 'color-mix(in srgb, var(--ps-texto, #3D2314) 60%, transparent)' }}>
             Lançamentos de {ddmm(form.data)}
+            <AjudaCampo chave='industria.producao_dia.lista_hoje' rota={ROTA} />
           </span>
-          <AjudaCampo chave='industria.producao_dia.lista_hoje' rota={ROTA} />
+          {companyId && plantId && (
+            <span className='inline-flex items-center shrink-0'>
+              <button type='button' onClick={sincronizar} disabled={sincronizando}
+                className='text-sm underline underline-offset-2 disabled:opacity-50' style={{ color: 'var(--ps-destaque, #C8941A)' }}>
+                {sincronizando ? 'Sincronizando…' : 'Sincronizar do sistema de produção'}
+              </button>
+              <AjudaCampo chave='industria.producao_dia.sincronizar' rota={ROTA} />
+            </span>
+          )}
         </div>
         {!companyId || !plantId ? (
           <div className='text-sm p-3 border rounded' style={{ color: 'color-mix(in srgb, var(--ps-texto, #3D2314) 55%, transparent)' }}>
