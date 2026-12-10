@@ -102,3 +102,8 @@ BEGIN
   END IF;
 END;
 $function$;
+
+-- SECURITY DEFINER: fecha a função para anon/PUBLIC; só quem está logado (authenticated) e o sistema (service_role) executam.
+-- A guarda de empresa já está no corpo (WHERE company_id = p_company em cada leitura; lote inexistente na empresa → erro).
+REVOKE ALL ON FUNCTION public.fn_pec_indicador_custo(uuid, uuid, date, date, numeric) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_pec_indicador_custo(uuid, uuid, date, date, numeric) TO authenticated, service_role;
