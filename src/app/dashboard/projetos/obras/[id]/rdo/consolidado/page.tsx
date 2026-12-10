@@ -53,6 +53,8 @@ export default function RdoConsolidadoPage({ params }: { params: Promise<{ id: s
   const { id } = use(params)
   const [obra, setObra] = useState<Obra | null>(null)
   const [organizacao, setOrganizacao] = useState<string | null>(null)
+  const [logo, setLogo] = useState<string | null>(null) // req 676771d5: marca (logo) da empresa no relatório
+
   const [oss, setOss] = useState<Os[]>([])
   const [rdos, setRdos] = useState<Rdo[]>([])
   const [fotoMeta, setFotoMeta] = useState<Map<string, FotoMeta>>(new Map())
@@ -91,9 +93,10 @@ export default function RdoConsolidadoPage({ params }: { params: Promise<{ id: s
       if (!o.data) { setLoading(false); setErro('Esta obra não existe ou você não tem acesso a ela na empresa ativa. Troque de empresa ou abra pela lista de obras.'); return }
       setObra(o.data as Obra)
       // Organização que conduz a obra (cabeçalho do relatório). Falha aqui não derruba a tela.
-      const { data: emp } = await supabase.from('companies').select('razao_social, nome_fantasia').eq('id', (o.data as Obra).company_id).maybeSingle()
-      const e = emp as { razao_social: string | null; nome_fantasia: string | null } | null
+      const { data: emp } = await supabase.from('companies').select('razao_social, nome_fantasia, logo_url').eq('id', (o.data as Obra).company_id).maybeSingle()
+      const e = emp as { razao_social: string | null; nome_fantasia: string | null; logo_url: string | null } | null
       setOrganizacao(e?.nome_fantasia || e?.razao_social || null)
+      setLogo((e?.logo_url ?? '').trim() || null)
       setOss((os.data ?? []) as Os[])
       const lista = ((rd.data ?? []) as Rdo[]).map((r) => ({ ...r, fotos: Array.isArray(r.fotos) ? r.fotos : [] }))
       setRdos(lista)
@@ -191,6 +194,14 @@ export default function RdoConsolidadoPage({ params }: { params: Promise<{ id: s
         {/* Cabeçalho do relatório (impresso): organização, obra, cliente, endereço, responsável, período. */}
         {obra && (
           <div data-testid="rdo-cons-cabecalho" style={{ ...card, marginBottom: 12, display: 'grid', gap: 8, gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
+            {/* req 676771d5: marca da empresa no cabeçalho do relatório (companies.logo_url). Sem logo cadastrado,
+                o relatório segue só com o nome da organização (estado honesto, nunca imagem quebrada). */}
+            {logo && (
+              <div data-testid="rdo-cons-cab-logo" style={{ gridColumn: '1 / -1' }}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={logo} alt={`Logo de ${organizacao ?? 'organização'}`} style={{ maxHeight: 56, maxWidth: 220, objectFit: 'contain' }} />
+              </div>
+            )}
             {([
               ['Organização', organizacao, 'rdo-cons-cab-org'],
               ['Obra', `${obra.numero ?? ''}${obra.nome ? ` · ${obra.nome}` : ''}`, 'rdo-cons-cab-obra'],
