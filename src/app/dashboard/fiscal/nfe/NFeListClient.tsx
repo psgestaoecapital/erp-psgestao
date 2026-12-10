@@ -21,7 +21,9 @@ import {
 import { authFetch } from '@/lib/authFetch'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { AVISO_PROCESSANDO, resumoConsulta } from '@/lib/fiscal/consultaRetorno'
+import { orientacaoRejeicao } from '@/lib/fiscal/rejeicoes-sefaz'
 import RemessaRetornoControle from './RemessaRetornoControle'
+import InutilizarNumeracao from './InutilizarNumeracao'
 
 interface Documento {
   grupo_chave: string
@@ -402,6 +404,8 @@ export default function NFeListClient() {
             </Link>
             <AjudaCampo chave="fiscal.nfe.emitir_avulsa" />
           </div>
+          {/* RD-107 · dossiê SC-PR item 1 · inutilização de faixa (NF-e 55 e NFC-e 65) */}
+          <InutilizarNumeracao companyId={companyId} />
         </header>
 
         {/* Notas pendentes: remessas com retorno esperado (ativo/obra, conserto, comodato, demonstração) — #5167 b + Eng. Chefe 08/12 */}
@@ -521,7 +525,18 @@ export default function NFeListClient() {
                       {rejLista.map((r, i) => (
                         <tr key={`${r.codigo_rejeicao ?? 's'}-${i}`} className="border-b border-[#3D2314]/5 last:border-0">
                           <td className="px-2 py-2 font-mono text-[#3D2314]">{r.codigo_rejeicao ?? '—'}</td>
-                          <td className="px-2 py-2 text-[#3D2314]/85">{r.motivo ?? '—'}</td>
+                          <td className="px-2 py-2 text-[#3D2314]/85">
+                            {r.motivo ?? '—'}
+                            {/* RD-107 SC-PR 2c · o que aconteceu + o que fazer (reconhece o motivo mesmo sem o código) */}
+                            {(() => {
+                              const o = orientacaoRejeicao(r.motivo, r.codigo_rejeicao)
+                              return o ? (
+                                <div data-testid="nfe-rejeicao-orientacao" className="mt-1 text-[11.5px] leading-snug" style={{ color: 'var(--ps-texto-suave)' }}>
+                                  {o.amigavel} <b>O que fazer:</b> {o.acao}
+                                </div>
+                              ) : null
+                            })()}
+                          </td>
                           <td className="px-2 py-2 text-right font-semibold text-[#3D2314] tabular-nums">{r.quantidade}</td>
                           <td className="px-2 py-2 text-[#3D2314]/70 whitespace-nowrap">{fmtDataHora(r.ultima_em)}</td>
                           <td className="px-2 py-2 font-mono text-[#3D2314]/70">{r.exemplo_numero ?? '—'}</td>

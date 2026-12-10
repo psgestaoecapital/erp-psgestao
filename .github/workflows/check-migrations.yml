@@ -9,24 +9,61 @@ on:
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  # conserto-esteira (Eng. Chefe 09/12, item 3620b90e): run superado do MESMO PR morre e libera o runner. Às 17:08Z de
+  # 09/12, 28 PRs sincronizadas de uma vez geraram 112 runs de CI por PR (4 por PR) e a fila/deploy ficaram QUEUED
+  # esperando runner. Só a checagem do head vigente importa (a fila avalia o head vigente).
+  group: check-migrations-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read   # o passo "escopo" lê a lista de arquivos da PR pela API (sem checkout)
+
 jobs:
   check_migrations:
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
+      # conserto-esteira (09/12): check_migrations é EXIGIDO PELO NOME (ruleset da main) — não pode usar `paths` (filtrado,
+      # o check não existiria e o merge ficaria travado para sempre). Em vez disso, um passo de segundos olha o diff da PR:
+      # sem migration (nem a própria régua/dependências) → "nada a checar", verde em segundos, SEM checkout/npm ci. Qualquer
+      # falha ao ler o diff → roda a régua inteira (fail-safe: nunca fica verde sem checar o que precisa ser checado).
+      - name: Escopo — a PR toca migration?
+        id: escopo
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          N: ${{ github.event.pull_request.number }}
+        run: |
+          set -uo pipefail
+          if [ -z "$N" ]; then echo "rodar=1" >> "$GITHUB_OUTPUT"; echo "sem PR (disparo manual): roda a régua inteira"; exit 0; fi
+          if ! arquivos=$(gh api "repos/$REPO/pulls/$N/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)'); then
+            echo "::warning::não li os arquivos da PR #$N — roda a régua inteira (fail-safe)"; echo "rodar=1" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if [ -z "$arquivos" ] || grep -qE '^(supabase/migrations/|scripts/check-migration-versions\.ts$|package(-lock)?\.json$|\.github/workflows/check-migrations\.yml$)' <<< "$arquivos"; then
+            echo "rodar=1" >> "$GITHUB_OUTPUT"; echo "a PR toca migration (ou a régua): roda a régua inteira"
+          else
+            echo "rodar=0" >> "$GITHUB_OUTPUT"; echo "::notice::check_migrations: nada a checar — a PR #$N não toca supabase/migrations nem a régua (veredito igual ao da main)"
+          fi
+
       - uses: actions/checkout@v4
+        if: steps.escopo.outputs.rodar == '1'
         with:
           fetch-depth: 0   # precisa de origin/main para a regra 4 (colisão de versão com os arquivos da main)
 
       - uses: actions/setup-node@v4
+        if: steps.escopo.outputs.rodar == '1'
         with:
           node-version: 20
           cache: 'npm'
 
       - name: Install dependencies
+        if: steps.escopo.outputs.rodar == '1'
         run: npm ci
 
       - name: Régua de migrations (versão única + ledger)
+        if: steps.escopo.outputs.rodar == '1'
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

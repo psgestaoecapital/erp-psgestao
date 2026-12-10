@@ -149,6 +149,117 @@ export type NotaRecebidaItemRow = {
   unidade: string | null; quantidade: number | null; valor_unitario: number | null; valor_total: number | null
 }
 
+// ───────────────────────────────────────────────────────────────────────────────────────────────
+// XML da NF-e como FONTE DE VERDADE da DANFE recebida (SPEC rodrigo-manual). As colunas parseadas de
+// erp_nfe_recebidas* não guardam CST/CSOSN, COD.ANP, infAdProd nem infCpl; esses campos vêm do xml_raw,
+// que está salvo inteiro. Parser null-safe por regex (mesmo estilo da rota), sem dependência de lib XML.
+// ───────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Decodifica entidades XML/HTML, inclusive o DUPLO-ESCAPE do provedor (`&amp;amp;` → `&amp;` → `&`). */
+export function decodeXmlEntidades(s: string): string {
+  let out = s
+  for (let i = 0; i < 4 && /&(amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);/i.test(out); i++) {
+    out = out
+      .replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '"')
+      .replace(/&apos;/gi, "'").replace(/&#39;/g, "'")
+      .replace(/&#(\d+);/g, (_m, d) => { try { return String.fromCodePoint(Number(d)) } catch { return _m } })
+      .replace(/&#x([0-9a-fA-F]+);/gi, (_m, h) => { try { return String.fromCodePoint(parseInt(h, 16)) } catch { return _m } })
+      .replace(/&amp;/gi, '&')
+  }
+  return out
+}
+
+/** Texto da PRIMEIRA ocorrência de <nome>…</nome> no trecho, já decodificado (ou null). */
+function tagXml(xml: string, nome: string): string | null {
+  const m = xml.match(new RegExp(`<${nome}>([\\s\\S]*?)</${nome}>`))
+  return m ? (decodeXmlEntidades(m[1].trim()) || null) : null
+}
+const bloco = (xml: string, nome: string): string => xml.match(new RegExp(`<${nome}\\b[^>]*>[\\s\\S]*?</${nome}>`))?.[0] ?? ''
+const endLinha = (e: string) => [tagXml(e, 'xLgr'), tagXml(e, 'nro'), tagXml(e, 'xCpl')].filter(Boolean).join(', ') || null
+
+/** Emitente (fornecedor) a partir do <emit> do XML — nome decodificado e endereço completo. */
+function emitenteDeXml(xml: string): (Partial<Emitente> & { razaoSocial: string }) | null {
+  const emit = bloco(xml, 'emit'); if (!emit) return null
+  const end = bloco(emit, 'enderEmit')
+  return {
+    razaoSocial: tagXml(emit, 'xNome') ?? '',
+    cnpj: tagXml(emit, 'CNPJ') ?? tagXml(emit, 'CPF') ?? null,
+    ie: tagXml(emit, 'IE'),
+    endereco: endLinha(end), bairro: tagXml(end, 'xBairro'), cep: tagXml(end, 'CEP'),
+    municipio: tagXml(end, 'xMun'), uf: tagXml(end, 'UF'), fone: tagXml(end, 'fone'),
+  }
+}
+
+/** Destinatário COMO ESTÁ NO XML (<dest>/<enderDest>) — não o do cadastro. */
+function destDeXml(xml: string): DanfeDados['destinatario'] | null {
+  const dest = bloco(xml, 'dest'); if (!dest) return null
+  const end = bloco(dest, 'enderDest')
+  // Inscrição Estadual do destinatário: a DANFE oficial imprime "ISENTO" quando o destinatário é
+  // não-contribuinte (indIEDest=9) ou quando não há IE no XML; com IE informada, mostra o número.
+  const ieRaw = tagXml(dest, 'IE')
+  const indIEDest = tagXml(dest, 'indIEDest')
+  const ie = (indIEDest === '9' || !ieRaw) ? 'ISENTO' : ieRaw
+  return {
+    nome: tagXml(dest, 'xNome') ?? '',
+    documento: tagXml(dest, 'CNPJ') ?? tagXml(dest, 'CPF') ?? null,
+    ie,
+    endereco: endLinha(end), bairro: tagXml(end, 'xBairro'), cep: tagXml(end, 'CEP'),
+    municipio: tagXml(end, 'xMun'), uf: tagXml(end, 'UF'), fone: tagXml(end, 'fone'),
+  }
+}
+
+/** Itens a partir dos <det> do XML, com O/CST, COD.ANP, info adicional e valor aprox. de tributos por item. */
+function itensDeXml(xml: string): DanfeItem[] {
+  const dets = xml.match(/<det\b[^>]*>[\s\S]*?<\/det>/g) ?? []
+  return dets.map((det) => {
+    const prod = bloco(det, 'prod')
+    const imp = bloco(det, 'imposto')
+    const icms = bloco(imp, 'ICMS')          // escopa só o grupo ICMS: PIS/COFINS/IBSCBS também têm <CST>
+    const comb = bloco(prod, 'comb')
+    const infAd = tagXml(det, 'infAdProd')
+    const codAnp = comb ? tagXml(comb, 'cProdANP') : null
+    const vTotTrib = imp ? tagXml(imp, 'vTotTrib') : null
+    const info = [
+      codAnp ? `COD.ANP ${codAnp}` : '',
+      infAd ?? '',
+      vTotTrib ? `Vl. aprox. tributos R$ ${vTotTrib}` : '',
+    ].filter(Boolean).join(' · ') || null
+    return {
+      codigo: tagXml(prod, 'cProd'),
+      descricao: tagXml(prod, 'xProd') ?? '',
+      ncm: tagXml(prod, 'NCM'),
+      origem: tagXml(icms, 'orig'),
+      cst: tagXml(icms, 'CST') ?? tagXml(icms, 'CSOSN'),
+      cfop: tagXml(prod, 'CFOP'),
+      un: tagXml(prod, 'uCom'),
+      quantidade: num(tagXml(prod, 'qCom')),
+      valorUnitario: num(tagXml(prod, 'vUnCom')),
+      valorTotal: Number(tagXml(prod, 'vProd')) || 0,
+      baseIcms: null, valorIcms: null, valorIpi: null, aliqIcms: null, aliqIpi: null,
+      infoAdicional: info,
+    }
+  })
+}
+
+/** Protocolo de autorização (<protNFe>) do XML. */
+function protocoloDeXml(xml: string): { protocolo: string | null; protocoloDataISO: string | null } {
+  const prot = xml.match(/<protNFe[\s\S]*?<\/protNFe>/)?.[0] ?? ''
+  return { protocolo: tagXml(prot, 'nProt'), protocoloDataISO: tagXml(prot, 'dhRecbto') }
+}
+
+/** Contexto completo extraído do xml_raw da nota recebida (puro, testável). null quando não é um XML de NF-e. */
+export function contextoDanfeDeXmlRecebida(xml: string | null | undefined) {
+  if (typeof xml !== 'string' || !xml.includes('<infNFe')) return null
+  return {
+    emitente: emitenteDeXml(xml),
+    destinatario: destDeXml(xml),
+    itens: itensDeXml(xml),
+    infCpl: tagXml(xml, 'infCpl'),
+    simples: tagXml(bloco(xml, 'emit'), 'CRT') === '1',
+    ...protocoloDeXml(xml),
+  }
+}
+
 /**
  * DANFE da nota RECEBIDA do fornecedor — reusa o MESMO gerador (gerarDanfePdf) do DANFE emitido.
  * Fonte dos dados: o que já foi parseado do XML para o banco (cabeçalho + itens + totais de erp_nfe_recebidas*),
@@ -161,35 +272,48 @@ export function danfeDeNotaRecebida(
   n: NotaRecebidaRow,
   itens: NotaRecebidaItemRow[],
   destinatario: (Partial<Emitente> & { nome?: string; documento?: string | null }) | null,
-  extra: { emitenteEndereco?: Partial<Emitente> | null; protocolo?: string | null; protocoloDataISO?: string | null } = {},
+  extra: { emitenteEndereco?: Partial<Emitente> | null; protocolo?: string | null; protocoloDataISO?: string | null; xmlRaw?: string | null } = {},
 ): DanfeDados {
   const emissao = n.data_emissao ? isoBrasilia(new Date(n.data_emissao)).slice(0, 16) : null
-  const end = extra.emitenteEndereco ?? null
+  // FONTE DE VERDADE: quando a nota tem o XML completo salvo, os campos que as colunas não guardam (CST/CSOSN,
+  // COD.ANP, infAdProd, infCpl, destinatário como está na nota) vêm do xml_raw. Sem XML (nota só resumo/sem F2),
+  // cai no comportamento anterior, com as colunas e o que a rota extraiu em `extra`.
+  const ctx = contextoDanfeDeXmlRecebida(extra.xmlRaw)
+  const endCol = extra.emitenteEndereco ?? null
+  const emitXml = ctx?.emitente ?? null
   const dest = destinatario ?? null
   const valorProdutos = n.valor_produtos ?? (itens ?? []).reduce((a, i) => a + (Number(i.valor_total) || 0), 0)
+  // Destinatário: o do XML (como o fornecedor registrou) tem prioridade; sem XML, o cadastro da minha empresa.
+  const destinatarioDanfe: DanfeDados['destinatario'] = ctx?.destinatario ?? {
+    nome: dest?.nome ?? dest?.razaoSocial ?? '',
+    documento: dest?.documento ?? dest?.cnpj ?? null,
+    ie: dest?.ie ?? null,
+    endereco: dest?.endereco ?? null, bairro: dest?.bairro ?? null, cep: dest?.cep ?? null,
+    municipio: dest?.municipio ?? null, uf: dest?.uf ?? null,
+  }
   return {
     emitente: {
-      razaoSocial: n.emitente_razao ?? '',
-      cnpj: n.emitente_cnpj ?? null,
-      ie: n.emitente_ie ?? null,
+      razaoSocial: emitXml?.razaoSocial || decodeXmlEntidades(n.emitente_razao ?? ''),
+      cnpj: emitXml?.cnpj ?? n.emitente_cnpj ?? null,
+      ie: emitXml?.ie ?? n.emitente_ie ?? null,
       ieSt: null,
-      endereco: end?.endereco ?? null, bairro: end?.bairro ?? null, cep: end?.cep ?? null,
-      municipio: end?.municipio ?? null, uf: end?.uf ?? n.emitente_uf ?? null, fone: end?.fone ?? null, logo: null,
+      endereco: emitXml?.endereco ?? endCol?.endereco ?? null,
+      bairro: emitXml?.bairro ?? endCol?.bairro ?? null,
+      cep: emitXml?.cep ?? endCol?.cep ?? null,
+      municipio: emitXml?.municipio ?? endCol?.municipio ?? null,
+      uf: emitXml?.uf ?? endCol?.uf ?? n.emitente_uf ?? null,
+      fone: emitXml?.fone ?? endCol?.fone ?? null,
+      logo: null,
     },
     numero: n.numero, serie: n.serie,
     // Nota de compra: o fornecedor emitiu uma SAÍDA (tpNF=1). O indicador do DANFE é a visão do EMITENTE.
     tipoOperacao: 1,
-    chave: n.chave_acesso, protocolo: extra.protocolo ?? null,
-    protocoloDataISO: extra.protocoloDataISO ?? null,
+    chave: n.chave_acesso,
+    protocolo: ctx?.protocolo ?? extra.protocolo ?? null,
+    protocoloDataISO: ctx?.protocoloDataISO ?? extra.protocoloDataISO ?? null,
     naturezaOperacao: n.natureza_operacao ?? '',
     dataEmissaoISO: emissao, dataSaidaISO: emissao, horaSaida: emissao ? emissao.slice(11, 16) : null,
-    destinatario: {
-      nome: dest?.nome ?? dest?.razaoSocial ?? '',
-      documento: dest?.documento ?? dest?.cnpj ?? null,
-      ie: dest?.ie ?? null,
-      endereco: dest?.endereco ?? null, bairro: dest?.bairro ?? null, cep: dest?.cep ?? null,
-      municipio: dest?.municipio ?? null, uf: dest?.uf ?? null,
-    },
+    destinatario: destinatarioDanfe,
     totais: {
       baseIcms: n.valor_bc_icms ?? null, valorIcms: n.valor_icms ?? null,
       baseSt: n.valor_bc_st ?? null, valorSt: n.valor_st ?? null,
@@ -199,7 +323,8 @@ export function danfeDeNotaRecebida(
       valorNota: n.valor_total ?? undefined,
     },
     transporte: { modalidade: 9 },
-    itens: (itens ?? []).map((it) => ({
+    // Itens do XML (O/CST, COD.ANP, infAdProd, tributos por item); sem XML, os itens das colunas.
+    itens: ctx?.itens ?? (itens ?? []).map((it) => ({
       codigo: it.codigo_produto ?? null,
       descricao: it.descricao ?? '',
       ncm: it.ncm ?? null,
@@ -211,8 +336,10 @@ export function danfeDeNotaRecebida(
       valorTotal: Number(it.valor_total) || 0,
       baseIcms: null, valorIcms: null, valorIpi: null, aliqIcms: null, aliqIpi: null,
     })),
-    informacoesComplementares: n.observacoes ?? '',
-    simples: undefined,
+    // DADOS ADICIONAIS / Informações Complementares: o infCpl inteiro do XML (tributação monofásica, tributos
+    // aproximados, leituras de bomba). Sem XML, as observações já gravadas.
+    informacoesComplementares: ctx?.infCpl ?? n.observacoes ?? '',
+    simples: ctx?.simples,
   }
 }
 

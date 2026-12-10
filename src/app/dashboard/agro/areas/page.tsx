@@ -8,6 +8,8 @@ import { parseNumBR } from '@/lib/num'
 import { comPrazo, MSG_CARREGAMENTO_FALHOU } from '@/lib/comPrazo'
 import { useEmpresaSelecionada, usePropriedade } from '@/lib/agro/usePecuaria'
 import { erroAmigavel } from '@/lib/erroAmigavel'
+import Modal from '@/components/ui/Modal'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 
 const ESP = '#3D2314'; const BG = '#FAF7F2'; const GOLD = '#C8941A'; const LINE = '#E7DECF'
 const ESP60 = 'rgba(61,35,20,0.6)'; const GREEN = '#5C8D3F'; const RED = '#C44536'
@@ -43,6 +45,9 @@ export default function AreasPropriedadePage() {
   const [base, setBase] = useState<BaseRow[]>([])
   const [msg, setMsg] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // confirmação de exclusão no modal do kit (RD-106: nada de window.confirm)
+  const [excluir, setExcluir] = useState<{ area: Area; emUso: number } | null>(null)
+  const [excluindo, setExcluindo] = useState(false)
 
   // form (capacidade saiu daqui — fonte única é a aba Piquetes/Pecuária · RD-52)
   const vazio = { nome: '', uso: 'pastagem', area_ha: '', business_line_id: '', entra_rateio: true, posse: 'propria', contraparte: '', contrato_ref: '', observacao: '' }
@@ -152,22 +157,26 @@ export default function AreasPropriedadePage() {
     await carregar()
   }
 
-  async function excluirArea(a: Area) {
+  // 1º passo: confere se a área está em uso e abre o modal de confirmação (RD-98 exclusão visível).
+  async function pedirExcluir(a: Area) {
     if (!empresaUnica) return
     // "em uso" = animais/lotes apontando pra esta área (area_atual_id = id). Se em uso, inativar.
     const [an, lo] = await Promise.all([
       supabase.from('erp_pec_animal').select('id', { count: 'exact', head: true }).eq('company_id', empresaUnica).eq('area_atual_id', a.id),
       supabase.from('erp_pec_lote').select('id', { count: 'exact', head: true }).eq('company_id', empresaUnica).eq('area_atual_id', a.id),
     ])
-    const emUso = (an.count ?? 0) + (lo.count ?? 0)
-    const ok = window.confirm(emUso > 0
-      ? `"${a.nome}" está em uso por ${emUso} animal(is)/lote(s). Para não quebrar histórico/rateio, NÃO será excluída — será INATIVADA (some das listagens ativas, sai do rateio). Continuar?`
-      : `Excluir a área "${a.nome}"? Esta ação não pode ser desfeita.`)
-    if (!ok) return
-    setMsg(null)
+    setExcluir({ area: a, emUso: (an.count ?? 0) + (lo.count ?? 0) })
+  }
+
+  // 2º passo: usuário confirmou no modal. Em uso → inativa (preserva histórico/rateio); senão exclui.
+  async function confirmarExcluir() {
+    if (!empresaUnica || !excluir) return
+    const { area: a, emUso } = excluir
+    setExcluindo(true); setMsg(null)
     const { error } = emUso > 0
       ? await supabase.from('erp_propriedade_area').update({ ativo: false }).eq('id', a.id).eq('company_id', empresaUnica)
       : await supabase.from('erp_propriedade_area').delete().eq('id', a.id).eq('company_id', empresaUnica)
+    setExcluindo(false); setExcluir(null)
     if (error) setMsg(erroAmigavel(error))
     else { setMsg(emUso > 0 ? `"${a.nome}" inativada (estava em uso).` : `"${a.nome}" excluída.`); await carregar() }
   }
@@ -200,15 +209,15 @@ export default function AreasPropriedadePage() {
           <div style={card}>
             <div style={{ fontWeight: 700, marginBottom: 10 }}>{editId ? 'Editar área' : 'Nova área'}</div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px,1fr))', gap: 10 }}>
-              <label style={lbl}>Nome<input style={inp} value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></label>
-              <label style={lbl}>Uso<select style={inp} value={f.uso} onChange={(e) => setF({ ...f, uso: e.target.value })}>{USOS.map((u) => <option key={u} value={u}>{u}</option>)}</select></label>
-              <label style={lbl}>Hectares<input style={inp} value={f.area_ha} onChange={(e) => setF({ ...f, area_ha: e.target.value })} placeholder="0,00" /></label>
-              <label style={lbl}>Linha de negócio<select style={inp} value={f.business_line_id} onChange={(e) => setF({ ...f, business_line_id: e.target.value })}><option value="">— não alocada (comum) —</option>{bls.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
-              <label style={lbl}>Posse<select style={inp} value={f.posse} onChange={(e) => setF({ ...f, posse: e.target.value })}>{POSSES.map((p) => <option key={p} value={p}>{p}</option>)}</select></label>
-              {f.posse !== 'propria' && <label style={lbl}>Contraparte<input style={inp} value={f.contraparte} onChange={(e) => setF({ ...f, contraparte: e.target.value })} /></label>}
-              {f.posse !== 'propria' && <label style={lbl}>Contrato ref<input style={inp} value={f.contrato_ref} onChange={(e) => setF({ ...f, contrato_ref: e.target.value })} /></label>}
-              <label style={{ ...lbl, gridColumn: '1 / -1' }}>Observação<input style={inp} value={f.observacao} onChange={(e) => setF({ ...f, observacao: e.target.value })} placeholder="opcional" /></label>
-              <label style={{ ...lbl, display: 'flex', alignItems: 'center', gap: 6, marginTop: 18 }}><input type="checkbox" checked={f.entra_rateio} onChange={(e) => setF({ ...f, entra_rateio: e.target.checked })} /> Entra no rateio</label>
+              <label style={lbl}>Nome <AjudaCampo chave="agro.areas.nome" /><input style={inp} value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></label>
+              <label style={lbl}>Uso <AjudaCampo chave="agro.areas.uso" /><select style={inp} value={f.uso} onChange={(e) => setF({ ...f, uso: e.target.value })}>{USOS.map((u) => <option key={u} value={u}>{u}</option>)}</select></label>
+              <label style={lbl}>Hectares <AjudaCampo chave="agro.areas.area_ha" /><input style={inp} value={f.area_ha} onChange={(e) => setF({ ...f, area_ha: e.target.value })} placeholder="0,00" /></label>
+              <label style={lbl}>Linha de negócio <AjudaCampo chave="agro.areas.business_line_id" /><select style={inp} value={f.business_line_id} onChange={(e) => setF({ ...f, business_line_id: e.target.value })}><option value="">— não alocada (comum) —</option>{bls.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
+              <label style={lbl}>Posse <AjudaCampo chave="agro.areas.posse" /><select style={inp} value={f.posse} onChange={(e) => setF({ ...f, posse: e.target.value })}>{POSSES.map((p) => <option key={p} value={p}>{p}</option>)}</select></label>
+              {f.posse !== 'propria' && <label style={lbl}>Contraparte <AjudaCampo chave="agro.areas.contraparte" /><input style={inp} value={f.contraparte} onChange={(e) => setF({ ...f, contraparte: e.target.value })} /></label>}
+              {f.posse !== 'propria' && <label style={lbl}>Contrato ref <AjudaCampo chave="agro.areas.contrato_ref" /><input style={inp} value={f.contrato_ref} onChange={(e) => setF({ ...f, contrato_ref: e.target.value })} /></label>}
+              <label style={{ ...lbl, gridColumn: '1 / -1' }}>Observação <AjudaCampo chave="agro.areas.observacao" /><input style={inp} value={f.observacao} onChange={(e) => setF({ ...f, observacao: e.target.value })} placeholder="opcional" /></label>
+              <label style={{ ...lbl, display: 'flex', alignItems: 'center', gap: 6, marginTop: 18 }}><input type="checkbox" checked={f.entra_rateio} onChange={(e) => setF({ ...f, entra_rateio: e.target.checked })} /> Entra no rateio <AjudaCampo chave="agro.areas.entra_rateio" /></label>
             </div>
             {f.uso === 'pastagem' && (
               <div style={{ fontSize: 11.5, color: ESP60, marginTop: 8, background: '#FBF7EF', border: `1px solid ${LINE}`, borderRadius: 6, padding: '6px 10px' }}>
@@ -226,7 +235,7 @@ export default function AreasPropriedadePage() {
 
             {/* atribuição em lote — destrava alocar dezenas de áreas de uma vez */}
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10, padding: 10, background: '#FBF7EF', border: `1px solid ${LINE}`, borderRadius: 8 }}>
-              <span style={{ fontSize: 12, color: ESP60 }}>Selecionar por uso:</span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, color: ESP60 }}>Selecionar por uso: <AjudaCampo chave="agro.areas.selecionar_por_uso" /></span>
               {USOS.filter((u) => areas.some((a) => a.uso === u && a.ativo)).map((u) => (
                 <button key={u} onClick={() => selecTodas(areas.filter((a) => a.uso === u && a.ativo).map((a) => a.id), true)} style={{ ...chip, background: '#EDE5D6', color: ESP }}>
                   todas {u}
@@ -234,10 +243,13 @@ export default function AreasPropriedadePage() {
               ))}
               <span style={{ flex: 1 }} />
               <b style={{ fontSize: 12, color: selec.size ? ESP : ESP60 }}>{selec.size} selecionada(s)</b>
-              <select style={{ ...inp, width: 200, marginTop: 0 }} value={blLote} onChange={(e) => setBlLote(e.target.value)}>
-                <option value="">— não alocada (comum) —</option>
-                {bls.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-              </select>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                <AjudaCampo chave="agro.areas.atribuir_lote" />
+                <select style={{ ...inp, width: 200, marginTop: 0 }} value={blLote} onChange={(e) => setBlLote(e.target.value)}>
+                  <option value="">— não alocada (comum) —</option>
+                  {bls.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                </select>
+              </label>
               <button onClick={() => void atribuirLoteBL()} disabled={busy || selec.size === 0} style={{ ...btnPri, opacity: selec.size === 0 ? 0.5 : 1 }}>
                 Atribuir linha aos {selec.size} selecionados
               </button>
@@ -248,10 +260,13 @@ export default function AreasPropriedadePage() {
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                 <thead><tr style={{ color: ESP60, textAlign: 'left' }}>
                   <th style={{ ...th, textAlign: 'center' }}>
-                    <input type="checkbox"
-                      checked={nAtivas > 0 && areas.filter((a) => a.ativo).every((a) => selec.has(a.id))}
-                      onChange={(e) => selecTodas(areas.filter((a) => a.ativo).map((a) => a.id), e.target.checked)}
-                      aria-label="Selecionar todas" />
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <input type="checkbox"
+                        checked={nAtivas > 0 && areas.filter((a) => a.ativo).every((a) => selec.has(a.id))}
+                        onChange={(e) => selecTodas(areas.filter((a) => a.ativo).map((a) => a.id), e.target.checked)}
+                        aria-label="Selecionar todas" />
+                      <AjudaCampo chave="agro.areas.selecionar" />
+                    </span>
                   </th>
                   <th style={th}>Nome</th><th style={th}>Uso</th><th style={{ ...th, textAlign: 'right' }}>ha</th><th style={th}>Linha</th><th style={th}>Posse</th><th style={{ ...th, textAlign: 'center' }}>Rateio</th><th style={th}></th>
                 </tr></thead>
@@ -272,7 +287,7 @@ export default function AreasPropriedadePage() {
                           {a.ativo ? (
                             <>
                               <button onClick={() => editar(a)} style={linkBtn}>editar</button>
-                              <button onClick={() => void excluirArea(a)} style={{ ...linkBtn, color: '#C44536' }}>excluir</button>
+                              <button onClick={() => void pedirExcluir(a)} style={{ ...linkBtn, color: RED }}>excluir</button>
                             </>
                           ) : (
                             <button onClick={() => void reativarArea(a)} style={linkBtn}>reativar</button>
@@ -294,13 +309,15 @@ export default function AreasPropriedadePage() {
         {/* coluna direita: config + painel de rateio calculado */}
         <div style={{ position: 'sticky', top: 16 }}>
           <div style={card}>
-            <div style={{ fontWeight: 700, marginBottom: 10 }}>Driver do rateio</div>
-            <select style={inp} value={driver} onChange={(e) => void salvarConfig(e.target.value, incluirImprod)}>
-              {DRIVERS.map((d) => <option key={d} value={d}>{d === 'area' ? 'Área (ha)' : d === 'ua' ? 'UA (unidade animal)' : d === 'receita' ? 'Receita' : d === 'headcount' ? 'Headcount' : 'Manual'}</option>)}
-            </select>
+            <label style={{ display: 'block' }}>
+              <div style={{ fontWeight: 700, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 4 }}>Driver do rateio <AjudaCampo chave="agro.areas.driver" /></div>
+              <select style={inp} value={driver} onChange={(e) => void salvarConfig(e.target.value, incluirImprod)}>
+                {DRIVERS.map((d) => <option key={d} value={d}>{d === 'area' ? 'Área (ha)' : d === 'ua' ? 'UA (unidade animal)' : d === 'receita' ? 'Receita' : d === 'headcount' ? 'Headcount' : 'Manual'}</option>)}
+              </select>
+            </label>
             <label style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 10, fontSize: 12, color: ESP60 }}>
               <input type="checkbox" checked={incluirImprod} onChange={(e) => void salvarConfig(driver, e.target.checked)} disabled={driver !== 'area'} />
-              Incluir área improdutiva (reserva/APP/infra)
+              Incluir área improdutiva (reserva/APP/infra) <AjudaCampo chave="agro.areas.incluir_improdutiva" />
             </label>
           </div>
 
@@ -323,6 +340,29 @@ export default function AreasPropriedadePage() {
           </div>
         </div>
       </div>
+
+      <Modal
+        open={!!excluir}
+        onClose={() => { if (!excluindo) setExcluir(null) }}
+        title={excluir && excluir.emUso > 0 ? 'Inativar área em uso' : 'Excluir área'}
+        footer={excluir && (
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+            <button type="button" onClick={() => setExcluir(null)} disabled={excluindo} style={btnSec}>Cancelar</button>
+            <button type="button" onClick={() => void confirmarExcluir()} disabled={excluindo}
+              style={{ ...btnPri, background: RED, color: 'var(--ps-superficie)', opacity: excluindo ? 0.6 : 1 }}>
+              {excluindo ? 'Processando…' : excluir.emUso > 0 ? 'Inativar área' : 'Excluir área'}
+            </button>
+          </div>
+        )}
+      >
+        {excluir && (
+          <div style={{ fontSize: 13, color: ESP }}>
+            {excluir.emUso > 0
+              ? <>A área <b>&quot;{excluir.area.nome}&quot;</b> está em uso por <b>{excluir.emUso}</b> animal(is)/lote(s). Para não quebrar histórico e rateio, ela <b>não será excluída</b> — será <b>inativada</b> (sai das listagens ativas e do rateio).</>
+              : <>Excluir a área <b>&quot;{excluir.area.nome}&quot;</b>? Esta ação não pode ser desfeita.</>}
+          </div>
+        )}
+      </Modal>
     </div>
   )
 }
