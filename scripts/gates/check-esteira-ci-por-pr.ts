@@ -34,6 +34,7 @@ const concTopo = (s: string) => { const m = s.match(/^concurrency:\s*\n((?: {2}.
 const EXCECOES: Record<string, string> = {
   'fila-merge.yml': 'mergeia/atualiza PRs — cancelar no meio deixaria merge/update-branch pela metade (grupo serial próprio)',
   'registrar-entrega.yml': 'grava o ledger erp_dev_entrega — cancelar perderia o evento (grupo sem cancelamento)',
+  'prova-migration-pr.yml': 'faz `supabase db dump` da PRODUÇÃO — cancelar no meio deixa a sessão do dump órfã segurando ~1.500 travas e derruba o deploy-migrations (Eng. Chefe 10/12, main vermelha 14:57Z)',
   'aceitacao-etiqueta.yml': 're-roda a aceitação do head ao etiquetar (escreve estado de run)',
 }
 
