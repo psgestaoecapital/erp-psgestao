@@ -23,6 +23,14 @@ import Modal from '@/components/ui/Modal'
 const ESTRUT = 'var(--ps-texto)'; const SURF = 'var(--ps-superficie)'; const DOURADO = 'var(--ps-destaque)'
 const BORDA = 'var(--ps-borda)'; const TEXTM = 'var(--ps-texto-suave)'; const GREEN = 'var(--ps-verde)'; const RED = 'var(--ps-vermelho)'
 const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+// Quantos lançamentos a tabela carrega por vez (os mais recentes). O cartão mostra o recorte contra o total.
+const TS_LIMITE = 50
+// Data em pt-BR (dd/mm/aaaa). Parse por partes do 'YYYY-MM-DD' para não deslocar o dia por fuso (new Date('YYYY-MM-DD') é UTC).
+const fmtData = (d: string | null | undefined) => {
+  if (!d) return '—'
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d)
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : d
+}
 
 type JobOpt = { id: string; titulo: string; numero: string | null }
 type MembroOpt = { id: string; nome: string; custo_hora: number | null }
@@ -41,6 +49,9 @@ type AutoDia = { total: number; linhas: AutoLinha[] }
 // apontamento confirmado (origem='confirmada') em 1 toque. ja_lancado marca o que a pessoa já lançou à mão.
 type FechJob = { job_id: string; numero: string | null; titulo: string | null; horas_sugerida: number; ja_lancado: boolean }
 type Fechamento = { jobs: FechJob[]; total_sugerida: number }
+// Tempo padrão por serviço/etapa (req de05cacd): mediana das etapas concluídas nas últimas 4 semanas (fn_pm_servico_etapa_tempo_padrao).
+type EtapaPadrao = { servico_etapa_id: string; nome: string; ordem: number; amostras: number; tempo_padrao_horas: number | null; media_horas: number | null; maduro: boolean }
+type ServicoPadrao = { servico_id: string; servico_nome: string; etapas: EtapaPadrao[] }
 // Tempo por etapa (fatia D · requisito dfccf434): o tempo de calendário de cada etapa é medido SOZINHO pela mudança de
 // situação do job (quando entrou e saiu de cada etapa), via fn_pm_tempo_etapa_pessoa (lê agency_job_status_hist).
 // LGPD: a RPC já limita o não-admin a si mesmo (auth.uid()); o gestor vê a equipe. Só leitura.
@@ -87,16 +98,23 @@ export default function ApontamentoHorasPage() {
   const [autoDia, setAutoDia] = useState<AutoDia | null>(null)
   const [fechamento, setFechamento] = useState<Fechamento | null>(null)
   const [tempoEtapa, setTempoEtapa] = useState<EtapaAgg[] | null>(null)
+  // req de05cacd (tela 135): tempo padrão próprio da agência por serviço e etapa, aprendido nas últimas 4 semanas
+  // (mediana das etapas concluídas). Só leitura (fn_pm_servico_etapa_tempo_padrao, guarda de empresa).
+  const [tempoPadrao, setTempoPadrao] = useState<ServicoPadrao[] | null>(null)
+  // A tabela mostra só os LIMITE mais recentes; guardamos o total para o cartão deixar o recorte honesto ("últimos N de TOTAL").
+  const [totalLancamentos, setTotalLancamentos] = useState<number | null>(null)
 
   const carregar = async () => {
     if (!empresa) { setLoading(false); return }
     setLoading(true)
-    const [j, e, t, c] = await Promise.all([
+    const [j, e, t, c, tot] = await Promise.all([
       supabase.from('agency_jobs').select('id, titulo, numero').eq('company_id', empresa).is('excluido_em', null).order('created_at', { ascending: false }),
       supabase.from('agency_equipe').select('id, nome').eq('company_id', empresa).eq('ativo', true).order('nome'),
-      supabase.from('agency_timesheet').select('id, job_id, data, horas, descricao, user_id, etapa_tipo, origem, confianca').eq('company_id', empresa).is('excluido_em', null).order('data', { ascending: false }).limit(50),
+      supabase.from('agency_timesheet').select('id, job_id, data, horas, descricao, user_id, etapa_tipo, origem, confianca').eq('company_id', empresa).is('excluido_em', null).order('data', { ascending: false }).limit(TS_LIMITE),
       carregarCustosEquipe(supabase, empresa),
+      supabase.from('agency_timesheet').select('id', { count: 'exact', head: true }).eq('company_id', empresa).is('excluido_em', null),
     ])
+    setTotalLancamentos(typeof tot.count === 'number' ? tot.count : null)
     // LGPD (20261005180000): custo por apontamento é custo por pessoa — só quem vê salário recebe (fn_pm_timesheet_custos)
     const custosTs = new Map<string, number>()
     if (c.podeVer) {
@@ -146,6 +164,10 @@ export default function ApontamentoHorasPage() {
     }
     const etapas = Array.from(aggEtapa.entries()).map(([status, horas]) => ({ status, horas })).filter((e) => e.horas > 0).sort((a, b) => b.horas - a.horas)
     setTempoEtapa(etapas)
+    // Tempo padrão por serviço/etapa (req de05cacd): aprendido nas últimas 4 semanas (mediana), só leitura.
+    const { data: tp } = await supabase.rpc('fn_pm_servico_etapa_tempo_padrao', { p_company_id: empresa, p_semanas: 4, p_min_amostras: 4 })
+    const tpr = tp as { ok?: boolean; servicos?: ServicoPadrao[] } | null
+    setTempoPadrao(tpr?.ok ? (tpr.servicos ?? []) : [])
     setLoading(false)
   }
   useEffect(() => { void carregar() }, [empresa]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -420,7 +442,10 @@ export default function ApontamentoHorasPage() {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px,1fr))', gap: 10, marginBottom: 14 }}>
           <Kpi l="Horas (últimas)" v={totalHorasMes.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} ajuda="pm.apontamento.kpi_horas" />
           {podeVerCusto && <Kpi l="Custo apontado" v={brl(custoMes)} ajuda="pm.apontamento.kpi_custo" />}
-          <Kpi l="Lançamentos" v={String(linhas.length)} sub={ruidoCount > 0 ? `${linhas.length - ruidoCount} reais · ${ruidoCount} de ruído` : undefined} ajuda="pm.apontamento.kpi_lancamentos" />
+          <Kpi l="Lançamentos" v={String(linhas.length)} sub={[
+            totalLancamentos != null && totalLancamentos > linhas.length ? `últimos ${linhas.length} de ${totalLancamentos.toLocaleString('pt-BR')}` : null,
+            ruidoCount > 0 ? `${linhas.length - ruidoCount} reais · ${ruidoCount} de ruído` : null,
+          ].filter(Boolean).join(' · ') || undefined} ajuda="pm.apontamento.kpi_lancamentos" />
         </div>
 
         {/* Relógio automático (fatia A + D): tempo medido pelo sistema hoje, sem clique, com a origem do dado. Só leitura. */}
@@ -503,6 +528,37 @@ export default function ApontamentoHorasPage() {
           </section>
           )
         })()}
+        {/* Tempo padrão por serviço e etapa (req de05cacd): a agência aprende o seu próprio tempo padrão pela
+            mediana das etapas concluídas nas últimas 4 semanas — sem ninguém digitar. Só leitura. */}
+        {!loading && tempoPadrao && tempoPadrao.length > 0 && (
+          <section data-testid="apont-tempo-padrao" style={{ background: SURF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: '12px 14px', marginBottom: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+              <span style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700 }}>Tempo padrão por serviço e etapa (aprendido · 4 semanas)</span>
+              <AjudaCampo chave="pm.apontamento.tempo_padrao" />
+            </div>
+            <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginBottom: 8 }}>A agência aprende o próprio tempo padrão pela mediana das etapas concluídas nas últimas 4 semanas. A etapa com menos de 4 amostras ainda está aprendendo.</div>
+            <div style={{ display: 'grid', gap: 12 }}>
+              {tempoPadrao.map((s) => (
+                <div key={s.servico_id}>
+                  <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: ESTRUT, marginBottom: 6 }}>{s.servico_nome}</div>
+                  <div style={{ display: 'grid', gap: 4 }}>
+                    {s.etapas.map((e) => (
+                      <div key={e.servico_etapa_id} style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 'var(--ps-fs-sm)' }}>
+                        <span style={{ color: ESTRUT, flexShrink: 0, minWidth: 140 }}>{e.nome}</span>
+                        <span style={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
+                          <b>{Number(e.tempo_padrao_horas ?? 0).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}h</b>
+                        </span>
+                        <span style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs)' }}>
+                          {e.maduro ? `${e.amostras} medições` : `aprendendo (${e.amostras}/4)`}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
         {!loading && linhasVis.length > 0 && (
           <section data-testid="apont-por-job" style={{ background: SURF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: '12px 14px', marginBottom: 14 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
@@ -591,7 +647,7 @@ export default function ApontamentoHorasPage() {
                     const ruido = ehRuido(l)
                     return (
                     <tr key={l.id} style={{ borderTop: `1px solid ${BORDA}`, opacity: ruido ? 0.6 : 1 }}>
-                      <Td>{l.data}</Td>
+                      <Td>{fmtData(l.data)}</Td>
                       <Td>{job
                         ? <>{job.titulo}{job.numero ? <span style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs)' }}> · {job.numero}</span> : null}</>
                         : <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: TEXTM, border: `1px dashed ${BORDA}`, borderRadius: 999, padding: '2px 8px' }}>sem job vinculado</span>}</Td>
