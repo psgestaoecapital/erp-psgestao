@@ -56,10 +56,12 @@ jobs:
       # informativa) — a #8333 publicou 2 campos sem "?" e deixou a main vermelha por ~1h10 (conserto #8345). Aqui, ANTES
       # do merge e sem runner novo (mesmo job, depois do npm ci que já existe; segundos), rodam só as duas réguas que
       # olham texto de tela: RD-95 ("?" em campo NOVO/ALTERADO da PR) e RD-100 (nome de terceiro em texto visível).
+      # Eng. Chefe 10/12: + formato da chave de ajuda (grupo.campo) nas migrations e telas — as #8347 e #8357 quebraram o
+      # deploy-migrations da main (erp_ajuda_campo_chave_check) e seguraram todas as migrations da fila.
       # Falha = build-pr vermelho = a fila não publica. As outras ~90 regras continuam só na main.
       # A base é a main do commit de merge (HEAD^1): o gate do RD-95 usa o merge-base com origin/main.
       # Sem commit de merge (2 pais), FALHA (fail-closed) — nunca passa sem ter conferido.
-      - name: Regras rápidas de tela (RD-95 "?" e RD-100 nome de terceiro)
+      - name: Regras rápidas de tela (RD-95 "?", RD-100 nome de terceiro, formato da chave de ajuda)
         run: |
           set -euo pipefail
           if ! git rev-parse -q --verify 'HEAD^2' > /dev/null; then
@@ -71,5 +73,6 @@ jobs:
           echo "$out"
           if grep -q 'não rodou' <<< "$out"; then echo "::error::RD-95 não conseguiu comparar com a base"; exit 1; fi
           npx tsx scripts/gates/check-sem-nome-de-terceiros-ui.ts || { echo "::error::RD-100: nome de sistema de terceiro em texto visível"; exit 1; }
+          npx tsx scripts/gates/check-ajuda-chave-formato.ts || { echo "::error::chave de ajuda fora do formato grupo.campo (erp_ajuda_campo_chave_check quebraria o deploy-migrations)"; exit 1; }
       - name: next build (compilação — a mesma validação que rodava no preview da Vercel)
         run: npx next build
