@@ -30,10 +30,23 @@ const SISTEMA = new Set(['74cf7dfa-4af5-4ef5-bd58-6a2166ea4cfa'])
 // que é travada na DEMO indústria (c constant uuid := 'b0700000-…005' + is_demo IS TRUE, recusa qualquer
 // outra empresa). Não há dado de empresa real: a guarda já é por constante DEMO, mais forte que a de
 // existência. Allowlist estreita (só estes ids de turno conhecidos), sem afrouxar a proteção de empresa real.
+// Falso-positivo (tela 135 P&M): 20261204190545_pm_tela135_seed_tempo_padrao_demo.sql declara
+// v_servico constant uuid := '55af32b9-…' — id do SERVIÇO "Post feed" (agency_servico) da DEMO P&M
+// (b0700000-…0002), usado só como servico_id, NUNCA como company_id. Confirmado no banco: o uuid
+// NÃO está em companies e É agency_servico da DEMO P&M (is_demo = true). A função já é travada por
+// is_demo (IF NOT COALESCE(v_is_demo,false) THEN RETURN) E pela existência do serviço nessa DEMO
+// (IF NOT EXISTS … agency_servico … THEN RETURN), então v_servico só é escrito dentro da DEMO.
+// Allowlist estreita (só este id de serviço conhecido), sem afrouxar a proteção de empresa real.
 const CATALOGO_DEMO = new Set([
   'dede0005-0000-4000-a000-000000001201',
   'dede0005-0000-4000-a000-000000001202',
   'dede0005-0000-4000-a000-000000001203',
+  '55af32b9-7b65-4ff6-ab2f-410d348a8d98',
+  // v_job constant uuid := '8d0fe1cd-…' (20261212051045, #8369, P&M tela 134 SÓ-DEMO): id do JOB (agency_jobs) da DEMO
+  // P&M (b0700000-…0002), usado só como job_id, NUNCA como company_id. Confirmado no banco (Eng. Chefe 10/12 06:10Z):
+  // agency_jobs.id = 8d0fe1cd… → company_id b0700000-…0002, is_demo = true. A migration já pula se a empresa não é DEMO
+  // ou o job não é dela (IF NOT EXISTS … companies JOIN agency_jobs … is_demo … THEN RETURN). Allowlist estreita.
+  '8d0fe1cd-1bee-4de8-9546-f3a049ad7bb4',
 ])
 
 export function faltaGuarda(sql: string): string[] {

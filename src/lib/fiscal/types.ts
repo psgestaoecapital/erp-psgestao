@@ -170,6 +170,13 @@ export interface NFeProdutoItem {
   // cadastro do produto (tabela SIMP da ANP); ufCons é a UF do destinatário na emissão ("EX" p/ exterior).
   // Disparado no builder quando o NCM começa com 2710.
   comb?: { cProdANP?: number; descANP?: string; ufCons?: string }
+  // RD-107 · NT 2026.008 (PL_010i v1.02) · vUnComLiq: valor unitário SEM tributos, já informado pela
+  // origem (texto decimal, até 10 casas). Opcional; ausente = a nota sai sem vUnComLiq/vProdLiq, como hoje.
+  // Nunca preencher com zero de enfeite. Montado por src/lib/fiscal/rtcValorLiquido.ts.
+  valorLiquidoUnitario?: string | null
+  // RD-107 · NT 2026.005 (I17d cAtivSN): código de atividade do Simples do item ('01','02','03','04','90'), do
+  // cadastro do produto. Só presente quando o emitente é do Simples e o produto tem o código. Ausente = não vai.
+  codigoAtividadeSimples?: string | null
 }
 
 export interface NFeRequest {
@@ -179,6 +186,12 @@ export interface NFeRequest {
   // #9787 · tpNF: 1 = saída (padrão: venda) · 0 = entrada (nota própria de entrada da revenda — compra PF/PJ, troca).
   // Ausente = 1 (comportamento atual). Mapeado para `tipo_documento` no payload Focus.
   tipoOperacao?: 0 | 1
+  // RD-107 · NT 2026.005 (C21a tpRegimeIBSCBS, 1..4): declarado pela empresa; ausente = a tag não vai.
+  // Montado por src/lib/fiscal/rtcTpRegimeIbsCbs.ts.
+  regimeApuracaoIbsCbs?: 1 | 2 | 3 | 4
+  // RD-107 · NT 2025.002 v1.60 grupo VD (VD01/VD03): chaves das NF-e de antecipação de pagamento abatidas por esta nota.
+  // O provedor só aceita hoje na raiz (grupo do cabeçalho, aceito até BC01-10 em 26/04/2027). Ausente = não vai.
+  chavesAntecipacao?: string[]
   emitente: {
     cnpj: string
     razaoSocial: string
@@ -216,6 +229,9 @@ export interface NFeRequest {
   // fiscal-devolucao-compra-v1: chave 44 digitos da NF-e original
   // (usado em finalidade='devolucao'/'ajuste' · grupo NFref/refNFe)
   chaveReferenciada?: string
+  // RD-107 · NT 2025.002 v1.60 B25d (cIndOp) + F01 (retirada). Escolha MANUAL na emissão (só 010104/010105, só NF-e 55,
+  // local de retirada obrigatório). Ausente = nota como antes. Ver src/lib/fiscal/rtcIndOp.ts.
+  operacaoFornecimento?: import('./rtcIndOp').OperacaoFornecimento
   // Totais que compõem o valor da nota ALÉM dos produtos. Lei Kandir: o FRETE entra na base do ICMS,
   // então a devolução precisa declará-los para o total (vNF) bater com a base do ICMS. Ex.: produtos
   // 370 + frete 55 = total 425 = base ICMS. total = produtos + frete + seguro + outras − desconto.

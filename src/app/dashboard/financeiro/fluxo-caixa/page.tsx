@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
+import { RodapeMutuo } from '@/components/financeiro/RodapeMutuo'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import PSGCMetric from '@/components/psgc/PSGCMetric'
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
@@ -564,6 +565,7 @@ export default function FluxoCaixaPage() {
           .fc-cards { display: block; }
         }
       `}</style>
+      <RodapeMutuo />
     </div>
   )
 }

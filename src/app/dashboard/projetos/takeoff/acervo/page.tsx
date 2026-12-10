@@ -102,6 +102,9 @@ export default function AcervoTakeoffPage() {
   const [pagina, setPagina] = useState(1)
   const [excluindo, setExcluindo] = useState<string | null>(null)
   const [baixando, setBaixando] = useState<string | null>(null)
+  // RD-106: motivo da exclusão em modal do padrão PS (nunca window.prompt do navegador).
+  const [excluirPlanta, setExcluirPlanta] = useState<PlantaAcervo | null>(null)
+  const [motivoExcluir, setMotivoExcluir] = useState('')
   // nome de quem enviou/analisou (id → nome), resolvido em uma busca extra; vazio se o banco não liberar
   const [autores, setAutores] = useState<Record<string, string>>({})
   const nomeAutor = (id: string | null) => (id ? autores[id] ?? null : null)
@@ -109,14 +112,16 @@ export default function AcervoTakeoffPage() {
   // Excluir planta do acervo: exclusão rastreável (soft-delete + quem + motivo + audit_log) pela RPC
   // fn_takeoff_planta_excluir, que também barra planta já confirmada (virou orçamento). A lista já filtra
   // deleted_at IS NULL, então basta remover o item localmente ao confirmar.
-  const excluir = async (p: PlantaAcervo) => {
-    const motivo = window.prompt(`Excluir a planta "${p.nome}"? Ela vai para a lixeira e fica auditável (quem, quando e por quê). Informe o motivo da exclusão:`)
-    if (motivo === null) return
-    if (motivo.trim().length < 3) { setErro('Informe o motivo da exclusão (mínimo 3 letras).'); return }
+  const excluir = async () => {
+    const p = excluirPlanta
+    if (!p) return
+    const motivo = motivoExcluir.trim()
+    if (motivo.length < 3) { setErro('Informe o motivo da exclusão (mínimo 3 letras).'); return }
     setExcluindo(p.id); setErro(null)
-    const { error } = await supabase.rpc('fn_takeoff_planta_excluir', { p_planta_id: p.id, p_motivo: motivo.trim() })
+    const { error } = await supabase.rpc('fn_takeoff_planta_excluir', { p_planta_id: p.id, p_motivo: motivo })
     setExcluindo(null)
     if (error) { setErro('Não foi possível excluir a planta. Tente novamente.'); return }
+    setExcluirPlanta(null); setMotivoExcluir('')
     setPlantas((prev) => prev.filter((x) => x.id !== p.id))
   }
 
@@ -416,7 +421,7 @@ export default function AcervoTakeoffPage() {
                     <AjudaCampo chave="hub.takeoff.acervo.reabrir" />
                     {p.orcamento_id && (
                       <>
-                        <Link href={`/dashboard/orcamentos?id=${p.orcamento_id}`} data-testid="acervo-ver-orcamento" style={acaoLink}>
+                        <Link href={`/dashboard/projetos/orcamentos?id=${p.orcamento_id}`} data-testid="acervo-ver-orcamento" style={acaoLink}>
                           <Receipt size={13} /> Ver orçamento
                         </Link>
                         <AjudaCampo chave="hub.takeoff.acervo.ver_orcamento" />
@@ -439,7 +444,7 @@ export default function AcervoTakeoffPage() {
                     <button
                       type="button"
                       disabled={excluindo === p.id}
-                      onClick={() => void excluir(p)}
+                      onClick={() => { setExcluirPlanta(p); setMotivoExcluir('') }}
                       data-testid="acervo-excluir"
                       style={{ background: 'transparent', border: 'none', color: '#B91C1C', fontSize: 12, fontWeight: 600, cursor: excluindo === p.id ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5, minHeight: 32 }}
                     >
@@ -466,6 +471,23 @@ export default function AcervoTakeoffPage() {
           </div>
         )}
       </div>
+
+      {excluirPlanta && (
+        <div onClick={() => { if (!excluindo) { setExcluirPlanta(null); setMotivoExcluir('') } }} style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.45)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }} data-testid="acervo-excluir-modal">
+          <div onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" style={{ background: '#fff', borderRadius: 14, width: '100%', maxWidth: 440, padding: 20, border: `1px solid ${LINE}`, boxShadow: '0 20px 60px rgba(61,35,20,0.28)' }}>
+            <div style={{ fontSize: 16, fontWeight: 700, color: ESP, marginBottom: 8 }}>Excluir a planta &ldquo;{excluirPlanta.nome}&rdquo;?</div>
+            <div style={{ fontSize: 13.5, color: ESP60, lineHeight: 1.5, marginBottom: 12 }}>Ela vai para a lixeira e fica auditável (quem, quando e por quê). Planta já confirmada (que virou orçamento) não pode ser excluída.</div>
+            <label style={{ display: 'block', marginBottom: 16 }}>
+              <span style={{ display: 'block', fontSize: 11, color: ESP60, fontWeight: 700, marginBottom: 4 }}>Motivo da exclusão * (mín. 3 letras)<AjudaCampo chave="hub.takeoff.acervo.excluir_motivo" /></span>
+              <textarea autoFocus value={motivoExcluir} onChange={(e) => setMotivoExcluir(e.target.value)} placeholder="Ex.: planta duplicada, enviada por engano…" data-testid="acervo-excluir-motivo" style={{ width: '100%', minHeight: 60, padding: '10px 12px', border: `1px solid ${LINE}`, borderRadius: 8, fontSize: 13, color: ESP, background: '#fff', boxSizing: 'border-box', resize: 'vertical' }} />
+            </label>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button type="button" onClick={() => { setExcluirPlanta(null); setMotivoExcluir('') }} disabled={!!excluindo} style={{ padding: '9px 14px', borderRadius: 8, border: `1px solid ${LINE}`, background: '#fff', color: ESP60, fontSize: 13, fontWeight: 700, cursor: 'pointer' }} data-testid="acervo-excluir-voltar">Voltar</button>
+              <button type="button" onClick={() => void excluir()} disabled={!!excluindo || motivoExcluir.trim().length < 3} style={{ padding: '9px 14px', borderRadius: 8, border: 'none', background: '#B91C1C', color: '#fff', fontSize: 13, fontWeight: 700, cursor: (!!excluindo || motivoExcluir.trim().length < 3) ? 'not-allowed' : 'pointer', opacity: (!!excluindo || motivoExcluir.trim().length < 3) ? 0.5 : 1 }} data-testid="acervo-excluir-confirmar">{excluindo ? 'Excluindo…' : 'Excluir planta'}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

@@ -7,7 +7,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Filter, Printer, Download, Trash2, RotateCcw, Play, Paperclip, Link2, MessageCircle, Star, X, Undo2, Sparkles, ListChecks, Copy, Users, Plus, AlertTriangle, Maximize2, Minimize2, Upload } from "lucide-react";
+import { Filter, Printer, Download, Trash2, RotateCcw, Play, Paperclip, Link2, MessageCircle, Star, X, Undo2, Sparkles, ListChecks, Copy, Users, Plus, AlertTriangle, Maximize2, Minimize2, Upload, Pencil } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useCompanyIds } from "@/lib/useCompanyIds";
 import EmpresaNaoResolvida from "@/components/pm/EmpresaNaoResolvida";
@@ -16,8 +16,11 @@ import Modal from "@/components/ui/Modal";
 import { erroAmigavel, codigoAmigavel } from "@/lib/erroAmigavel";
 import { ClienteBusca } from "@/components/pm/ClienteBusca";
 import { JobFluxo } from "@/components/pm/JobFluxo";
+import { BriefingFaltando } from "@/components/pm/BriefingFaltando";
 import { JobEtapas } from "@/components/pm/JobEtapas";
 import { JobComentarios } from "@/components/pm/JobComentarios";
+import { JobAlterar } from "@/components/pm/JobAlterar";
+import { JobHistorico } from "@/components/pm/JobHistorico";
 import { PecasFinaisJob } from "@/components/pm/PecasFinaisJob";
 import { Cronometro } from "@/components/pm/Cronometro";
 import { BotaoPlay } from "@/components/pm/BotaoPlay";
@@ -32,7 +35,7 @@ import {
 } from "@/lib/pm/pauta";
 // req 4b99c6da · vocabulário único: a situação exibida (lida) do job sai da fonte canônica da P&M
 // (statusPm/StatusBadgePm), o mesmo vocabulário de Jobs, Briefings, Propostas e Aprovações.
-import { statusPm, statusCanonicoPm } from "@/lib/pmStatus";
+import { statusPm, etapaJobPm } from "@/lib/pmStatus";
 import { StatusBadgePm } from "@/components/pm/StatusBadgePm";
 
 type Opcao = { valor: string; rotulo: string };
@@ -87,19 +90,12 @@ export default function PautaPage() {
   // aparecer com um nome na aba e outro no selo. O valor fino continua sendo o que filtra/grava; quando dois
   // status finos caem no mesmo canônico (ex.: "aguardando" e "em_aprovacao" → "Aguardando aprovação"), o rótulo
   // fino desambigua entre parênteses, para não ficarem duas abas com o mesmo nome.
+  // chamado #14616 (agência piloto): o JOB tem etapas com nomes próprios — Não iniciado · Em produção · Em aprovação ·
+  // Concluído · Publicado (etapaJobPm, espelho de fn_pm_etapa_job_rotulo). Abas, filtro, edição em massa, selo e
+  // planilha usam o MESMO rótulo; o vocabulário geral da P&M (statusPm) segue para briefings/propostas/aprovações.
   const rotuloSituacao = useMemo(() => {
-    const qtdPorCanonico = new Map<string, number>();
-    for (const s of situacoes) {
-      const c = statusCanonicoPm(s.valor);
-      qtdPorCanonico.set(c, (qtdPorCanonico.get(c) ?? 0) + 1);
-    }
-    const mapa = new Map<string, string>();
-    for (const s of situacoes) {
-      const canon = statusPm(s.valor).rotulo;
-      const colide = (qtdPorCanonico.get(statusCanonicoPm(s.valor)) ?? 0) > 1;
-      mapa.set(s.valor, colide ? `${canon} (${s.rotulo})` : canon);
-    }
-    return (valor: string) => mapa.get(valor) ?? statusPm(valor).rotulo;
+    const doCadastro = new Map(situacoes.map((s) => [s.valor, s.rotulo]));
+    return (valor: string) => { const e = etapaJobPm(valor); return e.etapa !== "sem_etapa" ? e.rotulo : (doCadastro.get(valor) ?? statusPm(valor).rotulo); };
   }, [situacoes]);
   // PM-C: aprovação aberta (prazo) de cada job da página — selo "vence hoje" / "vencida" na lista
   const [prazos, setPrazos] = useState<Record<string, string>>({});
@@ -141,6 +137,9 @@ export default function PautaPage() {
   const [avisoContratado, setAvisoContratado] = useState<string | null>(null);
   // briefing do job aberto (descricao montada pelo banco a partir do post): null = carregando; "" = sem briefing
   const [briefingJob, setBriefingJob] = useState<string | null>(null);
+  // #14615: formulário "Alterar" do job aberto; versaoHist recarrega o histórico do job depois de cada mudança
+  const [alterando, setAlterando] = useState(false);
+  const [versaoHist, setVersaoHist] = useState(0);
   // RD-106: salvar visão por MODAL (sem window.prompt/confirm).
   const [salvarVisaoOpen, setSalvarVisaoOpen] = useState(false);
   const [visaoNome, setVisaoNome] = useState("");
@@ -271,14 +270,14 @@ export default function PautaPage() {
     setFiltros({}); setRascunho({}); setAba("todas"); setDaPreferencia(false); setAviso({ texto: "Seu filtro salvo não tem nenhum job agora — mostrando todos. É só filtrar de novo quando quiser." });
   }, [prefCarregada, carregando, daPreferencia, contagemJob, lista]);
   // o alerta de contratado é do job aberto: abrir, fechar ou trocar de job limpa o aviso (RD-98, sem estado velho).
-  useEffect(() => { setAvisoContratado(null); }, [aberto?.id]);
+  useEffect(() => { setAvisoContratado(null); setAlterando(false); }, [aberto?.id]);
   // #12648 (detalhe da #7123): Esc fecha o job aberto (antes só o X fechava).
   useEffect(() => {
-    if (!aberto) return;
+    if (!aberto || alterando) return; // com o "Alterar" aberto, o Esc fecha só o formulário
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setAberto(null); };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [aberto]);
+  }, [aberto, alterando]);
 
   // /dashboard/pm/pauta?job=<id> ("abrir o job" do Briefing e link do Meu Dia) abre o job direto, sem mexer no filtro da pessoa
   const jobDoLink = useRef(false);
@@ -378,6 +377,17 @@ export default function PautaPage() {
     catch { window.prompt("Copie o link do job:", url); }
   }
 
+  // #14615: depois de Alterar, relê o job aberto (título, prazo, responsável) pela mesma lista da pauta
+  async function recarregarAberto(id: string) {
+    if (!empresa) return;
+    const { data: j } = await supabase.from("agency_jobs").select("numero").eq("id", id).maybeSingle();
+    const numero = (j as { numero: string | null } | null)?.numero;
+    if (!numero) return;
+    const { data } = await supabase.rpc("fn_pauta_listar", { p_company_id: empresa, p_filtros: { codigo: numero }, p_situacao: null, p_agrupar: "sem", p_pagina: 1, p_por_pagina: 20 });
+    const it = ((data as Lista | null)?.itens ?? []).find((x) => x.id === id);
+    if (it) setAberto((a) => (a && a.id === id ? it : a));
+  }
+
   async function abrirJob(it: ItemPauta) {
     setAberto(it);
     setBriefingJob(null);
@@ -402,7 +412,7 @@ export default function PautaPage() {
       { header: "Código", get: (r) => r.codigo }, { header: "Título", get: (r) => r.titulo ?? "", peso: 3 },
       { header: "Cliente", get: (r) => r.cliente ?? "" }, { header: "Responsável", get: (r) => r.responsavel ?? "" },
       // req 4b99c6da: a exportação mostra a situação no vocabulário canônico (mesmo rótulo de toda a P&M).
-      { header: "Situação", get: (r) => statusPm(r.status).rotulo }, { header: "Prazo", get: (r) => r.data_prazo, tipo: "data" },
+      { header: "Etapa", get: (r) => etapaJobPm(r.status).rotulo }, { header: "Prazo", get: (r) => r.data_prazo, tipo: "data" },
       { header: "Tipo de peça", get: (r) => r.servico ?? "" }, { header: "Escopo", get: (r) => seloEscopo(r) ?? "" },
       ...(lista.pode_ver_margem ? [{ header: "Valor", get: (r: ItemPauta) => r.valor_job, tipo: "moeda" as const }, { header: "Margem", get: (r: ItemPauta) => r.margem, tipo: "moeda" as const }] : []),
     ];
@@ -771,10 +781,14 @@ export default function PautaPage() {
                   <span>{aberto.responsavel ?? "sem responsável"}</span>
                   <span data-testid="pauta-job-atendimento">Atendimento: {aberto.atendimento ?? "—"}</span>
                   {/* req 4b99c6da: a situação do job no cabeçalho usa o selo canônico da P&M */}
-                  <StatusBadgePm status={aberto.status} testId="pauta-job-situacao" />
+                  <StatusBadgePm status={aberto.status} vocab="job" testId="pauta-job-situacao" />
                 </div>
               </div>
               <span className="flex shrink-0 items-center gap-2">
+                {/* #14615: Alterar o lançamento do job até Publicado (título, prazo, publicação, texto, legenda, responsável) */}
+                {aberto.status !== "publicado" && (
+                  <span className="inline-flex items-center"><button className={`${btn} font-medium`} onClick={() => setAlterando(true)} data-testid="pauta-job-alterar"><Pencil size={13} /> Alterar</button><AjudaCampo chave="pm.job.alterar" /></span>
+                )}
                 <button className={`${btn} hidden sm:inline-flex`} onClick={trocarTelaCheia} data-testid="pauta-job-tela-cheia">{jobTelaCheia ? <><Minimize2 size={13} /> Painel lateral</> : <><Maximize2 size={13} /> Tela cheia</>}</button>
                 <button className={btn} onClick={() => void copiarLinkJob(aberto.id)} data-testid="pauta-job-copiar-link"><Link2 size={13} /> Copiar link do job</button>
                 <button onClick={() => setAberto(null)} aria-label="fechar"><X size={16} /></button>
@@ -793,7 +807,7 @@ export default function PautaPage() {
                 ? <div className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">carregando briefing…</div>
                 : briefingJob
                   ? <pre className="whitespace-pre-wrap font-sans text-[length:var(--ps-fs-base)] leading-relaxed text-[color:var(--ps-texto)]">{briefingJob.replace(/\*\*/g, "")}</pre>
-                  : <div className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Este job não tem briefing.</div>}
+                  : <BriefingFaltando jobId={aberto.id} onSalvo={(t) => setBriefingJob(t)} />}
             </div>
             {userId && empresa && <div className="mt-3"><Cronometro key={`c-${aberto.id}`} empresa={empresa} userId={userId} jobFixo={{ id: aberto.id, codigo: aberto.codigo, titulo: aberto.titulo }} /></div>}
             {sugCron && sugCron.jobId === aberto.id && userId && empresa && <SugestaoCronometroAviso empresa={empresa} userId={userId} jobId={sugCron.jobId} sugestao={sugCron.sugestao} situacao={sugCron.situacao} onFechar={() => setSugCron(null)} />}
@@ -828,7 +842,8 @@ export default function PautaPage() {
                   if (rc?.estouraria) setAvisoContratado(rc.mensagem ?? 'Este job ultrapassa o contratado do item no período.');
                 }
               }}
-              onMudou={(codigo) => { if (codigo) setAberto((a) => (a ? { ...a, codigo } : a)); void carregar(1); }} />
+              onMudou={(codigo) => { if (codigo) setAberto((a) => (a ? { ...a, codigo } : a)); setVersaoHist((v) => v + 1); void carregar(1); }} />
+            <JobHistorico key={`h-${aberto.id}`} jobId={aberto.id} versao={versaoHist} />
             {empresa && <JobEtapas key={`e-${aberto.id}`} empresa={empresa} jobId={aberto.id} />}
             <PecasFinaisJob key={`pf-${aberto.id}`} jobId={aberto.id} clienteId={aberto.cliente_id} companyId={empresa} />
             {empresa && <JobComentarios key={`k-${aberto.id}`} empresa={empresa} jobId={aberto.id} userId={userId} equipe={equipe} />}
@@ -838,6 +853,15 @@ export default function PautaPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {aberto && alterando && (
+        <JobAlterar jobId={aberto.id} equipe={equipe} onFechar={() => setAlterando(false)}
+          onSalvo={(r) => {
+            setAlterando(false); setVersaoHist((v) => v + 1);
+            setAviso({ texto: r.alterados ? `Job ALTERADO (${r.alterados} campo(s)).${r.notificou_responsavel ? " O novo responsável recebeu um aviso." : ""}` : "Nada mudou no job." });
+            void recarregarAberto(aberto.id); void carregar(1);
+          }} />
       )}
 
       <Modal

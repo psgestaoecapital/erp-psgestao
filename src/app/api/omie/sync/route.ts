@@ -12,7 +12,12 @@ export const maxDuration = 300;
 
 // Sentinel pra debug de deploy. Se a producao retornar _route_version != ROUTE_VERSION,
 // e bundle stale na Vercel. v7 = BUG-OMIE-SYNC-ETL-SLOW-v1 (batch upsert produtos).
-const ROUTE_VERSION = "v7-2026-06-04-BUG-OMIE-SYNC-ETL-SLOW-v1";
+// v8 = MM-CUTOVER-F3-NOTAS-99 (puxa historico de NFS-e da M.M server-side · sync_type='notas_99').
+const ROUTE_VERSION = "v8-2026-12-10-MM-CUTOVER-F3-NOTAS-99";
+
+// M.M — unica empresa do cutover Fase 3 (historico de notas). Guarda server-side: nenhuma outra
+// empresa puxa notas por aqui (o ETL/conferencia no banco tambem so habilitam esta company_id).
+const MM_COMPANY_ID = "1163bb56-616b-435d-a9a3-621e562dfb55";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || '';
@@ -243,6 +248,46 @@ async function omieListarPosEstoqueAllPages(app_key: string, app_secret: string,
   };
 }
 
+// Histórico de notas do OMIE (contador/xml · ListarDocumentos) — cutover Fase 3 da M.M.
+// Paginador DEDICADO: param nPagina/nRegPorPagina + cModelo; array key 'documentosEncontrados';
+// total em 'nTotRegistros'. Acumula todas as páginas e PARA quando já reuniu o total, a página
+// veio vazia, ou o Omie devolveu fault (ex.: "Não existem registros" / "Modelo inválido" → vazio).
+// Espelha EXATAMENTE o que fn_omie_sync_notas_mm gravava no banco — agora SERVER-SIDE, sem o
+// net.http_post em loop dentro do Postgres (que travava a esteira). A saída
+// { documentosEncontrados, nTotRegistros } é o formato que fn_etl_omie_notas_mm já consome.
+async function omieListarDocumentosAllPages(app_key: string, app_secret: string, cModelo: string) {
+  const docs: any[] = [];
+  let page = 1;
+  let nTot = 0;
+  let fault: string | null = null;
+  while (true) {
+    const result = await omieCall(app_key, app_secret, "contador/xml/", "ListarDocumentos", {
+      nPagina: page,
+      nRegPorPagina: 50,
+      cModelo,
+    });
+    const f = extractFault(result);
+    if (f) {
+      // Fault (inclui "modelo sem notas") · encerra mantendo o que já acumulou, igual ao #8256.
+      fault = f;
+      break;
+    }
+    const itens = Array.isArray(result?.documentosEncontrados) ? result.documentosEncontrados : [];
+    if (itens.length) docs.push(...itens);
+    nTot = Math.max(Number(result?.nTotRegistros) || 0, docs.length);
+    if (docs.length >= nTot || itens.length === 0 || page >= 100) break;
+    page++;
+  }
+  const out: any = {
+    documentosEncontrados: docs,
+    nTotRegistros: Math.max(nTot, docs.length),
+    total: docs.length,
+  };
+  // Só reporta o fault quando NÃO veio nada (modelo vazio); com dados, o fault de página N é ignorado.
+  if (fault && docs.length === 0) out._fault = fault;
+  return out;
+}
+
 export async function POST(req: NextRequest) {
   // O sync agendado (pg_cron → fn_sync_empresa / fn_sync_produtos_empresa) chama com a service key; o usuário, com a
   // sessão. Sem { servico: true } o cron tomava 401 desde 28/09 01:00 UTC (4 empresas Omie sem sincronizar).
@@ -435,6 +480,23 @@ export async function POST(req: NextRequest) {
         },
         (d) => d?.total_de_registros ?? d?.total ?? d?.produto_servico_cadastro?.length ?? 0
       );
+    }
+
+    // 10. Histórico de NOTAS (NFS-e · cModelo 99) — cutover Fase 3 da M.M. NUNCA roda no 'all':
+    //   só com sync_type='notas_99' explícito e SÓ para a M.M (guarda server-side; o ETL/conferência
+    //   no banco também são hard-guarded a esta company_id). Grava no staging omie_imports
+    //   import_type='notas_99' no MESMO formato { documentosEncontrados, nTotRegistros } que
+    //   fn_etl_omie_notas_mm consome — o ETL que já existe roda sem nenhuma mudança.
+    if (sync_type === "notas_99") {
+      if (company_id !== MM_COMPANY_ID) {
+        recordFault("notas_99", "Histórico de notas (OMIE): habilitado apenas para a M.M (cutover Fase 3).");
+      } else {
+        await runCall(
+          "notas_99",
+          () => omieListarDocumentosAllPages(app_key, app_secret, "99"),
+          (d) => d?.documentosEncontrados?.length ?? 0
+        );
+      }
     }
 
     const hasFailures = Object.keys(failures).length > 0;

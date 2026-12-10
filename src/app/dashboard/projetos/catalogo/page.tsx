@@ -41,6 +41,10 @@ interface Servico {
   custo_mao_obra: number | null;
   custo_equipamento: number | null;
   produtividade_unidade_dia: number | null;
+  // F2b (#7694): colunas numéricas da premissa de produtividade expostas pela view, para a tela conferir a conta
+  // (produtividade/dia = equipe_pessoas × produtividade_pessoa) e sinalizar incoerência.
+  produtividade_pessoa: number | null;
+  equipe_pessoas: number | null;
   qtd_itens_bom: number | null;
   qtd_insumos: number | null;
   qtd_mo: number | null;
@@ -87,9 +91,36 @@ function origemDoServico(s: Servico): OrigemInfo {
 // semente deixa quando ninguém informou a produtividade real), o CPU sai de uma premissa não confirmada. Esses
 // serviços ganham o selo amarelo "a confirmar" e sobem numa fila no topo do catálogo, para o usuário confirmar a
 // produtividade real (equipe × produção por pessoa) antes de confiar no preço.
-function premissaAConfirmar(s: { produtividade_unidade_dia: number | null }): boolean {
+type PremissaProdutividade = {
+  produtividade_unidade_dia: number | null;
+  produtividade_pessoa?: number | null;
+  equipe_pessoas?: number | null;
+};
+
+// F2 coerência (auditoria Tryo 03/12): quando a equipe (equipe_pessoas) e a produção por pessoa
+// (produtividade_pessoa) estão informadas, a produtividade/dia TEM de bater com equipe × produção por pessoa.
+// Divergência (ex.: FORRO 16/dia com 10 × 2 pessoas = 20) é premissa incoerente — o CPU da mão de obra sai de um
+// número que não fecha com a própria conta. Essas colunas vêm da view v_projetos_servicos_catalogo (migração F2b,
+// #7694). Tolerância relativa de 1% (e 0,1 absoluto) para não acusar incoerência por arredondamento.
+function produtividadeIncoerente(s: PremissaProdutividade): boolean {
+  const dia = s.produtividade_unidade_dia;
+  const pessoa = s.produtividade_pessoa;
+  const equipe = s.equipe_pessoas;
+  if (dia === null || dia === undefined || pessoa === null || pessoa === undefined || equipe === null || equipe === undefined) {
+    return false;
+  }
+  const calc = Number(pessoa) * Number(equipe);
+  if (!(calc > 0)) return false;
+  return Math.abs(Number(dia) - calc) > Math.max(0.1, calc * 0.01);
+}
+
+// Premissa a confirmar = produtividade em branco, no valor padrão de 8/dia, OU incoerente com a conta
+// equipe × produção por pessoa (F2 coerência). Em todos os casos o CPU da mão de obra sai de uma premissa
+// que o usuário precisa confirmar antes de confiar no preço.
+function premissaAConfirmar(s: PremissaProdutividade): boolean {
   const p = s.produtividade_unidade_dia;
-  return p === null || p === undefined || Number(p) === 8;
+  if (p === null || p === undefined || Number(p) === 8) return true;
+  return produtividadeIncoerente(s);
 }
 
 // Preço/BDI de UMA fonte só (fn_projetos_catalogo_precos → mesma função do detalhe da composição).
@@ -163,6 +194,8 @@ export default function CatalogoServicosPage() {
   const [colsDetalhe, setColsDetalhe] = useState(false);
 
   const [importando, setImportando] = useState(false);
+  // RD-106: confirmação em modal do padrão PS (nunca window.confirm do navegador).
+  const [confirmarImportar, setConfirmarImportar] = useState(false);
   const [criando, setCriando] = useState(false);
 
   // HB0 item 5 (CEO): clicar em "Novo serviço" NÃO grava mais em branco — abre o modal e só grava no "Criar serviço".
@@ -425,9 +458,15 @@ export default function CatalogoServicosPage() {
     }
   }
 
-  async function importarBiblioteca() {
+  function importarBiblioteca() {
     if (!companyId) return;
-    if (!confirm("Importar biblioteca pública de serviços? Inclui também insumos e mão de obra dependentes.")) return;
+    setErro(null);
+    setConfirmarImportar(true);
+  }
+
+  async function confirmarImportacao() {
+    if (!companyId || importando) return;
+    setConfirmarImportar(false);
     setImportando(true);
     try {
       const supabase = supabaseBrowser();
@@ -504,7 +543,11 @@ export default function CatalogoServicosPage() {
             {premissaAConfirmar(s) && (
               <span
                 className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800"
-                title="Produtividade em branco ou no valor padrão (8/dia): o custo da mão de obra sai de uma premissa não confirmada. Confirme a produtividade real do serviço."
+                title={
+                  produtividadeIncoerente(s)
+                    ? `Produtividade incoerente: ${s.produtividade_unidade_dia}/dia não bate com equipe × produção por pessoa (${s.equipe_pessoas} × ${s.produtividade_pessoa} = ${Number(s.equipe_pessoas) * Number(s.produtividade_pessoa)}/dia). O custo da mão de obra depende dessa conta; confirme a produtividade real.`
+                    : "Produtividade em branco ou no valor padrão (8/dia): o custo da mão de obra sai de uma premissa não confirmada. Confirme a produtividade real do serviço."
+                }
               >
                 Produtividade a confirmar
               </span>
@@ -548,9 +591,15 @@ export default function CatalogoServicosPage() {
         premissaAConfirmar(s) ? (
           <span
             className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800"
-            title="Produtividade em branco ou no valor padrão (8/dia). O custo da mão de obra depende dela; confirme a produtividade real (equipe × produção por pessoa) para o preço ser confiável."
+            title={
+              produtividadeIncoerente(s)
+                ? `Incoerente: ${s.produtividade_unidade_dia}/dia ≠ equipe × produção por pessoa (${s.equipe_pessoas} × ${s.produtividade_pessoa} = ${Number(s.equipe_pessoas) * Number(s.produtividade_pessoa)}/dia). Confirme a produtividade real para o preço ser confiável.`
+                : "Produtividade em branco ou no valor padrão (8/dia). O custo da mão de obra depende dela; confirme a produtividade real (equipe × produção por pessoa) para o preço ser confiável."
+            }
           >
-            {s.produtividade_unidade_dia != null
+            {produtividadeIncoerente(s)
+              ? `${s.produtividade_unidade_dia} ${s.unidade || "un"}/dia ≠ ${Number(s.equipe_pessoas) * Number(s.produtividade_pessoa)} · a confirmar`
+              : s.produtividade_unidade_dia != null
               ? `${s.produtividade_unidade_dia} ${s.unidade || "un"}/dia · a confirmar`
               : "a confirmar"}
           </span>
@@ -686,7 +735,7 @@ export default function CatalogoServicosPage() {
   // orçamento, com este serviço do catálogo pré-carregado (mesmo motor de preço de lá) e o foco
   // no campo Cliente — a jornada começa escolhendo o cliente, e só grava quando o usuário salva.
   function gerarOrcamento(s: Servico) {
-    router.push(`/dashboard/orcamentos?novo=1&servico=${encodeURIComponent(s.id)}`);
+    router.push(`/dashboard/projetos/orcamentos?novo=1&servico=${encodeURIComponent(s.id)}`);
   }
 
   const acoes = (s: Servico) => (
@@ -1072,6 +1121,55 @@ export default function CatalogoServicosPage() {
           </div>
         </div>
       )}
+
+      {confirmarImportar && (
+        <div
+          className="fixed inset-0 z-[120] flex items-end justify-center bg-black/30 p-0 sm:items-center sm:p-4"
+          onClick={() => !importando && setConfirmarImportar(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Importar biblioteca pública de serviços"
+          data-testid="catalogo-importar-modal"
+        >
+          <div
+            className="w-full max-w-md rounded-t-2xl bg-white p-5 shadow-2xl sm:rounded-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2
+              className="text-lg font-medium text-[#3D2314]"
+              style={{ fontFamily: "var(--ps-font-body)", fontStyle: "normal", letterSpacing: "-0.01em" }}
+            >
+              Importar biblioteca pública?
+            </h2>
+            <p className="mt-2 text-sm text-[#3D2314]/60">
+              Traz os serviços da biblioteca pública para o seu catálogo, com os insumos e a mão de obra
+              de cada um. Os seus serviços atuais continuam como estão.
+            </p>
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmarImportar(false)}
+                disabled={importando}
+                className="rounded-lg border border-[#3D2314]/12 bg-white px-4 py-2 text-sm font-medium text-[#3D2314] hover:bg-[#3D2314]/5 disabled:opacity-50"
+                data-testid="catalogo-importar-voltar"
+              >
+                Voltar
+              </button>
+              <button
+                type="button"
+                onClick={() => void confirmarImportacao()}
+                disabled={importando}
+                className="inline-flex items-center gap-2 rounded-lg bg-[#3D2314] px-4 py-2 text-sm font-medium text-[#FAF7F2] hover:bg-[#3D2314]/90 disabled:opacity-50"
+                data-testid="catalogo-importar-confirmar"
+              >
+                <Upload size={14} />
+                {importando ? "Importando…" : "Importar biblioteca"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {excluindo && (
         <div
           className="fixed inset-0 z-[120] flex items-end justify-center bg-black/30 p-0 sm:items-center sm:p-4"

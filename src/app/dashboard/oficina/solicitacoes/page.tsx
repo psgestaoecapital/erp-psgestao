@@ -13,7 +13,7 @@ import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 
 const ROTA = '/dashboard/oficina/solicitacoes'
-const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', LINE = '#E7DECF', ESP60 = 'rgba(61,35,20,0.55)'
+const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', LINE = '#E7DECF', ESP60 = 'rgba(61,35,20,0.55)', RED_BG = '#FCEBEB'
 const OK = '#166534', RED = '#A32D2D', BLUE = '#1D4ED8', TEAL = '#0F766E'
 const BUCKET = 'oficina-recepcao'
 const brl = (n: number | null) => n == null ? '—' : new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(n)
@@ -56,6 +56,7 @@ export default function SolicitacoesPecaPage() {
   const [salvandoId, setSalvandoId] = useState<string | null>(null)
   const [fStatus, setFStatus] = useState('todos')
   const [fOs, setFOs] = useState('todos')
+  const [erro, setErro] = useState<string | null>(null)   // RD-106 · erro em faixa na tela, não em alert() nativo
   // ADM/gerente decide; papéis não-gerenciais veem a lista em leitura (e sem R$, pelo backend).
   const podeDecidir = isGerencial
 
@@ -89,7 +90,8 @@ export default function SolicitacoesPecaPage() {
     const { data, error } = await supabase.rpc('fn_oficina_peca_decidir', { p_company_id: companyId, p_solicitacao_id: id, p_status: status, p_decidido_por: null })
     setSalvandoId(null)
     const res = data as { ok?: boolean; erro?: string } | null
-    if (error || !res?.ok) { alert(error ? erroAmigavel(error, 'Não foi possível registrar a decisão. Tente de novo.') : codigoAmigavel(res?.erro, 'Não foi possível registrar a decisão. Tente de novo.')); return }
+    if (error || !res?.ok) { setErro(error ? erroAmigavel(error, 'Não foi possível registrar a decisão. Tente de novo.') : codigoAmigavel(res?.erro, 'Não foi possível registrar a decisão. Tente de novo.')); return }
+    setErro(null)
     setLista((prev) => prev.map((s) => (s.id === id ? { ...s, status } : s)))
   }
   async function marcarTrocada(id: string) {
@@ -98,7 +100,8 @@ export default function SolicitacoesPecaPage() {
     const { data, error } = await supabase.rpc('fn_oficina_peca_marcar_trocada', { p_company_id: companyId, p_solicitacao_id: id })
     setSalvandoId(null)
     const res = data as { ok?: boolean; erro?: string } | null
-    if (error || !res?.ok) { alert(error ? erroAmigavel(error, 'Não foi possível marcar como trocada. Tente de novo.') : codigoAmigavel(res?.erro, 'Não foi possível marcar como trocada. Tente de novo.')); return }
+    if (error || !res?.ok) { setErro(error ? erroAmigavel(error, 'Não foi possível marcar como trocada. Tente de novo.') : codigoAmigavel(res?.erro, 'Não foi possível marcar como trocada. Tente de novo.')); return }
+    setErro(null)
     setLista((prev) => prev.map((s) => (s.id === id ? { ...s, status: 'trocada' } : s)))
   }
 
@@ -120,6 +123,10 @@ export default function SolicitacoesPecaPage() {
         </div>
         <button onClick={() => void carregar()} title="Atualizar" style={{ background: 'none', border: `1px solid ${LINE}`, borderRadius: 8, padding: 8, cursor: 'pointer', color: ESP60 }}><RefreshCw size={16} /></button>
       </div>
+
+      {erro && (
+        <div role="alert" onClick={() => setErro(null)} style={{ background: RED_BG, color: RED, border: `1px solid ${RED}`, borderRadius: 8, padding: '8px 12px', fontSize: 13, marginBottom: 12, cursor: 'pointer' }}>{erro} <span style={{ color: ESP60, fontSize: 11 }}>· toque para fechar</span></div>
+      )}
 
       {/* Filtros: OS + status */}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>

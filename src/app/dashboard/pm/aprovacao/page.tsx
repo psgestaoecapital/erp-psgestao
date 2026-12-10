@@ -9,6 +9,7 @@ import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
 import ProofingPeca from '@/components/pm/ProofingPeca'
+import { conferirPecaContraBriefing, type BriefingPeca } from '@/lib/pm/conferePeca'
 import { StatusBadgePm } from '@/components/pm/StatusBadgePm'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { EstadoVazio } from '@/components/comum/EstadosTela'
@@ -48,6 +49,9 @@ const PAGINA = 30 // jobs renderizados por vez (paginação client-side da fila 
 type Job = { id: string; titulo: string; numero: string | null; valor_job: number | null; cliente_id: string | null; data_prazo: string | null; aprovacao_prazo: string | null; briefing_id: string | null; descricao: string | null; rodada_ajuste?: number | null; contrato_id?: string | null }
 // req 2100bc4f · tela 123: cada rodada da aprovação (link enviado, ajustes pedidos, aprovação) do audit log
 type Rodada = { acao: string; por: string; texto: string; em: string }
+// req e975cb2f + c3e03273 · lembrete automático (backend #8253 · fn_pm_aprovacao_lembrete_gerar): um job na janela do
+// prazo de aprovação, com o aviso interno já gerado (notificado) e o texto pronto para o WhatsApp.
+type LembreteAuto = { job_id: string; titulo: string | null; cliente_nome: string | null; prazo: string; responsavel_nome: string | null; notificado: boolean; texto_whatsapp: string | null }
 // Conferência de prontidão antes do cliente (tela 131 · req 6ba6fc1f, fatia 1): confere só o cadastro do
 // job (não a arte) a partir de dados já carregados — sem RPC nova e sem dado novo de cliente.
 type ItemConferencia = { rotulo: string; ok: boolean }
@@ -92,6 +96,12 @@ export default function AprovacaoPage() {
   // Lembrete do cliente (PRIORIDADE 04/06 · fatia c): por job, abre um texto pronto (com o link de aprovação) para
   // copiar no WhatsApp ou abrir no e-mail. SEM cron e SEM envio automático — só monta e o gestor manda quando quiser.
   const [lembretes, setLembretes] = useState<Record<string, boolean>>({})
+  // req e975cb2f + c3e03273 (fatia front · backend #8253): lembrete AUTOMÁTICO 1 dia útil antes do aprovacao_prazo.
+  // Ao abrir a tela, fn_pm_aprovacao_lembrete_gerar gera (idempotente) o aviso interno ao responsável e devolve a lista
+  // dos que estão na janela, com o texto pronto para o WhatsApp. Painel só de leitura/cópia — o envio ao cliente segue
+  // pelo canal que a agência conectar (tela 111, RD-42); sem canal, a tela diz isso e o gestor copia e envia à mão.
+  const [lembretesAuto, setLembretesAuto] = useState<LembreteAuto[]>([])
+  const [canalMsgConectado, setCanalMsgConectado] = useState(false)
   // req 2100bc4f · tela 123: histórico das RODADAS de aprovação do cliente (várias rodadas de ajuste até aprovar),
   // lido de fn_pm_job_aprovacao_historico. Por job: undefined (fechado), 'carregando' ou a lista de rodadas.
   const [hist, setHist] = useState<Record<string, Rodada[] | 'carregando'>>({})
@@ -108,6 +118,71 @@ export default function AprovacaoPage() {
   // (RD-42): sem a credencial da IA do cliente, a revisão automática fica desligada e a tela mostra o caminho de
   // conectar — nunca um botão que não funciona. iaJob guarda o job cujo painel está aberto.
   const [iaJob, setIaJob] = useState<Job | null>(null)
+  // Conferência DETERMINÍSTICA do texto da peça (tela 131 · req 6ba6fc1f, fatia 2): roda já, SEM credencial de IA e
+  // SEM custo (RD-42), contra o kit da marca do cliente (termos proibidos/obrigatórios, dado pessoal) via a rota
+  // /api/pm/conferir-texto. Devolve a LISTA do que corrigir, sem bloquear — é o coração do requisito e independe de a
+  // IA de visão/ortografia estar conectada. confTexto: null (ainda não conferiu) ou a lista de apontamentos.
+  const [confTexto, setConfTexto] = useState<{ tipo: string; mensagem: string }[] | null>(null)
+  const [conferindo, setConferindo] = useState(false)
+  const [avisoConf, setAvisoConf] = useState<string | null>(null)
+  // Aviso da ORTOGRAFIA (fatia 2b): a revisão de escrita usa IA (custo, RD-42/RD-57) e pode estar pausada/desativada
+  // pelo teto de custo da empresa — nesse caso a conferência determinística segue valendo e este aviso explica por quê.
+  const [avisoOrto, setAvisoOrto] = useState<string | null>(null)
+  // Aviso do BRIEFING (fatia 3): estado honesto quando o job não tem briefing para conferir contra (CEO 01/12 — todo
+  // aviso diz POR QUE): a conferência contra o briefing fica de fora, só a do kit da marca vale.
+  const [avisoBrief, setAvisoBrief] = useState<string | null>(null)
+  // Abre o painel limpando o resultado anterior, para não mostrar a conferência de outra peça.
+  const abrirIa = (j: Job) => { setConfTexto(null); setAvisoConf(null); setAvisoOrto(null); setAvisoBrief(null); setIaJob(j) }
+  const fecharIa = () => { setIaJob(null); setConfTexto(null); setAvisoConf(null); setAvisoOrto(null); setAvisoBrief(null) }
+  // Confere o texto da peça (descrição/legenda do job) contra o kit da marca do cliente. Estados honestos: sem cliente
+  // ou sem texto, diz exatamente o que falta (regra do CEO 01/12: todo aviso diz POR QUE não deu).
+  const conferirTextoDaPeca = async () => {
+    const j = iaJob
+    if (!j || conferindo) return
+    const texto = (j.descricao ?? '').trim()
+    if (!empresa || !j.cliente_id) { setConfTexto(null); setAvisoConf('Defina o cliente do job para conferir contra o kit da marca dele.'); return }
+    if (!texto) { setConfTexto(null); setAvisoConf('Este job ainda não tem texto/legenda para conferir — adicione a descrição da peça.'); return }
+    setConferindo(true); setAvisoConf(null); setAvisoOrto(null); setAvisoBrief(null); setConfTexto(null)
+    try {
+      const { data: sess } = await supabase.auth.getSession()
+      const token = sess.session?.access_token
+      if (!token) { setAvisoConf('Sessão expirada — entre de novo para conferir a peça.'); return }
+      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }
+      // Determinístico (sem custo) + ortografia (IA, fatia 2b) + briefing (fatia 3, sem custo) em paralelo. A ortografia
+      // pode estar pausada/desativada pelo teto de custo — não bloqueia: a lista determinística segue valendo e o aviso
+      // explica por quê (CEO 01/12). O briefing é lido direto da tabela (RLS por empresa, RD-45) — sem RPC nova.
+      const briefProm = j.briefing_id
+        ? supabase.from('agency_briefings').select('titulo, objetivo, publico_alvo, descricao').eq('id', j.briefing_id).maybeSingle()
+        : Promise.resolve({ data: null, error: null } as { data: BriefingPeca | null; error: unknown })
+      const [detRes, ortRes, briefRes] = await Promise.all([
+        fetch('/api/pm/conferir-texto', { method: 'POST', headers, body: JSON.stringify({ companyId: empresa, clienteId: j.cliente_id, texto }) }),
+        fetch('/api/pm/conferir-texto/ortografia', { method: 'POST', headers, body: JSON.stringify({ companyId: empresa, texto }) }),
+        briefProm,
+      ])
+      const d = await detRes.json().catch(() => ({ ok: false }))
+      if (!d?.ok) { setAvisoConf(d?.erro || 'Não consegui conferir a peça agora. Tente de novo.'); return }
+      const lista = [...((d.apontamentos ?? []) as { tipo: string; mensagem: string }[])]
+      const o = await ortRes.json().catch(() => ({ ok: false }))
+      if (o?.ok) lista.push(...((o.apontamentos ?? []) as { tipo: string; mensagem: string }[]))
+      else if (o?.aviso) setAvisoOrto(o.aviso)
+      // Fatia 3: conferir a peça contra o briefing do job (determinístico, sem custo). Entra na MESMA lista do que
+      // corrigir. Estado honesto quando o job não tem briefing: a conferência contra o briefing fica de fora.
+      const brief = (briefRes?.data ?? null) as BriefingPeca | null
+      if (!j.briefing_id || !brief) {
+        setAvisoBrief('Este job não tem briefing — a conferência da peça contra o briefing fica de fora; vale só a do kit da marca.')
+      } else {
+        lista.push(...conferirPecaContraBriefing(texto, brief))
+      }
+      setConfTexto(lista)
+    } catch {
+      setAvisoConf('Não consegui conferir a peça agora. Tente de novo.')
+    } finally {
+      setConferindo(false)
+    }
+  }
+  // Rótulo curto do tipo de apontamento, na língua do usuário.
+  const rotuloApontamento = (t: string) => t === 'termo_proibido' ? 'termo' : t === 'termo_obrigatorio' ? 'falta' : t === 'dado_pessoal' ? 'dado pessoal' : t === 'preco' ? 'preço' : t === 'condicao' ? 'condição' : t === 'ortografia' ? 'escrita'
+    : t === 'briefing_termo' ? 'briefing' : t === 'briefing_publico' ? 'público' : t === 'briefing_cta' ? 'ação' : t === 'briefing_prazo' ? 'período' : t === 'briefing_preco' ? 'preço do briefing' : t
   // F12 (auditoria P&M 02/12): no celular a linha tinha 6 botões e estourava a tela. As duas ações principais
   // (Link do cliente, Aprovar) ficam sempre à vista; as demais (Lembrar, Revisar peça, Revisão por IA, Reprovar)
   // entram atrás de "Mais" só no celular — no desktop (sm+) seguem todas visíveis como antes. maisAberto = ids abertos.
@@ -151,7 +226,18 @@ export default function AprovacaoPage() {
       const linhas = (wi.data ?? []) as Array<{ provedor: string; conta_ref: string | null; status: string }>
       const ia = linhas.find((c) => c.provedor === 'ia_revisao' && c.status !== 'pausado')
       setIaConectado(!!ia); setIaConta(ia?.conta_ref ?? null)
-    } catch { setIaConectado(false); setIaConta(null) }
+      // Canal de mensagem direto ao cliente (tela 111, RD-42): hoje só por canal conectado da agência. Enquanto não há
+      // provedor de mensageria, o estado honesto é "sem canal" e o lembrete é copiado/enviado à mão.
+      setCanalMsgConectado(linhas.some((c) => (c.provedor === 'whatsapp' || c.provedor === 'mensageria') && c.status !== 'pausado'))
+    } catch { setIaConectado(false); setIaConta(null); setCanalMsgConectado(false) }
+    // Lembrete automático 1 dia útil antes do prazo (backend #8253): gera (idempotente) o aviso interno e devolve os da
+    // janela. Leitura/escrita guardada pela RPC SECURITY DEFINER (valida empresa e usuário). Defensivo: se a função
+    // ainda não estiver na main, o catch deixa o painel vazio e o resto da tela segue intacto (RD-42).
+    try {
+      const lg = await supabase.rpc('fn_pm_aprovacao_lembrete_gerar', { p_company_id: empresa })
+      const lr = lg.data as { ok?: boolean; lembretes?: LembreteAuto[] } | null
+      setLembretesAuto(lr?.ok ? ((lr.lembretes ?? []) as LembreteAuto[]) : [])
+    } catch { setLembretesAuto([]) }
     // OK interno (fatia 2b): lê as marcas de #7766 numa consulta SEPARADA e defensiva. Se as colunas ainda não
     // existem na main (PR do banco não publicada), o erro cai no catch e a etapa fica desligada — o resto da fila
     // carrega normalmente (RD-42: sem botão que depende de um recurso que não está no ar).
@@ -353,6 +439,41 @@ export default function AprovacaoPage() {
                 <AjudaCampo chave="pm.aprovacao.prazo" rota={ROTA} />
               </div>
             )}
+            {/* req e975cb2f + c3e03273 · lembrete AUTOMÁTICO 1 dia útil antes do prazo (backend #8253): o aviso interno ao
+                responsável já foi gerado; aqui o gestor vê quem está na janela e copia o texto pronto para o WhatsApp.
+                Envio ao cliente só por canal conectado (RD-42); sem canal, a tela diz isso e o gestor envia à mão. */}
+            {lembretesAuto.length > 0 && (
+              <div data-testid="aprovacao-lembretes-auto" style={{ border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', background: SUPERF, padding: '12px 14px', marginBottom: 'var(--ps-space-3)', display: 'grid', gap: 'var(--ps-space-2)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <BellRing size={16} strokeWidth={2} aria-hidden style={{ color: DESTAQUE, flexShrink: 0 }} />
+                  <span style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTO, fontWeight: 700 }}>Lembretes de aprovação ({lembretesAuto.length})</span>
+                  <AjudaCampo chave="pm.aprovacao.lembrete" rota={ROTA} />
+                </div>
+                <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  {canalMsgConectado
+                    ? <><Plug size={13} strokeWidth={2} aria-hidden /> Canal conectado — você também pode enviar pelo canal da agência.</>
+                    : <><Plug size={13} strokeWidth={2} aria-hidden /> Sem canal conectado para envio automático. Copie o texto e envie pelo seu WhatsApp. <Link href="/dashboard/pm/integracoes" style={{ color: DESTAQUE, textDecoration: 'underline' }}>Conectar um canal</Link></>}
+                </div>
+                {lembretesAuto.map((l) => { const s = situacaoPrazo(l.prazo); return (
+                  <div key={l.job_id} data-testid={`aprovacao-lembrete-auto-${l.job_id}`} style={{ border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', background: 'var(--ps-fundo)', padding: '10px 12px', display: 'grid', gap: 6 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTO, fontWeight: 600 }}>{l.titulo || 'Job sem título'}</span>
+                      {l.cliente_nome && <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>· {l.cliente_nome}</span>}
+                      <span style={{ fontSize: 'var(--ps-fs-xs)', color: s.cor, fontWeight: s.forte ? 700 : 500 }}>{s.rotulo}</span>
+                      {l.notificado
+                        ? <span style={{ fontSize: 'var(--ps-fs-xs)', color: VERDE, display: 'inline-flex', alignItems: 'center', gap: 4 }}><CheckCircle2 size={13} strokeWidth={2} aria-hidden /> Responsável avisado{l.responsavel_nome ? `: ${l.responsavel_nome}` : ''}</span>
+                        : <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>Sem responsável para avisar</span>}
+                    </div>
+                    {l.texto_whatsapp && (
+                      <div style={{ display: 'flex', gap: 'var(--ps-space-2)', flexWrap: 'wrap' }}>
+                        <button onClick={() => void copiarLembrete(l.texto_whatsapp || '')} style={btnLink} data-testid={`aprovacao-lembrete-auto-copiar-${l.job_id}`}><Copy size={15} strokeWidth={2} aria-hidden /> Copiar texto do WhatsApp</button>
+                        <a href={`https://wa.me/?text=${encodeURIComponent(l.texto_whatsapp)}`} target="_blank" rel="noreferrer" style={btnLink} data-testid={`aprovacao-lembrete-auto-whatsapp-${l.job_id}`}><MessageCircle size={15} strokeWidth={2} aria-hidden /> Abrir no WhatsApp</a>
+                      </div>
+                    )}
+                  </div>
+                )})}
+              </div>
+            )}
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--ps-space-3)', marginBottom: 'var(--ps-space-3)', flexWrap: 'wrap' }}>
               <div style={{ display: 'flex', alignItems: 'center', flex: 1, minWidth: 220, gap: 6 }}>
                 <span style={{ position: 'relative', flex: 1, display: 'flex', alignItems: 'center' }}>
@@ -498,7 +619,7 @@ export default function AprovacaoPage() {
                             <button onClick={() => setProofing(j)} style={btnLembrar} data-testid={`aprovacao-proofing-${j.id}`}><MessageSquarePlus size={15} strokeWidth={2} aria-hidden /> Revisar peça</button>
                           </span>
                           <span style={{ display: 'flex', alignItems: 'center' }}>
-                            <button onClick={() => setIaJob(j)} style={btnLembrar} data-testid={`aprovacao-ia-${j.id}`}><Sparkles size={15} strokeWidth={2} aria-hidden /> Revisão por IA</button>
+                            <button onClick={() => abrirIa(j)} style={btnLembrar} data-testid={`aprovacao-ia-${j.id}`}><Sparkles size={15} strokeWidth={2} aria-hidden /> Revisão por IA</button>
                             <AjudaCampo chave="pm.aprovacao.ia_revisao" rota={ROTA} />
                           </span>
                           <span style={{ display: 'flex', alignItems: 'center' }}>
@@ -585,7 +706,7 @@ export default function AprovacaoPage() {
         />
       )}
       {iaJob && (
-        <div role="dialog" aria-modal="true" aria-label="Revisão por IA" style={overlay} onClick={() => setIaJob(null)}>
+        <div role="dialog" aria-modal="true" aria-label="Revisão por IA" style={overlay} onClick={fecharIa}>
           <div style={modal} onClick={(e) => e.stopPropagation()} data-testid="aprovacao-ia-painel">
             <h3 style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 'var(--ps-fs-lg)', fontWeight: 700, margin: 0, color: TEXTO }}>
               <Sparkles size={18} strokeWidth={1.75} aria-hidden /> Revisão por IA
@@ -603,6 +724,48 @@ export default function AprovacaoPage() {
                 </li>
               ))}
             </ul>
+            {/* Conferência do texto (tela 131 · req 6ba6fc1f, fatia 2+2b): o determinístico roda já, sem custo e sem a
+                credencial do cliente — termos proibidos/obrigatórios da marca, preço/condição e dado pessoal — e a
+                ortografia (IA, custo gated por aiGuardedCall) roda em paralelo quando ligada. Devolve a lista do que
+                corrigir. Só a revisão por IMAGEM (logo/cores por visão) continua no caminho de conectar a IA do cliente. */}
+            <div style={{ marginTop: 'var(--ps-space-4)', paddingTop: 'var(--ps-space-3)', borderTop: `1px solid ${BORDA}` }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <button onClick={() => void conferirTextoDaPeca()} disabled={conferindo} style={{ ...btnLink, opacity: conferindo ? 0.6 : 1, cursor: conferindo ? 'wait' : 'pointer' }} data-testid="aprovacao-conferir-texto">
+                  <SpellCheck size={15} strokeWidth={2} aria-hidden /> {conferindo ? 'Conferindo…' : 'Conferir o texto agora'}
+                </button>
+                <AjudaCampo chave="pm.aprovacao.ia_revisao" rota={ROTA} />
+                <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>kit da marca e briefing sem custo; ortografia usa a IA (se ligada)</span>
+              </div>
+              {avisoConf && (
+                <p style={{ display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: 'var(--ps-fs-sm)', color: AMARELO, margin: 'var(--ps-space-2) 0 0' }}>
+                  <AlertTriangle size={15} strokeWidth={2} aria-hidden style={{ flexShrink: 0, marginTop: 2 }} /> <span>{avisoConf}</span>
+                </p>
+              )}
+              {avisoOrto && (
+                <p style={{ display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: 'var(--ps-fs-xs)', color: TEXTM, margin: 'var(--ps-space-2) 0 0' }}>
+                  <AlertTriangle size={13} strokeWidth={2} aria-hidden style={{ flexShrink: 0, marginTop: 2 }} /> <span>Ortografia (IA): {avisoOrto}</span>
+                </p>
+              )}
+              {avisoBrief && (
+                <p style={{ display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: 'var(--ps-fs-xs)', color: TEXTM, margin: 'var(--ps-space-2) 0 0' }} data-testid="aprovacao-conferir-sem-briefing">
+                  <AlertTriangle size={13} strokeWidth={2} aria-hidden style={{ flexShrink: 0, marginTop: 2 }} /> <span>{avisoBrief}</span>
+                </p>
+              )}
+              {confTexto && (confTexto.length === 0 ? (
+                <p style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--ps-fs-sm)', color: VERDE, margin: 'var(--ps-space-2) 0 0' }} data-testid="aprovacao-conferir-ok">
+                  <CheckCircle2 size={15} strokeWidth={2} aria-hidden /> Nada a corrigir no texto contra o kit da marca{avisoBrief ? '' : ' e o briefing'}.
+                </p>
+              ) : (
+                <ul style={{ margin: 'var(--ps-space-2) 0 0', padding: 0, listStyle: 'none', display: 'grid', gap: 'var(--ps-space-2)' }} data-testid="aprovacao-conferir-lista">
+                  {confTexto.map((a, i) => (
+                    <li key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 'var(--ps-fs-sm)', color: TEXTO }}>
+                      <AlertTriangle size={14} strokeWidth={2} aria-hidden style={{ color: AMARELO, flexShrink: 0, marginTop: 3 }} />
+                      <span><strong style={{ textTransform: 'uppercase', fontSize: 'var(--ps-fs-xs)', color: TEXTM, letterSpacing: 0.4 }}>{rotuloApontamento(a.tipo)}</strong> · {a.mensagem}</span>
+                    </li>
+                  ))}
+                </ul>
+              ))}
+            </div>
             {iaConectado ? (
               <p style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTO, margin: 'var(--ps-space-3) 0 0' }}>
                 IA de revisão conectada{iaConta ? <> (<strong>{iaConta}</strong>)</> : null}. A revisão automática desta peça entra em etapa própria.
@@ -615,7 +778,7 @@ export default function AprovacaoPage() {
               </p>
             )}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--ps-space-2)', marginTop: 'var(--ps-space-4)', flexWrap: 'wrap' }}>
-              <button onClick={() => setIaJob(null)} style={btnLimpar}>Fechar</button>
+              <button onClick={fecharIa} style={btnLimpar}>Fechar</button>
               {!iaConectado && (
                 <span style={{ display: 'inline-flex', alignItems: 'center' }}>
                   <Link href="/dashboard/pm/integracoes" style={btnLink} data-testid="aprovacao-ia-conectar">

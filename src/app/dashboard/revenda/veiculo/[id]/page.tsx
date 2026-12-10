@@ -20,6 +20,7 @@ type PreviaEntradaNota = {
   remetente: { razaoSocial: string; documento: string | null; tipoDocumento: string | null; endereco: string | null }
   itens: { descricao: string; ncm: string | null; cfop: string | null; cst: string | null; cBenef: string | null; chassi: string | null; icmsBase: number | null; icmsValor: number | null; valorTotal: number }[]
   totais: { produtos: number }
+  danfe?: EspelhoNota['danfe'] // #11234 · o servidor (notaEspelhoDeNFeReq) já monta o DANFE completo (emitente, tpNF=0); o espelho reusa
 }
 // origem do veículo → operação fiscal de entrada (marco 2: compra PF/PJ e troca; consignação no marco seguinte)
 const OP_ENTRADA_POR_ORIGEM: Record<string, string | undefined> = { compra_pf: 'compra_pf', compra_pj: 'compra_pj', troca: 'troca_entrada' }
@@ -28,7 +29,7 @@ import { moedaMascara, numeroParaMoeda, moedaParaNumero } from '@/lib/moeda-masc
 import { buscarClientesErp, nomeErp, type ErpCliente } from '@/components/pm/ClienteBusca'
 import PessoaFiscalBusca, { pessoaFiscalVazia, type PessoaFiscalValue } from '@/components/fiscal/PessoaFiscalBusca'
 import { parseNumBR } from '@/lib/num'
-import { baixarEspelhoNFePdf } from '@/lib/fiscal/espelhoPdf'
+import { baixarEspelhoNFePdf, type EspelhoNota } from '@/lib/fiscal/espelhoPdf'
 import NFSeEmitirGovModal from '@/components/fiscal/NFSeEmitirGovModal'
 import { INTERMEDIACAO_CODIGO_TRIBUTACAO_NACIONAL, INTERMEDIACAO_CODIGO_LC116, INTERMEDIACAO_DESCRICAO_PADRAO } from '@/lib/fiscal/govNfseNacional'
 import { carregarProducaoDisponivel } from '@/lib/fiscal/producaoDisponivel'
@@ -565,6 +566,10 @@ function Inner() {
         )}
       </Bloco>
 
+      <RenaveBloco veiculoId={id} onMsg={setMsg} onErro={setErro} />
+
+      <ConsignacaoBloco veiculoId={id} onMsg={setMsg} onErro={setErro} />
+
       {comp && <ComposicaoBloco comp={comp} margemAlvo={margem} />}
 
       <InteressadosBloco veiculoId={id} companyId={v.company_id} veiculoLabel={`${v.marca || ''} ${v.modelo || ''}`.trim()} onMsg={setMsg} onErro={setErro} />
@@ -849,6 +854,9 @@ function Inner() {
                         destinatario: { razaoSocial: n.remetente.razaoSocial, documento: n.remetente.documento, tipoDocumento: n.remetente.tipoDocumento, endereco: n.remetente.endereco },
                         itens: n.itens.map((it) => ({ ...it, ibsCbs: null })),
                         totais: { produtos: n.totais.produtos },
+                        // #11234 · encaminha o DANFE montado pelo servidor (emitente completo + logo, tpNF=0, cabeçalho
+                        // centralizado). Sem isto, o espelhoPdf cai no resumo e o bloco do emitente sai em branco.
+                        danfe: n.danfe,
                       },
                       { emitidoEmISO: new Date().toISOString(), modelo: 'nfe55', papelContraparte: 'remetente', placa: v?.placa ?? null },
                     )
@@ -1510,6 +1518,334 @@ function Card({ l, v, sub, destaque }: { l: string; v: string; sub?: string; des
       <div style={{ fontSize: 18, fontWeight: 700, color: destaque ? C.gold : C.esp, marginTop: 2 }}>{v}</div>
       {sub && <div style={{ fontSize: 10.5, color: C.amber, marginTop: 2 }}>{sub}</div>}
     </div>
+  )
+}
+
+// RD-107 (Res. CONTRAN 1.026/2026) · Registro RENAVE de ENTRADA do veículo (§tela 4). A escrituração
+// da entrada é obrigatória para todo veículo da revenda; a saída é lançada na venda (próxima fatia).
+// Dado por fn_veic_renave_salvar/_listar (produção). Carrega a entrada ativa (não cancelada) e deixa
+// registrar/atualizar. Vazio = "nenhum registro ainda" — não força número que não existe.
+type RenaveEvento = { id: string; direcao: string; origem_entrada: string | null; protocolo: string | null; data_evento: string | null; situacao: string; observacao: string | null }
+const RENAVE_SIT_BADGE: Record<string, { bg: string; cor: string; rotulo: string }> = {
+  pendente: { bg: C.amberBg, cor: C.amber, rotulo: 'pendente' },
+  registrado: { bg: C.greenBg, cor: C.green, rotulo: 'registrado' },
+  cancelado: { bg: C.redBg, cor: C.red, rotulo: 'cancelado' },
+}
+function RenaveBloco({ veiculoId, onMsg, onErro }: { veiculoId: string; onMsg: (m: string) => void; onErro: (m: string) => void }) {
+  const [entrada, setEntrada] = useState<RenaveEvento | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [tick, setTick] = useState(0)
+  const [f, setF] = useState({ origem_entrada: 'propria', protocolo: '', data_evento: '', situacao: 'pendente', observacao: '' })
+
+  useEffect(() => {
+    let vivo = true
+    void (async () => {
+      setLoading(true)
+      const { data } = await supabase.rpc('fn_veic_renave_listar', { p_veiculo_id: veiculoId })
+      if (!vivo) return
+      const r = data as { ok?: boolean; eventos?: RenaveEvento[] } | null
+      const ent = (r?.eventos ?? []).find((e) => e.direcao === 'entrada' && e.situacao !== 'cancelado') ?? null
+      setEntrada(ent)
+      if (ent) setF({ origem_entrada: ent.origem_entrada ?? 'propria', protocolo: ent.protocolo ?? '', data_evento: ent.data_evento ? String(ent.data_evento).slice(0, 10) : '', situacao: ent.situacao ?? 'pendente', observacao: ent.observacao ?? '' })
+      setLoading(false)
+    })()
+    return () => { vivo = false }
+  }, [veiculoId, tick])
+
+  async function salvar() {
+    setBusy(true)
+    const { data: { session } } = await supabase.auth.getSession()
+    const { data, error } = await supabase.rpc('fn_veic_renave_salvar', {
+      p_veiculo_id: veiculoId,
+      p_dados: { direcao: 'entrada', origem_entrada: f.origem_entrada, protocolo: f.protocolo.trim() || null, data_evento: f.data_evento || null, situacao: f.situacao, observacao: f.observacao.trim() || null },
+      p_user: session?.user?.id ?? null,
+    })
+    setBusy(false)
+    const r = data as { ok?: boolean; erro?: string } | null
+    if (error || !r?.ok) { onErro(erroAmigavel(error, codigoAmigavel(r?.erro, 'Falha ao salvar o registro RENAVE.'))); return }
+    onMsg(entrada ? 'Registro RENAVE de entrada atualizado.' : 'Registro RENAVE de entrada salvo.')
+    setTick((t) => t + 1)
+  }
+
+  if (loading) return null
+  const b = RENAVE_SIT_BADGE[entrada?.situacao ?? 'pendente'] ?? RENAVE_SIT_BADGE.pendente
+  const lblRow: React.CSSProperties = { fontSize: 12, color: C.espM, display: 'flex', alignItems: 'center', gap: 4, marginBottom: 3 }
+  return (
+    <Bloco titulo="Registro RENAVE · entrada">
+      <div style={{ fontSize: 12, color: C.espM, lineHeight: 1.5, marginBottom: 10 }}>
+        Escriturar a entrada no RENAVE é obrigatório para todo veículo novo ou usado da revenda (Res. CONTRAN 1.026/2026). Registre aqui a entrada; a saída é lançada na venda.
+      </div>
+      {entrada
+        ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12.5, marginBottom: 12, borderBottom: `1px solid ${C.cream}`, paddingBottom: 10 }}>
+            <span style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 999, background: b.bg, color: b.cor, fontWeight: 700 }}>{b.rotulo}</span>
+            <span style={{ color: C.espM }}>{entrada.origem_entrada === 'consignada' ? 'consignação' : 'próprio'}</span>
+            {entrada.protocolo && <span style={{ fontFamily: 'monospace' }}>{entrada.protocolo}</span>}
+            {entrada.data_evento && <span style={{ color: C.espL, fontSize: 11 }}>{brDate(entrada.data_evento)}</span>}
+          </div>
+        )
+        : <div style={{ fontSize: 12, color: C.espL, fontStyle: 'italic', marginBottom: 12 }}>Nenhum registro de entrada ainda. Preencha os campos e registre a entrada.</div>}
+      <div style={{ display: 'grid', gap: 10, maxWidth: 480 }}>
+        <div>
+          <div style={lblRow}>Origem da entrada <AjudaCampo chave="revenda.veiculo.renave.origem" rota="/dashboard/revenda/veiculo" /></div>
+          <select value={f.origem_entrada} onChange={(e) => setF({ ...f, origem_entrada: e.target.value })} style={{ ...inp, width: '100%' }}>
+            <option value="propria">próprio (a loja comprou)</option>
+            <option value="consignada">consignação (do cliente)</option>
+          </select>
+        </div>
+        <div>
+          <div style={lblRow}>Protocolo da entrada <AjudaCampo chave="revenda.veiculo.renave.protocolo" rota="/dashboard/revenda/veiculo" /></div>
+          <input value={f.protocolo} onChange={(e) => setF({ ...f, protocolo: e.target.value })} placeholder="número do protocolo gerado na escrituração" style={{ ...inp, width: '100%' }} />
+        </div>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <div style={{ flex: '1 1 160px' }}>
+            <div style={lblRow}>Data do registro <AjudaCampo chave="revenda.veiculo.renave.data" rota="/dashboard/revenda/veiculo" /></div>
+            <input type="date" value={f.data_evento} onChange={(e) => setF({ ...f, data_evento: e.target.value })} style={{ ...inp, width: '100%' }} />
+          </div>
+          <div style={{ flex: '1 1 160px' }}>
+            <div style={lblRow}>Situação <AjudaCampo chave="revenda.veiculo.renave.situacao" rota="/dashboard/revenda/veiculo" /></div>
+            <select value={f.situacao} onChange={(e) => setF({ ...f, situacao: e.target.value })} style={{ ...inp, width: '100%' }}>
+              <option value="pendente">pendente</option>
+              <option value="registrado">registrado</option>
+              <option value="cancelado">cancelado</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <div style={lblRow}>Observação <AjudaCampo chave="revenda.veiculo.renave.observacao" rota="/dashboard/revenda/veiculo" /></div>
+          <textarea value={f.observacao} onChange={(e) => setF({ ...f, observacao: e.target.value })} rows={2} placeholder="opcional" style={{ ...inp, width: '100%', resize: 'vertical' }} />
+        </div>
+      </div>
+      <div style={{ display: 'flex', gap: 8, marginTop: 12, justifyContent: 'flex-end' }}>
+        <button disabled={busy} onClick={() => void salvar()} style={{ background: C.gold, color: '#fff', border: 'none', padding: '9px 16px', borderRadius: 8, fontWeight: 700, cursor: busy ? 'wait' : 'pointer', fontSize: 13 }}>{busy ? 'Salvando…' : (entrada ? 'Atualizar entrada RENAVE' : 'Registrar entrada RENAVE')}</button>
+      </div>
+    </Bloco>
+  )
+}
+
+// RD-107 (Res. CONTRAN 1.026/2026 · fatia d) · Contrato de CONSIGNAÇÃO na ficha do veículo.
+// Partes (consignante), veículo (a própria ficha), condições, valor pretendido, prazo, remuneração da loja
+// e regras de cancelamento. Dado por fn_veic_consignacao_contrato_salvar/_listar/_encerrar (produção, #8318).
+// O consignado fica FORA do patrimônio da loja — o backend espelha a marca de consignação no veículo.
+type ConsignacaoContrato = {
+  id: string; numero: string | null; situacao: string
+  consignante_nome: string | null; consignante_documento: string | null; consignante_contato: string | null; consignante_endereco: unknown
+  valor_pretendido: number | null; condicoes: string | null
+  data_inicio: string | null; prazo_dias: number | null; data_fim: string | null
+  remuneracao_tipo: string | null; remuneracao_valor: number | null
+  regras_cancelamento: string | null; motivo_encerramento: string | null
+}
+const CONSIG_SIT_BADGE: Record<string, { bg: string; cor: string; rotulo: string }> = {
+  ativo: { bg: C.greenBg, cor: C.green, rotulo: 'ativo' },
+  encerrado: { bg: C.cream, cor: C.espM, rotulo: 'encerrado' },
+  cancelado: { bg: C.redBg, cor: C.red, rotulo: 'cancelado' },
+}
+function enderecoConsigTexto(v: unknown): string {
+  if (v == null) return ''
+  if (typeof v === 'string') return v
+  try { const o = v as { texto?: string }; return typeof o?.texto === 'string' ? o.texto : JSON.stringify(v) } catch { return '' }
+}
+function ConsignacaoBloco({ veiculoId, onMsg, onErro }: { veiculoId: string; onMsg: (m: string) => void; onErro: (m: string) => void }) {
+  const vazio = { numero: '', consignante_nome: '', consignante_documento: '', consignante_contato: '', consignante_endereco: '', valor_pretendido: '', condicoes: '', data_inicio: '', prazo_dias: '', data_fim: '', remuneracao_tipo: 'percentual', remuneracao_valor: '', regras_cancelamento: '' }
+  const [contrato, setContrato] = useState<ConsignacaoContrato | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [tick, setTick] = useState(0)
+  const [encerrando, setEncerrando] = useState<null | 'encerrado' | 'cancelado'>(null)
+  const [motivo, setMotivo] = useState('')
+  const [f, setF] = useState(vazio)
+
+  useEffect(() => {
+    let vivo = true
+    void (async () => {
+      setLoading(true)
+      const { data } = await supabase.rpc('fn_veic_consignacao_contrato_listar', { p_veiculo_id: veiculoId })
+      if (!vivo) return
+      const r = data as { ok?: boolean; contratos?: ConsignacaoContrato[] } | null
+      const ativo = (r?.contratos ?? []).find((c) => c.situacao === 'ativo') ?? null
+      setContrato(ativo)
+      if (ativo) setF({
+        numero: ativo.numero ?? '', consignante_nome: ativo.consignante_nome ?? '', consignante_documento: ativo.consignante_documento ?? '',
+        consignante_contato: ativo.consignante_contato ?? '', consignante_endereco: enderecoConsigTexto(ativo.consignante_endereco),
+        valor_pretendido: ativo.valor_pretendido != null ? String(ativo.valor_pretendido) : '', condicoes: ativo.condicoes ?? '',
+        data_inicio: ativo.data_inicio ? String(ativo.data_inicio).slice(0, 10) : '', prazo_dias: ativo.prazo_dias != null ? String(ativo.prazo_dias) : '',
+        data_fim: ativo.data_fim ? String(ativo.data_fim).slice(0, 10) : '', remuneracao_tipo: ativo.remuneracao_tipo ?? 'percentual',
+        remuneracao_valor: ativo.remuneracao_valor != null ? String(ativo.remuneracao_valor) : '', regras_cancelamento: ativo.regras_cancelamento ?? '',
+      })
+      else setF(vazio)
+      setLoading(false)
+    })()
+    return () => { vivo = false }
+  }, [veiculoId, tick])
+
+  async function salvar() {
+    if (!f.consignante_nome.trim()) { onErro('Informe o nome do consignante (dono do veículo).'); return }
+    setBusy(true)
+    const { data: { session } } = await supabase.auth.getSession()
+    const { data, error } = await supabase.rpc('fn_veic_consignacao_contrato_salvar', {
+      p_veiculo_id: veiculoId,
+      p_dados: {
+        id: contrato?.id ?? null,
+        numero: f.numero.trim() || null,
+        consignante_nome: f.consignante_nome.trim(),
+        consignante_documento: f.consignante_documento.trim() || null,
+        consignante_contato: f.consignante_contato.trim() || null,
+        consignante_endereco: f.consignante_endereco.trim() || null,
+        valor_pretendido: f.valor_pretendido.trim() || null,
+        condicoes: f.condicoes.trim() || null,
+        data_inicio: f.data_inicio || null,
+        prazo_dias: f.prazo_dias.trim() || null,
+        data_fim: f.data_fim || null,
+        remuneracao_tipo: f.remuneracao_tipo,
+        remuneracao_valor: f.remuneracao_valor.trim() || null,
+        regras_cancelamento: f.regras_cancelamento.trim() || null,
+      },
+      p_user: session?.user?.id ?? null,
+    })
+    setBusy(false)
+    const r = data as { ok?: boolean; erro?: string } | null
+    if (error || !r?.ok) { onErro(erroAmigavel(error, codigoAmigavel(r?.erro, 'Falha ao salvar o contrato de consignação.'))); return }
+    onMsg(contrato ? 'Contrato de consignação atualizado.' : 'Contrato de consignação salvo.')
+    setTick((t) => t + 1)
+  }
+
+  async function encerrar(situacao: 'encerrado' | 'cancelado') {
+    if (!contrato) return
+    setBusy(true)
+    const { data: { session } } = await supabase.auth.getSession()
+    const { data, error } = await supabase.rpc('fn_veic_consignacao_contrato_encerrar', {
+      p_contrato_id: contrato.id, p_situacao: situacao, p_motivo: motivo.trim() || null, p_user: session?.user?.id ?? null,
+    })
+    setBusy(false)
+    const r = data as { ok?: boolean; erro?: string } | null
+    if (error || !r?.ok) { onErro(erroAmigavel(error, codigoAmigavel(r?.erro, 'Falha ao encerrar o contrato de consignação.'))); return }
+    onMsg(situacao === 'cancelado' ? 'Contrato de consignação cancelado.' : 'Contrato de consignação encerrado.')
+    setEncerrando(null); setMotivo(''); setTick((t) => t + 1)
+  }
+
+  if (loading) return null
+  const b = CONSIG_SIT_BADGE[contrato?.situacao ?? 'ativo'] ?? CONSIG_SIT_BADGE.ativo
+  const lbl: React.CSSProperties = { fontSize: 12, color: C.espM, marginRight: 4 }
+  const campo: React.CSSProperties = { display: 'flex', flexDirection: 'column' }
+  const encerrado = contrato ? contrato.situacao !== 'ativo' : false
+  return (
+    <Bloco titulo="Contrato de consignação">
+      <div style={{ fontSize: 12, color: C.espM, lineHeight: 1.5, marginBottom: 10 }}>
+        Veículo em consignação é do cliente; a loja apenas intermedia a venda e o consignado fica fora do patrimônio da loja. Registre o contrato com as partes, o valor pretendido, o prazo, a remuneração da loja e as regras de cancelamento (Res. CONTRAN 1.026/2026).
+      </div>
+      {contrato && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12.5, marginBottom: 12, borderBottom: `1px solid ${C.cream}`, paddingBottom: 10 }}>
+          <span style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 999, background: b.bg, color: b.cor, fontWeight: 700 }}>{b.rotulo}</span>
+          {contrato.numero && <span style={{ fontFamily: 'monospace' }}>{contrato.numero}</span>}
+          {contrato.valor_pretendido != null && <span style={{ color: C.espM }}>pretendido {brl(Number(contrato.valor_pretendido))}</span>}
+          {contrato.data_fim && <span style={{ color: C.espL, fontSize: 11 }}>até {brDate(contrato.data_fim)}</span>}
+          {encerrado && contrato.motivo_encerramento && <span style={{ color: C.espL, fontSize: 11 }}>· {contrato.motivo_encerramento}</span>}
+        </div>
+      )}
+      {!contrato && <div style={{ fontSize: 12, color: C.espL, fontStyle: 'italic', marginBottom: 12 }}>Nenhum contrato de consignação ainda. Preencha os campos e salve o contrato.</div>}
+      <div style={{ display: 'grid', gap: 10, maxWidth: 560 }}>
+        <div style={campo}>
+          <span style={lbl}>Nome do consignante</span>
+          <AjudaCampo chave="revenda.veiculo.consignacao.consignante_nome" rota="/dashboard/revenda/veiculo" />
+          <input value={f.consignante_nome} onChange={(e) => setF({ ...f, consignante_nome: e.target.value })} disabled={encerrado} placeholder="dono do veículo (pessoa ou empresa)" style={{ ...inp, width: '100%', marginTop: 3 }} />
+        </div>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <div style={{ ...campo, flex: '1 1 200px' }}>
+            <span style={lbl}>CPF ou CNPJ do consignante</span>
+            <AjudaCampo chave="revenda.veiculo.consignacao.consignante_documento" rota="/dashboard/revenda/veiculo" />
+            <input value={f.consignante_documento} onChange={(e) => setF({ ...f, consignante_documento: e.target.value })} disabled={encerrado} placeholder="CPF ou CNPJ" style={{ ...inp, width: '100%', marginTop: 3 }} />
+          </div>
+          <div style={{ ...campo, flex: '1 1 200px' }}>
+            <span style={lbl}>Contato do consignante</span>
+            <AjudaCampo chave="revenda.veiculo.consignacao.consignante_contato" rota="/dashboard/revenda/veiculo" />
+            <input value={f.consignante_contato} onChange={(e) => setF({ ...f, consignante_contato: e.target.value })} disabled={encerrado} placeholder="telefone, WhatsApp ou e-mail" style={{ ...inp, width: '100%', marginTop: 3 }} />
+          </div>
+        </div>
+        <div style={campo}>
+          <span style={lbl}>Endereço do consignante</span>
+          <AjudaCampo chave="revenda.veiculo.consignacao.consignante_endereco" rota="/dashboard/revenda/veiculo" />
+          <input value={f.consignante_endereco} onChange={(e) => setF({ ...f, consignante_endereco: e.target.value })} disabled={encerrado} placeholder="rua, número, cidade/UF (opcional)" style={{ ...inp, width: '100%', marginTop: 3 }} />
+        </div>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <div style={{ ...campo, flex: '1 1 160px' }}>
+            <span style={lbl}>Número do contrato</span>
+            <AjudaCampo chave="revenda.veiculo.consignacao.numero" rota="/dashboard/revenda/veiculo" />
+            <input value={f.numero} onChange={(e) => setF({ ...f, numero: e.target.value })} disabled={encerrado} placeholder="opcional" style={{ ...inp, width: '100%', marginTop: 3 }} />
+          </div>
+          <div style={{ ...campo, flex: '1 1 160px' }}>
+            <span style={lbl}>Valor pretendido (R$)</span>
+            <AjudaCampo chave="revenda.veiculo.consignacao.valor_pretendido" rota="/dashboard/revenda/veiculo" />
+            <input value={f.valor_pretendido} onChange={(e) => setF({ ...f, valor_pretendido: e.target.value })} disabled={encerrado} inputMode="decimal" placeholder="52000" style={{ ...inp, width: '100%', marginTop: 3 }} />
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <div style={{ ...campo, flex: '1 1 150px' }}>
+            <span style={lbl}>Início da consignação</span>
+            <AjudaCampo chave="revenda.veiculo.consignacao.data_inicio" rota="/dashboard/revenda/veiculo" />
+            <input type="date" value={f.data_inicio} onChange={(e) => setF({ ...f, data_inicio: e.target.value })} disabled={encerrado} style={{ ...inp, width: '100%', marginTop: 3 }} />
+          </div>
+          <div style={{ ...campo, flex: '1 1 110px' }}>
+            <span style={lbl}>Prazo (dias)</span>
+            <AjudaCampo chave="revenda.veiculo.consignacao.prazo_dias" rota="/dashboard/revenda/veiculo" />
+            <input value={f.prazo_dias} onChange={(e) => setF({ ...f, prazo_dias: e.target.value })} disabled={encerrado} inputMode="numeric" placeholder="60" style={{ ...inp, width: '100%', marginTop: 3 }} />
+          </div>
+          <div style={{ ...campo, flex: '1 1 150px' }}>
+            <span style={lbl}>Término da consignação</span>
+            <AjudaCampo chave="revenda.veiculo.consignacao.data_fim" rota="/dashboard/revenda/veiculo" />
+            <input type="date" value={f.data_fim} onChange={(e) => setF({ ...f, data_fim: e.target.value })} disabled={encerrado} style={{ ...inp, width: '100%', marginTop: 3 }} />
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <div style={{ ...campo, flex: '1 1 200px' }}>
+            <span style={lbl}>Tipo de remuneração da loja</span>
+            <AjudaCampo chave="revenda.veiculo.consignacao.remuneracao_tipo" rota="/dashboard/revenda/veiculo" />
+            <select value={f.remuneracao_tipo} onChange={(e) => setF({ ...f, remuneracao_tipo: e.target.value })} disabled={encerrado} style={{ ...inp, width: '100%', marginTop: 3 }}>
+              <option value="percentual">percentual sobre a venda (%)</option>
+              <option value="valor_fixo">valor fixo em reais (R$)</option>
+            </select>
+          </div>
+          <div style={{ ...campo, flex: '1 1 160px' }}>
+            <span style={lbl}>Valor da remuneração</span>
+            <AjudaCampo chave="revenda.veiculo.consignacao.remuneracao_valor" rota="/dashboard/revenda/veiculo" />
+            <input value={f.remuneracao_valor} onChange={(e) => setF({ ...f, remuneracao_valor: e.target.value })} disabled={encerrado} inputMode="decimal" placeholder={f.remuneracao_tipo === 'percentual' ? '5 (para 5%)' : '2000'} style={{ ...inp, width: '100%', marginTop: 3 }} />
+          </div>
+        </div>
+        <div style={campo}>
+          <span style={lbl}>Condições da venda</span>
+          <AjudaCampo chave="revenda.veiculo.consignacao.condicoes" rota="/dashboard/revenda/veiculo" />
+          <textarea value={f.condicoes} onChange={(e) => setF({ ...f, condicoes: e.target.value })} disabled={encerrado} rows={2} placeholder="aceita troca? só à vista? preço mínimo? forma de pagamento?" style={{ ...inp, width: '100%', marginTop: 3, resize: 'vertical' }} />
+        </div>
+        <div style={campo}>
+          <span style={lbl}>Regras de cancelamento</span>
+          <AjudaCampo chave="revenda.veiculo.consignacao.regras_cancelamento" rota="/dashboard/revenda/veiculo" />
+          <textarea value={f.regras_cancelamento} onChange={(e) => setF({ ...f, regras_cancelamento: e.target.value })} disabled={encerrado} rows={2} placeholder="aviso prévio, multa, devolução do veículo, quem pode cancelar" style={{ ...inp, width: '100%', marginTop: 3, resize: 'vertical' }} />
+        </div>
+      </div>
+      {!encerrado && (
+        <div style={{ display: 'flex', gap: 8, marginTop: 12, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+          {contrato && <button disabled={busy} onClick={() => setEncerrando('encerrado')} style={{ background: C.white, color: C.espM, border: `1px solid ${C.border}`, padding: '9px 16px', borderRadius: 8, fontWeight: 700, cursor: busy ? 'wait' : 'pointer', fontSize: 13 }}>Encerrar contrato</button>}
+          {contrato && <button disabled={busy} onClick={() => setEncerrando('cancelado')} style={{ background: C.white, color: C.red, border: `1px solid ${C.red}`, padding: '9px 16px', borderRadius: 8, fontWeight: 700, cursor: busy ? 'wait' : 'pointer', fontSize: 13 }}>Cancelar contrato</button>}
+          <button disabled={busy} onClick={() => void salvar()} style={{ background: C.gold, color: C.white, border: 'none', padding: '9px 16px', borderRadius: 8, fontWeight: 700, cursor: busy ? 'wait' : 'pointer', fontSize: 13 }}>{busy ? 'Salvando…' : (contrato ? 'Atualizar contrato' : 'Salvar contrato')}</button>
+        </div>
+      )}
+      {encerrando && (
+        <div style={{ marginTop: 12, padding: 12, border: `1px solid ${C.border}`, borderRadius: 10, background: C.bg }}>
+          <div style={{ fontSize: 12.5, color: C.esp, marginBottom: 8 }}>
+            {encerrando === 'cancelado' ? 'Cancelar o contrato de consignação deste veículo?' : 'Encerrar o contrato de consignação deste veículo?'}
+          </div>
+          <div style={campo}>
+            <span style={lbl}>Motivo (opcional)</span>
+            <AjudaCampo chave="revenda.veiculo.consignacao.regras_cancelamento" rota="/dashboard/revenda/veiculo" />
+            <input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="por que o contrato está sendo encerrado/cancelado" style={{ ...inp, width: '100%', marginTop: 3 }} />
+          </div>
+          <div style={{ display: 'flex', gap: 8, marginTop: 10, justifyContent: 'flex-end' }}>
+            <button disabled={busy} onClick={() => { setEncerrando(null); setMotivo('') }} style={{ background: C.white, color: C.espM, border: `1px solid ${C.border}`, padding: '8px 14px', borderRadius: 8, fontWeight: 700, cursor: 'pointer', fontSize: 13 }}>Voltar</button>
+            <button disabled={busy} onClick={() => void encerrar(encerrando)} style={{ background: encerrando === 'cancelado' ? C.red : C.gold, color: C.white, border: 'none', padding: '8px 14px', borderRadius: 8, fontWeight: 700, cursor: busy ? 'wait' : 'pointer', fontSize: 13 }}>{busy ? 'Aguarde…' : (encerrando === 'cancelado' ? 'Confirmar cancelamento' : 'Confirmar encerramento')}</button>
+          </div>
+        </div>
+      )}
+    </Bloco>
   )
 }
 

@@ -5,7 +5,7 @@
 // (fn_funil_etapa_*, fn_agency_config_*). Comissão é read-only (não há cadastro de régua — decisão CEO 28/08).
 
 import { useCallback, useEffect, useState } from 'react'
-import { Gauge, Workflow, List, FileText, Banknote, Timer, X, Route } from 'lucide-react'
+import { Gauge, Workflow, List, FileText, Banknote, Timer, X, Route, Tags, SlidersHorizontal, Users } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
@@ -19,12 +19,15 @@ const ESP = 'var(--ps-estrutura)', GOLD = 'var(--ps-destaque)', LINE = 'var(--ps
 const VERDE = 'var(--ps-verde)', VERM = 'var(--ps-vermelho)'
 const brl = (n: number) => `R$ ${Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
 
-type Aba = 'alertas' | 'funil' | 'listas' | 'proposta' | 'comissao' | 'medicao' | 'roteamento'
+type Aba = 'alertas' | 'funil' | 'listas' | 'tipos' | 'campos' | 'grupos' | 'proposta' | 'comissao' | 'medicao' | 'roteamento'
 // RD-106: ícones do kit (lucide, traço fino) no lugar dos emoji das abas.
 const ABAS: { id: Aba; label: string; icone: React.ReactNode }[] = [
   { id: 'alertas', label: 'Alertas e prazos', icone: <Gauge size={15} strokeWidth={1.75} aria-hidden /> },
   { id: 'funil', label: 'Funil', icone: <Workflow size={15} strokeWidth={1.75} aria-hidden /> },
   { id: 'listas', label: 'Listas', icone: <List size={15} strokeWidth={1.75} aria-hidden /> },
+  { id: 'tipos', label: 'Tipos de item', icone: <Tags size={15} strokeWidth={1.75} aria-hidden /> },
+  { id: 'campos', label: 'Campos do cliente', icone: <SlidersHorizontal size={15} strokeWidth={1.75} aria-hidden /> },
+  { id: 'grupos', label: 'Grupos / segmentação', icone: <Users size={15} strokeWidth={1.75} aria-hidden /> },
   { id: 'proposta', label: 'Proposta', icone: <FileText size={15} strokeWidth={1.75} aria-hidden /> },
   { id: 'comissao', label: 'Comissões', icone: <Banknote size={15} strokeWidth={1.75} aria-hidden /> },
   { id: 'medicao', label: 'Medição por etapa', icone: <Timer size={15} strokeWidth={1.75} aria-hidden /> },
@@ -53,6 +56,9 @@ export default function PMConfiguracoesPage() {
       {aba === 'alertas' && <AbaAlertas empresa={empresa} />}
       {aba === 'funil' && <AbaFunil empresa={empresa} />}
       {aba === 'listas' && <AbaListas empresa={empresa} />}
+      {aba === 'tipos' && <AbaTiposItem empresa={empresa} />}
+      {aba === 'campos' && <AbaCamposCliente empresa={empresa} />}
+      {aba === 'grupos' && <AbaGruposCliente empresa={empresa} />}
       {aba === 'proposta' && <AbaProposta empresa={empresa} />}
       {aba === 'comissao' && <AbaComissao empresa={empresa} />}
       {aba === 'medicao' && <AbaMedicao empresa={empresa} />}
@@ -268,7 +274,327 @@ function AbaListas({ empresa }: { empresa: string | null }) {
   )
 }
 
+// ── Tipos de item (tela 10 · req 3fb74697): catálogo de tipos de trabalho/entrega da agência ─────
+// CRUD por fn_agency_job_tipo_listar / fn_agency_job_tipo_salvar (RPCs guardadas por empresa). O tipo
+// classifica cada job; mais adiante liga-se ao modelo de etapas (tela 5). Desativar preserva o histórico.
+type JobTipo = { id: string; codigo: string; nome: string; ordem: number; ativo: boolean; servico_id: string | null; servico_nome?: string | null }
+type ServicoOpc = { id: string; nome: string; ativo?: boolean }
+function AbaTiposItem({ empresa }: { empresa: string | null }) {
+  const [rows, setRows] = useState<JobTipo[]>([])
+  const [servicos, setServicos] = useState<ServicoOpc[]>([])
+  const [novoNome, setNovoNome] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [carregou, setCarregou] = useState(false)
+  const [msg, setMsg] = useState('')
+
+  const carregar = useCallback(async () => {
+    if (!empresa) { setRows([]); setServicos([]); setCarregou(true); return }
+    const [tiposRes, servRes] = await Promise.all([
+      supabase.rpc('fn_agency_job_tipo_listar', { p_company_id: empresa, p_so_ativos: false }),
+      supabase.rpc('fn_agency_servico_listar', { p_company_id: empresa, p_incluir_inativos: false }),
+    ])
+    if (tiposRes.error) { setMsg(erroAmigavel(tiposRes.error, 'Não foi possível carregar os tipos de item. Tente de novo.')); setCarregou(true); return }
+    const j = tiposRes.data as { tipos?: JobTipo[] } | null
+    setRows(((j?.tipos ?? []) as JobTipo[]).slice().sort((a, b) => (a.ordem - b.ordem) || a.nome.localeCompare(b.nome)))
+    const sj = servRes.data as { servicos?: ServicoOpc[] } | null
+    setServicos(((sj?.servicos ?? []) as ServicoOpc[]).slice().sort((a, b) => a.nome.localeCompare(b.nome)))
+    setCarregou(true)
+  }, [empresa])
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { void carregar() }, [carregar])
+
+  async function salvar(payload: Record<string, unknown>) {
+    if (!empresa || busy) return
+    setBusy(true); setMsg('')
+    const { data, error } = await supabase.rpc('fn_agency_job_tipo_salvar', { p_company_id: empresa, p_payload: payload })
+    setBusy(false)
+    const j = data as { ok?: boolean } | null
+    if (error || !j?.ok) { setMsg(erroAmigavel(error, 'Não foi possível salvar o tipo de item. Tente de novo.')); return }
+    await carregar()
+  }
+  async function adicionar() {
+    const nome = novoNome.trim()
+    if (!nome) { setMsg('Informe o nome do tipo de item.'); return }
+    await salvar({ nome, ordem: (rows.at(-1)?.ordem ?? 0) + 1, ativo: true })
+    setNovoNome('')
+  }
+  const patch = (id: string, p: Partial<JobTipo>) => setRows((arr) => arr.map((x) => (x.id === id ? { ...x, ...p } : x)))
+
+  return (
+    <Card>
+      <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESP, fontWeight: 700, marginBottom: 4 }}>Tipos de item</div>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, marginBottom: 12 }}>Os tipos de trabalho que a agência produz (ex.: post de social media, peça de design, vídeo). Cada job pode ser classificado por um tipo. Para não perder o histórico, <strong>desative</strong> em vez de apagar o que não usa mais.</div>
+      {rows.length > 0 && (
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr minmax(150px, 220px) auto', gap: 8, padding: '0 10px', marginBottom: 2, alignItems: 'center' }}>
+          <span style={lblS}>Nome do tipo<AjudaCampo chave="pm.config.job_tipo_nome" /></span>
+          <span style={lblS}>Modelo de etapas<AjudaCampo chave="pm.config.job_tipo_modelo" /></span>
+          <span style={lblS}>Ativo<AjudaCampo chave="pm.config.job_tipo_ativo" /></span>
+        </div>
+      )}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {rows.map((o) => (
+          <div key={o.id} data-ajuda="pm.config.job_tipo_nome pm.config.job_tipo_modelo pm.config.job_tipo_ativo" style={{ display: 'grid', gridTemplateColumns: '1fr minmax(150px, 220px) auto', gap: 8, alignItems: 'center', border: `1px solid ${LINE}`, borderRadius: 8, padding: '7px 10px' }}>
+            <input value={o.nome} onChange={(e) => patch(o.id, { nome: e.target.value })} onBlur={() => { if (o.nome.trim()) void salvar({ id: o.id, nome: o.nome, ordem: o.ordem, ativo: o.ativo }) }} style={inp} aria-label="Nome do tipo de item" />
+            <select value={o.servico_id ?? ''} disabled={busy} onChange={(e) => { const v = e.target.value || null; patch(o.id, { servico_id: v }); void salvar({ id: o.id, nome: o.nome, ordem: o.ordem, ativo: o.ativo, servico_id: v }) }} style={inp} aria-label="Modelo de etapas do tipo de item">
+              <option value="">Sem modelo</option>
+              {o.servico_id && !servicos.some((s) => s.id === o.servico_id) && <option value={o.servico_id}>{o.servico_nome ?? 'Serviço inativo'}</option>}
+              {servicos.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}
+            </select>
+            <button type="button" disabled={busy} onClick={() => void salvar({ id: o.id, nome: o.nome, ordem: o.ordem, ativo: !o.ativo })} title={o.ativo ? 'Clique para desativar' : 'Clique para ativar'} style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, padding: '5px 10px', borderRadius: 6, cursor: busy ? 'default' : 'pointer', border: `1px solid ${o.ativo ? VERDE : LINE}`, background: o.ativo ? 'color-mix(in srgb, var(--ps-verde) 16%, var(--ps-superficie))' : 'var(--ps-fundo)', color: o.ativo ? VERDE : MUT }}>{o.ativo ? 'ativo' : 'inativo'}</button>
+          </div>
+        ))}
+        {carregou && rows.length === 0 && <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT }}>Nenhum tipo de item ainda. Cadastre o primeiro abaixo (ex.: Post de social media).</div>}
+      </div>
+      <div style={{ display: 'flex', gap: 8, marginTop: 12, alignItems: 'center' }}>
+        <label style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 6 }}>
+          <input value={novoNome} onChange={(e) => setNovoNome(e.target.value)} placeholder="Novo tipo (ex.: Reels)…" style={inp} onKeyDown={(e) => { if (e.key === 'Enter') void adicionar() }} aria-label="Novo tipo de item" />
+          <AjudaCampo chave="pm.config.job_tipo_nova" />
+        </label>
+        <button type="button" disabled={busy || !novoNome.trim() || !empresa} onClick={() => void adicionar()} style={btnPrim(busy || !novoNome.trim() || !empresa)}>Adicionar</button>
+      </div>
+      <Msg m={msg} />
+    </Card>
+  )
+}
+
+// ── Campos do cliente (tela 17 · req 01cb4f46): campos ADICIONAIS do cadastro de cliente da agência ──
+// "ref. mercado: Campos adicionais, datas personalizadas e grupos/segmentação no cadastro de pessoa."
+// CRUD por fn_agency_cliente_campo_def_listar / _salvar / _excluir (RPCs SECURITY DEFINER guardadas por
+// empresa). O backend já existia; esta é a tela para o usuário criar/editar os campos sem ajuda técnica.
+// Tipos aceitos pelo banco: texto, numero, data, lista, booleano. Desativar preserva os valores já
+// preenchidos; a chave não muda depois de criada (RD-98: incluir, editar, desativar e excluir visíveis).
+type CampoDef = { id: string; chave: string; rotulo: string; tipo: string; opcoes: string[]; obrigatorio: boolean; ordem: number; ativo: boolean }
+const TIPOS_CAMPO: { v: string; l: string }[] = [
+  { v: 'texto', l: 'Texto' }, { v: 'numero', l: 'Número' }, { v: 'data', l: 'Data' },
+  { v: 'lista', l: 'Lista de opções' }, { v: 'booleano', l: 'Sim / Não' },
+]
+const opcoesParaTexto = (o: unknown): string => Array.isArray(o) ? o.map((x) => String(x)).join(', ') : ''
+const textoParaOpcoes = (t: string): string[] => {
+  const vistos = new Set<string>(); const out: string[] = []
+  for (const p of t.split(',').map((x) => x.trim()).filter(Boolean)) { const k = p.toLowerCase(); if (!vistos.has(k)) { vistos.add(k); out.push(p) } }
+  return out
+}
+function AbaCamposCliente({ empresa }: { empresa: string | null }) {
+  const [rows, setRows] = useState<CampoDef[]>([])
+  const [busy, setBusy] = useState(false)
+  const [carregou, setCarregou] = useState(false)
+  const [msg, setMsg] = useState('')
+  const [confirmaExcluir, setConfirmaExcluir] = useState<string | null>(null)
+  const [nRotulo, setNRotulo] = useState('')
+  const [nChave, setNChave] = useState('')
+  const [nTipo, setNTipo] = useState('texto')
+  const [nOpcoes, setNOpcoes] = useState('')
+  const [nObrig, setNObrig] = useState(false)
+
+  const carregar = useCallback(async () => {
+    if (!empresa) { setRows([]); setCarregou(true); return }
+    const { data, error } = await supabase.rpc('fn_agency_cliente_campo_def_listar', { p_company_id: empresa, p_incluir_inativos: true })
+    if (error) { setMsg(erroAmigavel(error, 'Não foi possível carregar os campos do cliente. Tente de novo.')); setCarregou(true); return }
+    const j = data as { ok?: boolean; itens?: CampoDef[]; erro?: string } | null
+    if (!j?.ok) { setMsg(j?.erro ? `Erro: ${j.erro}` : erroAmigavel(error, 'Não foi possível carregar os campos do cliente.')); setCarregou(true); return }
+    setRows((j.itens ?? []).map((c) => ({ ...c, opcoes: Array.isArray(c.opcoes) ? c.opcoes : [] })))
+    setCarregou(true)
+  }, [empresa])
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { void carregar() }, [carregar])
+
+  async function salvar(c: Partial<CampoDef> & { chave: string; rotulo: string; tipo: string }) {
+    if (!empresa || busy) return false
+    setBusy(true); setMsg('')
+    const { data, error } = await supabase.rpc('fn_agency_cliente_campo_def_salvar', {
+      p_company_id: empresa, p_id: c.id ?? null, p_chave: c.chave, p_rotulo: c.rotulo, p_tipo: c.tipo,
+      p_opcoes: c.tipo === 'lista' ? (c.opcoes ?? []) : [], p_obrigatorio: c.obrigatorio ?? false,
+      p_ordem: c.ordem ?? (rows.at(-1)?.ordem ?? 0) + 1, p_ativo: c.ativo ?? true,
+    })
+    setBusy(false)
+    const j = data as { ok?: boolean; erro?: string } | null
+    if (error || !j?.ok) { setMsg(j?.erro ? `Erro: ${j.erro}` : erroAmigavel(error, 'Não foi possível salvar o campo. Tente de novo.')); return false }
+    await carregar(); return true
+  }
+  async function excluir(id: string) {
+    if (!empresa || busy) return
+    setBusy(true); setMsg('')
+    const { data, error } = await supabase.rpc('fn_agency_cliente_campo_def_excluir', { p_id: id })
+    setBusy(false); setConfirmaExcluir(null)
+    const j = data as { ok?: boolean; erro?: string } | null
+    if (error || !j?.ok) { setMsg(j?.erro ? `Erro: ${j.erro}` : erroAmigavel(error, 'Não foi possível excluir o campo. Tente de novo.')); return }
+    await carregar()
+  }
+  async function adicionar() {
+    const rotulo = nRotulo.trim(), chave = nChave.trim().toLowerCase()
+    if (!rotulo) { setMsg('Informe o rótulo do campo.'); return }
+    if (!/^[a-z][a-z0-9_]{0,39}$/.test(chave)) { setMsg('Chave inválida: use letras minúsculas, números e "_", começando por letra.'); return }
+    if (nTipo === 'lista' && textoParaOpcoes(nOpcoes).length === 0) { setMsg('Informe ao menos uma opção para o campo do tipo Lista.'); return }
+    const ok = await salvar({ chave, rotulo, tipo: nTipo, opcoes: textoParaOpcoes(nOpcoes), obrigatorio: nObrig })
+    if (ok) { setNRotulo(''); setNChave(''); setNTipo('texto'); setNOpcoes(''); setNObrig(false) }
+  }
+  const patch = (id: string, p: Partial<CampoDef>) => setRows((arr) => arr.map((x) => (x.id === id ? { ...x, ...p } : x)))
+
+  return (
+    <Card>
+      <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESP, fontWeight: 700, marginBottom: 4 }}>Campos do cliente</div>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, marginBottom: 12 }}>Campos adicionais que a agência guarda no cadastro de cada cliente — segmento, datas, limites, o que o seu fluxo precisar. Para não perder o que já foi preenchido, <strong>desative</strong> em vez de excluir o que não usa mais. A chave não muda depois de criada.</div>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {rows.map((o) => (
+          <div key={o.id} data-ajuda="pm.config.campo_rotulo pm.config.campo_chave pm.config.campo_tipo pm.config.campo_opcoes pm.config.campo_obrigatorio pm.config.campo_ativo" style={{ border: `1px solid ${LINE}`, borderRadius: 8, padding: '8px 10px', opacity: o.ativo ? 1 : 0.65 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr auto auto auto', gap: 8, alignItems: 'center' }}>
+              <input value={o.rotulo} onChange={(e) => patch(o.id, { rotulo: e.target.value })} onBlur={() => { if (o.rotulo.trim()) void salvar(o) }} style={inp} aria-label="Rótulo do campo" />
+              <select value={o.tipo} disabled={busy} onChange={(e) => { const tipo = e.target.value; patch(o.id, { tipo }); void salvar({ ...o, tipo }) }} style={inp} aria-label="Tipo do campo">
+                {TIPOS_CAMPO.map((t) => <option key={t.v} value={t.v}>{t.l}</option>)}
+              </select>
+              <button type="button" disabled={busy} onClick={() => void salvar({ ...o, obrigatorio: !o.obrigatorio })} title={o.obrigatorio ? 'Obrigatório — clique para tornar opcional' : 'Opcional — clique para tornar obrigatório'} style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, padding: '5px 10px', borderRadius: 6, cursor: busy ? 'default' : 'pointer', border: `1px solid ${o.obrigatorio ? GOLD : LINE}`, background: o.obrigatorio ? 'color-mix(in srgb, var(--ps-destaque) 14%, var(--ps-superficie))' : 'var(--ps-fundo)', color: o.obrigatorio ? ESP : MUT }}>{o.obrigatorio ? 'obrigatório' : 'opcional'}</button>
+              <button type="button" disabled={busy} onClick={() => void salvar({ ...o, ativo: !o.ativo })} title={o.ativo ? 'Clique para desativar' : 'Clique para ativar'} style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, padding: '5px 10px', borderRadius: 6, cursor: busy ? 'default' : 'pointer', border: `1px solid ${o.ativo ? VERDE : LINE}`, background: o.ativo ? 'color-mix(in srgb, var(--ps-verde) 16%, var(--ps-superficie))' : 'var(--ps-fundo)', color: o.ativo ? VERDE : MUT }}>{o.ativo ? 'ativo' : 'inativo'}</button>
+              {confirmaExcluir === o.id ? (
+                <span style={{ display: 'inline-flex', gap: 4 }}>
+                  <button type="button" disabled={busy} onClick={() => void excluir(o.id)} style={{ ...btnGhost, borderColor: VERM, color: VERM }}>Confirmar</button>
+                  <button type="button" disabled={busy} onClick={() => setConfirmaExcluir(null)} style={btnGhost} aria-label="Cancelar exclusão"><X size={13} strokeWidth={1.75} /></button>
+                </span>
+              ) : (
+                <button type="button" disabled={busy} onClick={() => setConfirmaExcluir(o.id)} style={btnGhost} title="Excluir o campo">Excluir</button>
+              )}
+            </div>
+            {o.tipo === 'lista' && (
+              <div style={{ marginTop: 8 }}>
+                <span style={lblS}>Opções da lista (separadas por vírgula)</span>
+                <input defaultValue={opcoesParaTexto(o.opcoes)} onBlur={(e) => { const op = textoParaOpcoes(e.target.value); void salvar({ ...o, opcoes: op }) }} placeholder="Ex.: Pequeno, Médio, Grande" style={inp} aria-label="Opções da lista" />
+              </div>
+            )}
+            <div style={{ marginTop: 6, fontSize: 'var(--ps-fs-xs)', color: MUT }}>chave: <code>{o.chave}</code></div>
+          </div>
+        ))}
+        {carregou && rows.length === 0 && <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT }}>Nenhum campo adicional ainda. Crie o primeiro abaixo (ex.: Segmento, Data de aniversário).</div>}
+        {!carregou && <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT }}>Carregando…</div>}
+      </div>
+
+      <div style={{ marginTop: 14, borderTop: `1px solid ${LINE}`, paddingTop: 12 }}>
+        <div style={{ fontSize: 'var(--ps-fs-xs)', color: ESP, fontWeight: 700, marginBottom: 8 }}>Novo campo do cliente</div>
+        <div data-ajuda="pm.config.campo_novo pm.config.campo_rotulo pm.config.campo_chave pm.config.campo_tipo pm.config.campo_obrigatorio" style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr 1fr auto auto', gap: 8, alignItems: 'end' }}>
+          <label style={{ display: 'block' }}>
+            <span style={lblS}>Rótulo<AjudaCampo chave="pm.config.campo_rotulo" /></span>
+            <input value={nRotulo} onChange={(e) => setNRotulo(e.target.value)} placeholder="Ex.: Segmento" style={inp} aria-label="Rótulo do novo campo" />
+          </label>
+          <label style={{ display: 'block' }}>
+            <span style={lblS}>Identificador<AjudaCampo chave="pm.config.campo_chave" /></span>
+            <input value={nChave} onChange={(e) => setNChave(e.target.value)} placeholder="Ex.: segmento" style={inp} aria-label="Identificador (chave) do novo campo" />
+          </label>
+          <label style={{ display: 'block' }}>
+            <span style={lblS}>Tipo<AjudaCampo chave="pm.config.campo_tipo" /></span>
+            <select value={nTipo} onChange={(e) => setNTipo(e.target.value)} style={inp} aria-label="Tipo do novo campo">
+              {TIPOS_CAMPO.map((t) => <option key={t.v} value={t.v}>{t.l}</option>)}
+            </select>
+          </label>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, paddingBottom: 8 }}>
+            <input type="checkbox" checked={nObrig} onChange={(e) => setNObrig(e.target.checked)} aria-label="Campo obrigatório" />
+            <span style={{ fontSize: 'var(--ps-fs-xs)', color: ESP, fontWeight: 600 }}>Obrigatório<AjudaCampo chave="pm.config.campo_obrigatorio" /></span>
+          </label>
+          <button type="button" disabled={busy || !nRotulo.trim() || !empresa} onClick={() => void adicionar()} style={btnPrim(busy || !nRotulo.trim() || !empresa)}>Adicionar</button>
+        </div>
+        {nTipo === 'lista' && (
+          <label style={{ display: 'block', marginTop: 8 }}>
+            <span style={lblS}>Opções da lista (separadas por vírgula)<AjudaCampo chave="pm.config.campo_opcoes" /></span>
+            <input value={nOpcoes} onChange={(e) => setNOpcoes(e.target.value)} placeholder="Ex.: B2B, B2C, Governo" style={inp} aria-label="Opções da lista do novo campo" />
+          </label>
+        )}
+      </div>
+      <Msg m={msg} />
+    </Card>
+  )
+}
+
 // ── Proposta: só settings REAIS (aplicados no editor de propostas) — RD-58 ───────────────────────
+// ── Grupos / segmentação (tela 17 · req 01cb4f46): grupos de clientes da agência ─────────────────
+// "ref. mercado: ... grupos/segmentação no cadastro de pessoa." CRUD por fn_agency_cliente_grupo_listar/
+// _salvar/_excluir (RPCs SECURITY DEFINER guardadas por empresa). A tabela agency_grupos_clientes já é
+// lida nos filtros da Pauta e do Painel de Jobs; faltava a tela para criar/renomear/remover os grupos.
+// Remover é soft delete (não apaga clientes). RD-98: incluir, editar e remover visíveis.
+type GrupoCliente = { id: string; nome: string; qtd_clientes: number; excluido: boolean }
+function AbaGruposCliente({ empresa }: { empresa: string | null }) {
+  const [rows, setRows] = useState<GrupoCliente[]>([])
+  const [novoNome, setNovoNome] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [carregou, setCarregou] = useState(false)
+  const [msg, setMsg] = useState('')
+  const [confirmaRemover, setConfirmaRemover] = useState<string | null>(null)
+
+  const carregar = useCallback(async () => {
+    if (!empresa) { setRows([]); setCarregou(true); return }
+    const { data, error } = await supabase.rpc('fn_agency_cliente_grupo_listar', { p_company_id: empresa, p_incluir_excluidos: false })
+    if (error) { setMsg(erroAmigavel(error, 'Não foi possível carregar os grupos. Tente de novo.')); setCarregou(true); return }
+    const j = data as { ok?: boolean; itens?: GrupoCliente[]; erro?: string } | null
+    if (!j?.ok) { setMsg(j?.erro ? `Erro: ${j.erro}` : erroAmigavel(error, 'Não foi possível carregar os grupos.')); setCarregou(true); return }
+    setRows(j.itens ?? [])
+    setCarregou(true)
+  }, [empresa])
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { void carregar() }, [carregar])
+
+  async function salvar(id: string | null, nome: string): Promise<boolean> {
+    if (!empresa || busy) return false
+    setBusy(true); setMsg('')
+    const { data, error } = await supabase.rpc('fn_agency_cliente_grupo_salvar', { p_company_id: empresa, p_id: id, p_nome: nome })
+    setBusy(false)
+    const j = data as { ok?: boolean; erro?: string } | null
+    if (error || !j?.ok) { setMsg(j?.erro ? `Erro: ${j.erro}` : erroAmigavel(error, 'Não foi possível salvar o grupo. Tente de novo.')); return false }
+    await carregar(); return true
+  }
+  async function remover(id: string) {
+    if (!empresa || busy) return
+    setBusy(true); setMsg('')
+    const { data, error } = await supabase.rpc('fn_agency_cliente_grupo_excluir', { p_id: id })
+    setBusy(false); setConfirmaRemover(null)
+    const j = data as { ok?: boolean; erro?: string } | null
+    if (error || !j?.ok) { setMsg(j?.erro ? `Erro: ${j.erro}` : erroAmigavel(error, 'Não foi possível remover o grupo. Tente de novo.')); return }
+    await carregar()
+  }
+  async function adicionar() {
+    const nome = novoNome.trim()
+    if (!nome) { setMsg('Informe o nome do grupo.'); return }
+    if (await salvar(null, nome)) setNovoNome('')
+  }
+  const patch = (id: string, nome: string) => setRows((arr) => arr.map((x) => (x.id === id ? { ...x, nome } : x)))
+
+  return (
+    <Card>
+      <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESP, fontWeight: 700, marginBottom: 4 }}>Grupos / segmentação de clientes</div>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, marginBottom: 12 }}>Organize a carteira em grupos (ex.: VIP, Varejo, Contrato anual). Depois classifique cada cliente num grupo na ficha dele. Os grupos aparecem nos filtros da Pauta e do Painel de Jobs. Remover um grupo não apaga os clientes.</div>
+      {rows.length > 0 && (
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: 8, padding: '0 10px', marginBottom: 2, alignItems: 'center' }}>
+          <span style={lblS}>Nome do grupo<AjudaCampo chave="pm.config.grupo_nome" /></span>
+          <span style={lblS}>Clientes</span>
+          <span style={lblS}>Ação</span>
+        </div>
+      )}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {rows.map((o) => (
+          <div key={o.id} data-ajuda="pm.config.grupo_nome" style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: 8, alignItems: 'center', border: `1px solid ${LINE}`, borderRadius: 8, padding: '7px 10px' }}>
+            <input value={o.nome} onChange={(e) => patch(o.id, e.target.value)} onBlur={() => { if (o.nome.trim()) void salvar(o.id, o.nome) }} style={inp} aria-label="Nome do grupo" />
+            <span style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, fontWeight: 600, minWidth: 64, textAlign: 'right' }}>{o.qtd_clientes}</span>
+            {confirmaRemover === o.id ? (
+              <span style={{ display: 'inline-flex', gap: 4 }}>
+                <button type="button" disabled={busy} onClick={() => void remover(o.id)} style={{ ...btnGhost, borderColor: VERM, color: VERM }}>Confirmar</button>
+                <button type="button" disabled={busy} onClick={() => setConfirmaRemover(null)} style={btnGhost} aria-label="Cancelar remoção"><X size={13} strokeWidth={1.75} /></button>
+              </span>
+            ) : (
+              <button type="button" disabled={busy} onClick={() => setConfirmaRemover(o.id)} style={btnGhost} title="Remover o grupo">Remover</button>
+            )}
+          </div>
+        ))}
+        {carregou && rows.length === 0 && <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT }}>Nenhum grupo ainda. Crie o primeiro abaixo (ex.: VIP, Varejo).</div>}
+        {!carregou && <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT }}>Carregando…</div>}
+      </div>
+      <div style={{ display: 'flex', gap: 8, marginTop: 12, alignItems: 'center' }}>
+        <label style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 6 }}>
+          <input value={novoNome} onChange={(e) => setNovoNome(e.target.value)} placeholder="Novo grupo (ex.: Contrato anual)…" style={inp} onKeyDown={(e) => { if (e.key === 'Enter') void adicionar() }} aria-label="Novo grupo de clientes" />
+          <AjudaCampo chave="pm.config.grupo_novo" />
+        </label>
+        <button type="button" disabled={busy || !novoNome.trim() || !empresa} onClick={() => void adicionar()} style={btnPrim(busy || !novoNome.trim() || !empresa)}>Adicionar</button>
+      </div>
+      <Msg m={msg} />
+    </Card>
+  )
+}
+
 function AbaProposta({ empresa }: { empresa: string | null }) {
   const [exigir, setExigir] = useState(false)
   const [condicao, setCondicao] = useState('')

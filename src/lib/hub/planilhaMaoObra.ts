@@ -17,13 +17,14 @@ export async function gerarModeloMaoObra(): Promise<Blob> {
     '5) Quem já está cadastrado (mesmo CPF) é atualizado com nova vigência — nunca duplicado. As fichas entram "não conferidas" até você conferir na tela.',
     '6) Não inclua RG, CTPS, data de nascimento nem dados de sócios/pró-labore: essas colunas são ignoradas.',
     '7) Horas extras (opcional, últimas colunas): média de horas por mês a 50% e a 100%. O valor da hora é o salário ÷ 220 × (1 + adicional); os reflexos (DSR, 13º, férias, encargos, rescisão) usam os % da aba de encargos. Planilhas sem essas colunas continuam valendo.',
+    '8) Insalubridade: deixe "Salário mínimo de referência" VAZIO para usar o salário mínimo nacional vigente (automático, troca sozinho a cada decreto). Só preencha se a convenção ou o acordo coletivo fixar outra base — e então informe o motivo na linha de baixo.',
   ].forEach((t, i) => { const c = leia.getCell(i + 1, 1); c.value = t; c.alignment = { wrapText: true, vertical: 'top' }; if (i === 0) c.font = { bold: true, size: 14 } })
 
   const enc = wb.addWorksheet(ABA_ENC)
   enc.columns = [{ header: 'Campo', width: 46 }, { header: 'Valor', width: 24 }]
   enc.getRow(1).font = { bold: true }
   CAMPOS_ENC.forEach((c) => enc.addRow([c, null]))
-  const exEnc: Record<string, string | number> = { 'Regime tributário*': 'Lucro Presumido', 'INSS patronal %': 20, 'RAT %': 3, 'FAP': 1, 'Terceiros %': 5.8, 'FGTS %': 8, 'Provisão 13º %': 8.33, 'Provisão férias + 1/3 %': 11.11, 'Provisão rescisão %': 4, 'Desoneração da folha (Sim/Não)': 'Não', 'Horas produtivas padrão': 176, 'Salário mínimo de referência (R$)': 1518 }
+  const exEnc: Record<string, string | number> = { 'Regime tributário*': 'Lucro Presumido', 'INSS patronal %': 20, 'RAT %': 3, 'FAP': 1, 'Terceiros %': 5.8, 'FGTS %': 8, 'Provisão 13º %': 8.33, 'Provisão férias + 1/3 %': 11.11, 'Provisão rescisão %': 4, 'Desoneração da folha (Sim/Não)': 'Não', 'Horas produtivas padrão': 176 }  // RD-107: salário mínimo VAZIO = automático (mínimo nacional vigente); nunca número no exemplo
   enc.eachRow((r, i) => { if (i > 1) { const v = exEnc[String(r.getCell(1).value)]; if (v !== undefined) r.getCell(2).value = v } })
 
   const listas = wb.addWorksheet(ABA_LISTAS, { state: 'hidden' })

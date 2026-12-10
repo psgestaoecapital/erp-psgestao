@@ -8,9 +8,11 @@ import { ClienteBusca } from '@/components/pm/ClienteBusca'
 import { BriefingEditor } from '@/components/pm/BriefingEditor'
 import { BriefingLigado } from '@/components/pm/BriefingLigado'
 import { CopiarJob, JobsParecidos, type ResultadoCopia } from '@/components/pm/CopiarJob'
+import { JobModelos, SalvarModeloJob, type ConteudoModeloJob } from '@/components/pm/JobModelos'
 import { MarcaDoCliente } from '@/components/pm/MarcaDoCliente'
+import { CamposDoCliente } from '@/components/pm/CamposDoCliente'
 import { StatusBadgePm } from '@/components/pm/StatusBadgePm'
-import { statusPm, statusCanonicoPm } from '@/lib/pmStatus'
+import { etapaJobPm, etapasJobPm } from '@/lib/pmStatus'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
@@ -47,7 +49,7 @@ type Cliente = {
   id: string; nome: string; nome_fantasia: string; cnpj_cpf: string
   email: string; telefone: string; contato_principal: string; segmento: string
   fee_mensal: number; tipo_contrato: string; status: string; observacoes: string
-  contrato_id: string | null
+  contrato_id: string | null; responsavel_id: string | null
 }
 type Job = {
   id: string; numero: string; titulo: string; tipo: string; status: string
@@ -55,7 +57,7 @@ type Job = {
   atendimento_id?: string | null
   data_inicio: string | null; data_prazo: string; valor_job: number; horas_estimadas: number; horas_realizadas: number
   percentual_comissao: number | null; descricao: string | null; created_at: string
-  briefing_id?: string | null
+  briefing_id?: string | null; contato?: string | null
 }
 
 // Preview seguro do briefing no card: tira qualquer tag HTML (defensivo p/ dados antigos),
@@ -97,12 +99,14 @@ const ETAPA_STATUS: { v: string; l: string; bg: string; fg: string }[] = [
 const etapaStatusCfg = (v: string) => ETAPA_STATUS.find((e) => e.v === v) ?? { v, l: v, bg: OFFWHITE, fg: ESPRESSO }
 
 // 5 estagios oficiais (spec). Ordem: esquerda -> direita.
+// chamado #14616: o rótulo sai de etapaJobPm (Não iniciado · Em produção · Em aprovação · Concluído · Publicado) — o MESMO
+// da Pauta, do job aberto e dos filtros.
 const ESTAGIOS: { v: string; l: string; bg: string; fg: string }[] = [
-  { v: 'nao_iniciada',  l: 'Não iniciada',  bg: TINTA_NEUTRA, fg: TEXTM },
-  { v: 'em_producao',   l: 'Em produção',   bg: TINTA_AMARELA, fg: YELLOW },
-  { v: 'em_aprovacao',  l: 'Em aprovação',  bg: TINTA_AMBAR, fg: YELLOW },
-  { v: 'concluida',     l: 'Concluída',     bg: TINTA_VERDE, fg: GREEN },
-  { v: 'publicado',     l: 'Publicado',     bg: TINTA_PUBLIC, fg: ESPRESSO },
+  { v: 'nao_iniciada',  l: etapaJobPm('nao_iniciada').rotulo,  bg: TINTA_NEUTRA, fg: TEXTM },
+  { v: 'em_producao',   l: etapaJobPm('em_producao').rotulo,   bg: TINTA_AMARELA, fg: YELLOW },
+  { v: 'em_aprovacao',  l: etapaJobPm('em_aprovacao').rotulo,  bg: TINTA_AMBAR, fg: YELLOW },
+  { v: 'concluida',     l: etapaJobPm('concluida').rotulo,     bg: TINTA_VERDE, fg: GREEN },
+  { v: 'publicado',     l: etapaJobPm('publicado').rotulo,     bg: TINTA_PUBLIC, fg: ESPRESSO },
 ]
 const estagioCfg = (v: string) => ESTAGIOS.find((e) => e.v === v) ?? { v, l: v, bg: OFFWHITE, fg: ESPRESSO }
 
@@ -176,6 +180,8 @@ function ProducaoPageInner() {
   const [previaContratado, setPreviaContratado] = useState<string | null>(null)
   // "Copiar de um job pronto" (CEO 03/10): null = fechado; '' = busca; id = já na prévia desse job
   const [copiar, setCopiar] = useState<string | null>(null)
+  // chamado #14613: "Modelos salvos" (padrão do sistema + da empresa); versão recarrega a lista depois de salvar um modelo
+  const [versaoModelos, setVersaoModelos] = useState(0)
 
   useEffect(() => { void loadCompanies() }, [])
   useEffect(() => { if (sel) void loadAll() }, [sel]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -343,11 +349,23 @@ function ProducaoPageInner() {
       atendimento_id: j.atendimento_id ?? null,
       data_inicio: j.data_inicio, data_prazo: j.data_prazo, valor_job: j.valor_job,
       horas_estimadas: j.horas_estimadas, percentual_comissao: j.percentual_comissao,
-      descricao: j.descricao, briefing_id: j.briefing_id ?? null,
+      descricao: j.descricao, briefing_id: j.briefing_id ?? null, contato: j.contato ?? null,
     })
     setMaisDetalhesJob(false); setEditId(j.id); setShowForm('job')
   }
   // job criado a partir de um pronto: fecha o Novo Job e abre o job novo para revisar
+  // chamado #14613: aplicar um modelo preenche a peça, o título e o briefing SÓ no que está vazio (nunca apaga o que já foi escrito)
+  function aplicarModelo(c: ConteudoModeloJob, nome: string) {
+    const tinhaBriefing = !!String(form.descricao ?? '').trim()
+    setForm((f) => ({
+      ...f,
+      tipo: (f.tipo as string) || c.tipo || null,
+      titulo: String(f.titulo ?? '').trim() ? f.titulo : (c.titulo ?? ''),
+      descricao: String(f.descricao ?? '').trim() ? f.descricao : (c.descricao ?? ''),
+    }))
+    setToast(tinhaBriefing ? `Modelo "${nome}" aplicado — o briefing que você já escreveu foi mantido.` : `Modelo "${nome}" aplicado — complete o briefing e escolha cliente, prazo e responsável.`)
+  }
+
   async function aposCopiar(r: ResultadoCopia) {
     setCopiar(null)
     setToast(`Job ${r.numero ?? ''} criado a partir do ${r.origem_numero ?? 'job pronto'}${r.tarefas ? ` (${r.tarefas} tarefa${r.tarefas === 1 ? '' : 's'})` : ''}.`)
@@ -694,6 +712,15 @@ function ProducaoPageInner() {
           ) : (
             <p style={hintBox}>💡 Salve o cliente para liberar a aba <b>Marca</b> (kit da marca: tom de voz, cores, fontes, termos e exemplos).</p>
           )}
+          {editId ? (
+            <details style={{ marginTop: 12, border: `1px solid ${BORDA}`, borderRadius: 10, padding: '10px 12px', background: OFFWHITE }}>
+              <summary style={{ cursor: 'pointer', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: DOURADO, display: 'flex', alignItems: 'center', gap: 6 }}>
+                Campos adicionais <span style={{ fontWeight: 400, color: TEXTM }}>— campos personalizados definidos em Configurações</span>
+                <AjudaCampo chave="pm.cliente.campo_adicional" rota="/dashboard/producao" />
+              </summary>
+              <div style={{ marginTop: 10 }}><CamposDoCliente clienteId={editId} /></div>
+            </details>
+          ) : null}
           <div style={actions}>
             <button onClick={() => { setShowForm(null); setEditId(null); setForm({}) }} style={btnGhost}>Cancelar</button>
             <button onClick={saveCliente} style={btnPrimary}>{editId ? 'SALVAR' : 'CRIAR'}</button>
@@ -703,8 +730,17 @@ function ProducaoPageInner() {
 
       {/* ─── FORM modal: job ─── */}
       {showForm === 'job' && (
-        <Modal titulo={editId ? 'Editar job' : 'Novo job'} onClose={() => { setShowForm(null); setEditId(null); setForm({}); setMaisDetalhesJob(false) }}>
+        <Modal largo titulo={editId ? 'Editar job' : 'Novo job'} onClose={() => { setShowForm(null); setEditId(null); setForm({}); setMaisDetalhesJob(false) }}>
+          {/* #12649 (também em Produção › Jobs): o job abre em tela maior; o fluxo completo (etapas, Alterar, aprovação,
+              histórico) está no job da Pauta — um toque leva para lá. */}
+          {editId && (
+            <a href={`/dashboard/pm/pauta?job=${editId}`} data-testid="job-abrir-pauta" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginBottom: 10, fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, color: ESPRESSO, textDecoration: 'underline' }}>
+              Abrir o job completo (etapas, Alterar e histórico)
+            </a>
+          )}
           {/* #144 (Pdois · CEO 01/10): ordem do SIGA — Cliente → Peça/tipo → Título (grande) → Prazo → Responsável → Briefing */}
+          {/* chamado #14613: "Modelos salvos" no topo do Novo job — padrão do sistema + da minha empresa */}
+          {!editId && sel && <JobModelos empresa={sel} onAplicar={aplicarModelo} versao={versaoModelos} />}
           {!editId && (
             <button type="button" onClick={() => setCopiar('')} data-testid="job-copiar-abrir" style={copiarBtn}>
               <span style={{ fontSize: 'var(--ps-fs-base, 16px)' }}>⧉</span>
@@ -718,7 +754,22 @@ function ProducaoPageInner() {
             {/* Bloco 1 (CEO 02/10): cliente do cadastro da empresa (erp_clientes), com busca por nome/CNPJ */}
             <ClienteBusca empresa={sel} testId="job-cliente"
               valorNome={(() => { const c = clientes.find((x) => x.id === form.cliente_id); return c ? (c.nome_fantasia || c.nome) : ((form.cliente_nome_tmp as string) ?? '') })()}
-              onEscolher={(id, nome) => setForm({ ...form, cliente_id: id, cliente_nome_tmp: nome })}
+              onEscolher={(id, nome) => setForm((f) => {
+                const next: Record<string, unknown> = { ...f, cliente_id: id, cliente_nome_tmp: nome }
+                // req acfa5bf5 · herda Responsável e Contato do cadastro do cliente SÓ quando o campo está
+                // vazio — nunca troca o que já foi escolhido. Fonte: agency_clientes do MESMO cliente do job
+                // (provado em dado: 26008/26008 jobs referenciam agency_clientes). Front-only; editável.
+                if (id) {
+                  const cli = clientes.find((x) => x.id === id)
+                  if (!f.responsavel_id && cli?.responsavel_id && responsaveis.some((u) => u.id === cli.responsavel_id)) {
+                    next.responsavel_id = cli.responsavel_id
+                    next.responsavel_nome = null
+                  }
+                  const contatoAtual = typeof f.contato === 'string' ? f.contato.trim() : ''
+                  if (!contatoAtual && cli?.contato_principal?.trim()) next.contato = cli.contato_principal.trim()
+                }
+                return next
+              })}
               onLimpar={() => setForm({ ...form, cliente_id: null, cliente_nome_tmp: '' })} />
             <Select label="Peça / tipo" testId="job-tipo" v={(form.tipo as string) ?? ''} on={(v) => setForm({ ...form, tipo: v || null })}
               opts={[['', '— que peça vai ser feita —'], ...TIPOS_PECA]} />
@@ -752,6 +803,13 @@ function ProducaoPageInner() {
             <Select label="Atendimento" ajuda="pm.job.atendimento" testId="job-atendimento" v={(form.atendimento_id as string) ?? ''} on={(v) => setForm({ ...form, atendimento_id: v || null })}
               opts={[['', '—'], ...atendOpts.map((u) => [u.id, u.nome] as [string, string])]} />
           </div>
+          {/* req acfa5bf5 · Contato do cliente herdado (editável): pré-preenchido do cadastro do cliente
+              quando vazio — evita redigitar o contato em cada job; nunca apaga o que você digitou. */}
+          <Field label="Contato do cliente" ajuda="pm.job.contato" testId="job-contato" v={form.contato}
+            on={(v) => setForm({ ...form, contato: v })} />
+          {typeof form.contato === 'string' && form.contato.trim() && form.cliente_id ? (
+            <span style={{ marginTop: -4, display: 'block', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }} data-testid="job-contato-herdado">Herdado do cadastro do cliente — você pode trocar.</span>
+          ) : null}
           {prazoAposPublicacao(form.status as string | undefined, form.data_prazo as string | undefined) && (
             <div data-testid="job-aviso-prazo-publicado" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: AVISO_BG, border: `1px solid ${AVISO_BORDA}`, borderRadius: 10, padding: '8px 11px', color: YELLOW, fontSize: 'var(--ps-fs-xs, 12px)', marginTop: 8 }}>
               <AlertTriangle size={16} strokeWidth={1.75} aria-hidden style={{ color: 'var(--ps-amarelo)', flexShrink: 0, marginTop: 1 }} />
@@ -767,6 +825,13 @@ function ProducaoPageInner() {
 
           {/* BRIEFING — por último, área grande */}
           <div style={{ marginTop: 12 }}>
+            {/* chamado #14617: job já salvo e sem briefing (veio do sistema anterior sem a coluna) — diz o porquê e o que fazer */}
+            {editId && !form.briefing_id && !String(form.descricao ?? '').trim() && (
+              <div data-testid="job-aviso-sem-briefing" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: AVISO_BG, border: `1px solid ${AVISO_BORDA}`, borderRadius: 10, padding: '8px 11px', color: YELLOW, fontSize: 'var(--ps-fs-xs, 12px)', marginBottom: 8 }}>
+                <AlertTriangle size={16} strokeWidth={1.75} aria-hidden style={{ color: 'var(--ps-amarelo)', flexShrink: 0, marginTop: 1 }} />
+                <span style={{ flex: 1 }}><b>O briefing não veio do sistema anterior</b> — preencha aqui ou <a href="/dashboard/pm/importar-sistema-anterior" style={{ color: YELLOW, fontWeight: 600, textDecoration: 'underline' }}>reimporte a planilha</a> em “Completar jobs já importados”.</span>
+              </div>
+            )}
             <BriefingEditor value={(form.descricao as string) ?? ''} onChange={(v) => setForm({ ...form, descricao: v })} ajuda="pm.job.briefing" testid="job-briefing" linhas={8}
               placeholder="Descreva o job para quem vai executar: contexto, entregáveis e formatos, prazos e o que evitar…" />
           </div>
@@ -826,6 +891,14 @@ function ProducaoPageInner() {
               Quando o job for marcado como <b>publicado</b>, a comissão será lançada em <b>Contas a Pagar</b> da GE (em PR futuro — sem gravação automática nesta versão).
             </p>
           ) : null}
+          {/* chamado #14613: o job do formulário vira modelo da empresa (peça, título e briefing; sem cliente/prazo/responsável) */}
+          {sel && (
+            <div style={{ marginTop: 12 }}>
+              <SalvarModeloJob empresa={sel}
+                conteudo={{ tipo: (form.tipo as string) || null, titulo: (form.titulo as string) || null, descricao: (form.descricao as string) || null }}
+                onSalvo={(msg) => { setToast(msg); setVersaoModelos((v) => v + 1) }} />
+            </div>
+          )}
           <div style={actions}>
             <button onClick={() => { setShowForm(null); setEditId(null); setForm({}); setMaisDetalhesJob(false) }} style={btnGhost}>Cancelar</button>
             <button onClick={saveJob} style={btnPrimary}>{editId ? 'SALVAR' : 'CRIAR'}</button>
@@ -962,7 +1035,7 @@ function KanbanBoard({
   // canônica usada no selo da lista de Jobs, Briefings e Propostas — para a situação ter um único nome em toda a P&M.
   const extras = Array.from(new Set(jobs.map((j) => j.status)))
     .filter((s) => !!s && s !== 'cancelado' && !ESTAGIO_VS.includes(s))
-  const colunasExtra = extras.map((s) => ({ v: s, l: statusPm(s).rotulo, bg: TINTA_EXTRA, fg: ESPRESSO, extra: true }))
+  const colunasExtra = extras.map((s) => ({ v: s, l: etapaJobPm(s).etapa === 'sem_etapa' ? s : etapaJobPm(s).rotulo, bg: TINTA_EXTRA, fg: ESPRESSO, extra: true }))
   const colunas: { v: string; l: string; bg: string; fg: string; extra?: boolean }[] = [...colunasExtra, ...ESTAGIOS]
   return (
     <div>
@@ -1482,7 +1555,8 @@ function JobsTabela({
     if (fResp && j.responsavel_id !== fResp) return false
     // req 4b99c6da · vocabulário único: filtra pela SITUAÇÃO canônica (a mesma do selo StatusBadgePm), não pelo status
     // cru — assim um job 'aguardando' é achado em "Aguardando aprovação", o mesmo nome que a lista mostra.
-    if (fEst && statusCanonicoPm(j.status) !== fEst) return false
+    // chamado #14616: o filtro usa as etapas do JOB (as mesmas do selo, do kanban e da Pauta)
+    if (fEst && etapaJobPm(j.status).etapa !== fEst) return false
     if (termo) {
       const c = cliById(j.cliente_id)
       const alvo = `${j.titulo ?? ''} ${j.numero ?? ''} ${c?.nome_fantasia ?? ''} ${c?.nome ?? ''}`.toLowerCase()
@@ -1494,9 +1568,9 @@ function JobsTabela({
   const limpar = () => { setQ(''); setFCli(''); setFResp(''); setFEst('') }
   // req 4b99c6da · vocabulário único: as opções do filtro de situação saem das situações canônicas PRESENTES nos jobs
   // (statusPm), na ordem da jornada — o mesmo vocabulário do selo, sem status cru nem nome divergente.
-  const situacoes = Array.from(new Set(jobs.map((j) => statusCanonicoPm(j.status))))
-    .map((c) => statusPm(c))
-    .sort((a, b) => a.ordem - b.ordem)
+  const presentes = new Set(jobs.map((j) => etapaJobPm(j.status).etapa))
+  const situacoes = [...etapasJobPm(), ...(['aguardando', 'cancelado', 'sem_etapa'] as const).map((e) => etapaJobPm(e === 'sem_etapa' ? '' : e))]
+    .filter((e) => presentes.has(e.etapa))
   return (
     <div>
       <div className="flex items-center justify-between mb-3">
@@ -1511,7 +1585,7 @@ function JobsTabela({
           <Select label="Responsável" ajuda="pm.jobs.filtro_responsavel" v={fResp} on={setFResp}
             opts={[['', 'Todos os responsáveis'], ...responsaveis.map((u) => [u.id, labelUsuario(u, responsaveis)] as [string, string])]} />
           <Select label="Situação" ajuda="pm.jobs.filtro_estagio" v={fEst} on={setFEst}
-            opts={[['', 'Todas as situações'], ...situacoes.map((s) => [s.canonico, s.rotulo] as [string, string])]} />
+            opts={[['', 'Todas as etapas'], ...situacoes.map((s) => [s.etapa, s.rotulo] as [string, string])]} />
         </FiltroBarra>
       )}
       {jobs.length === 0 ? (
@@ -1539,7 +1613,7 @@ function JobsTabela({
                     {/* req 4b99c6da · vocabulário único: o selo de situação do job sai do StatusBadgePm
                         (rótulo canônico fn_pm_status_canonico + tom→token RD-106), o mesmo de Propostas/Briefings.
                         O kanban (colunas) segue com os 5 estágios operacionais; aqui é só o rótulo exibido. */}
-                    <Td><StatusBadgePm status={j.status} testId={`jobs-lista-status-${j.id}`} /></Td>
+                    <Td><StatusBadgePm status={j.status} vocab="job" testId={`jobs-lista-status-${j.id}`} /></Td>
                     <Td align="right">{brl(j.valor_job ?? 0)}</Td>
                     <Td align="right">{j.percentual_comissao != null ? `${j.percentual_comissao}%` : '—'}</Td>
                     <Td>{resp ? labelUsuario(resp, responsaveis) : (j.responsavel_nome ?? '—')}</Td>
@@ -1726,10 +1800,10 @@ const TIPOS_PECA: Array<[string, string]> = [
 ]
 
 // ─── helpers de UI ───────────────────────────────────────────
-function Modal({ titulo, children, onClose }: { titulo: string; children: React.ReactNode; onClose: () => void }) {
+function Modal({ titulo, children, onClose, largo }: { titulo: string; children: React.ReactNode; onClose: () => void; largo?: boolean }) {
   return (
     <div style={overlay}>
-      <div style={card}>
+      <div style={largo ? { ...card, maxWidth: 'min(1200px, 92vw)' } : card}>
         <div style={head}>
           <h2 style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, color: ESPRESSO, margin: 0 }}>{titulo}</h2>
           <button onClick={onClose} style={closeBtn} aria-label="Fechar"><X size={18} aria-hidden /></button>
