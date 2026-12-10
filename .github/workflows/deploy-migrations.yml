@@ -12,6 +12,7 @@ on:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
@@ -50,7 +51,28 @@ jobs:
       # Só aplica versões NÃO rastreadas; nunca re-roda migrations já no schema_migrations.
       # Auditado em 2026-08-14: histórico consistente (0 órfãs), então o efeito é aplicar apenas
       # as pendentes reais, sem risco de re-executar migrations antigas não-idempotentes.
-      - run: supabase db push --include-all
+      # Eng. Chefe 10/12 (main vermelha 14:57Z e 17:02Z): o dump do esquema de produção feito pelo prova-migration-pr
+      # (`supabase db dump`, ~10 min, ACCESS SHARE em ~1.500 objetos) bloqueia o ALTER TABLE da migration e o push morria no
+      # statement_timeout de 2 min (SQLSTATE 57014). Agora: se a falha for de ESPERA POR TRAVA (57014 statement timeout /
+      # 55P03 lock timeout), espera 3 min e tenta de novo — até 5 tentativas (~12 min). Qualquer OUTRO erro falha na hora
+      # (sem mascarar migration quebrada). Re-tentar é seguro: o db push só aplica as versões ainda fora do ledger, e cada
+      # arquivo roda na sua transação (o que falhou foi desfeito).
+      - name: supabase db push (espera trava de dump e tenta de novo)
+        run: |
+          for i in 1 2 3 4 5; do
+            set +e
+            supabase db push --include-all 2>&1 | tee /tmp/push.log
+            rc=${PIPESTATUS[0]}
+            set -e
+            [ "$rc" = 0 ] && exit 0
+            if grep -Eq 'statement timeout|lock timeout|57014|55P03' /tmp/push.log && [ "$i" -lt 5 ]; then
+              echo "::warning::db push esperou trava (provável dump do esquema de produção em andamento) — tentativa $i/5; nova tentativa em 180 s"
+              sleep 180
+              continue
+            fi
+            exit "$rc"
+          done
+          exit 1
 
       # Nunca falhar em silêncio: o job vermelho deixa a main vermelha; aqui também abre/atualiza UMA issue de aviso.
       - name: Avisar (issue) se o deploy falhou
