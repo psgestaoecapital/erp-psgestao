@@ -12,7 +12,7 @@ const fn = sh.slice(sh.indexOf('reacender_ci_parado() {'), sh.indexOf('\ngit fet
 ok(fn.length > 0 && /reacender_ci_parado\(\)\s*{/.test(sh), 'existe a função reacender_ci_parado')
 
 // 1× por SHA PERSISTENTE entre rodadas: a marca é um comentário na PR (não $TMPF, que é recriado a cada rodada → evita loop)
-ok(/comentarios "\$n" \| grep -qF "<!-- fila:reacende-\$sha -->"/.test(fn),
+ok(/comentarios_tem "\$n" "<!-- fila:reacende-\$sha -->"/.test(fn),
   '1× por SHA: guarda persistente pela marca de comentário <!-- fila:reacende-$sha --> (não $TMPF efêmero)')
 ok(/<!-- fila:reacende-\$sha -->/.test(fn.slice(fn.indexOf('comentar "$n"'))),
   'o comentário postado leva a MESMA marca reacende-$sha (fecha o ciclo: a próxima rodada vê e não repete)')

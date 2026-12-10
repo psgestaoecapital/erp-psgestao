@@ -16,6 +16,7 @@ import { ClienteErpBusca } from "@/components/pm/social/ClienteErpBusca";
 import { SocialNav } from "@/components/pm/social/SocialNav";
 import { FaixaKpi } from "@/components/comum/FaixaKpi";
 import { PaginaPremium } from "@/components/comum/PaginaPremium";
+import { EstadoVazio } from "@/components/comum/EstadosTela";
 import { PostForm, postVazio, type Opcao, type Peca, type Post, type PostRascunho, type Usuario } from "@/components/pm/social/PostForm";
 import { RascunhoProximoMes } from "@/components/pm/social/RascunhoProximoMes";
 import {
@@ -403,10 +404,14 @@ export default function PlanejamentoPage() {
 
         {loading ? <div className="p-10 text-center text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Carregando…</div>
           : planos.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-10 text-center" data-testid="planejamento-vazio">
-              <div className="text-[length:var(--ps-fs-md)] font-medium">Nenhum planejamento em {rotuloMes(`${mes}-01`)}</div>
-              <p className="mt-1 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Monte o mês do cliente: os posts, as redes e o briefing de cada peça.</p>
-              <button onClick={novo} className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[var(--ps-estrutura)] px-4 py-2 text-[length:var(--ps-fs-sm)] font-medium text-white"><Plus size={14} /> Novo planejamento</button>
+            // req 4968ba7f (auditoria 09/12) — estado vazio do kit (RD-106/RD-95 d): diz o que fazer E traz o botão.
+            <div data-testid="planejamento-vazio">
+              <EstadoVazio
+                icone={<Megaphone size={28} strokeWidth={1.5} aria-hidden />}
+                titulo={`Nenhum planejamento em ${rotuloMes(`${mes}-01`)}`}
+                descricao="Monte o mês do cliente: os posts, as redes e o briefing de cada peça. O que ficar pronto e aprovado vira job na produção."
+                acao={<button onClick={novo} className="inline-flex items-center gap-1.5 rounded-[var(--ps-raio-botao)] bg-[var(--ps-estrutura)] px-4 py-2.5 text-[length:var(--ps-fs-sm)] font-bold text-white" data-testid="planejamento-vazio-novo"><Plus size={14} strokeWidth={1.75} aria-hidden /> Novo planejamento</button>}
+              />
             </div>
           ) : (
             <div className="grid gap-3 md:grid-cols-2">
@@ -518,7 +523,15 @@ export default function PlanejamentoPage() {
                       <button onClick={() => { setPostErro(null); setPostEdit(postVazio()); }} className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--ps-estrutura)] px-3.5 py-2 text-[length:var(--ps-fs-xs)] font-medium text-white" data-testid="post-novo"><Plus size={14} /> Novo post</button>
                     </div>
                   </div>
-                  {!posts.length && <div className="rounded-2xl border border-dashed border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-6 text-center text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Nenhum post ainda. Comece pelo primeiro post do mês.</div>}
+                  {!posts.length && (
+                    // req 4968ba7f (auditoria 09/12) — estado vazio do kit (RD-106/RD-95 d): diz o que fazer E traz o botão.
+                    <EstadoVazio
+                      icone={<Plus size={28} strokeWidth={1.5} aria-hidden />}
+                      titulo="Nenhum post ainda"
+                      descricao="Comece pelo primeiro post do mês: peça, rede e data de publicação. Quando estiver pronto, ele aparece no calendário e pode virar job."
+                      acao={<button onClick={() => { setPostErro(null); setPostEdit(postVazio()); }} className="inline-flex items-center gap-1.5 rounded-[var(--ps-raio-botao)] bg-[var(--ps-estrutura)] px-4 py-2.5 text-[length:var(--ps-fs-sm)] font-bold text-white" data-testid="post-vazio-novo"><Plus size={14} strokeWidth={1.75} aria-hidden /> Novo post</button>}
+                    />
+                  )}
                   <div className="space-y-2">
                     {posts.map((p) => {
                       const st = statusPost(p.status);
