@@ -38,18 +38,20 @@ export function BriefingFaltando({ jobId, onSalvo }: { jobId: string; onSalvo: (
           em “Completar jobs já importados”.
         </span>
       </div>
-      <textarea value={texto} onChange={(e) => setTexto(e.target.value)} rows={5} data-testid="job-briefing-faltando-texto"
-        aria-label="Briefing do job"
-        placeholder="O que produzir, formato, texto da arte, legenda, referências…"
-        className="w-full rounded-md border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-2 py-1.5 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto)]" />
+      <label className="block space-y-1">
+        <span className="inline-flex items-center gap-1 text-[length:var(--ps-fs-xs)] font-medium text-[color:var(--ps-texto)]">
+          Briefing do job <AjudaCampo chave="pm.job.briefing_faltando" />
+        </span>
+        <textarea value={texto} onChange={(e) => setTexto(e.target.value)} rows={5} data-testid="job-briefing-faltando-texto"
+          aria-label="Briefing do job"
+          placeholder="O que produzir, formato, texto da arte, legenda, referências…"
+          className="w-full rounded-md border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-2 py-1.5 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto)]" />
+      </label>
       {erro && <div className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-vermelho)]" data-testid="job-briefing-faltando-erro">{erro}</div>}
-      <span className="inline-flex items-center">
-        <button type="button" onClick={() => void salvar()} disabled={salvando || texto.trim().length < 3} data-testid="job-briefing-faltando-salvar"
-          className="rounded-md bg-[var(--ps-estrutura)] px-3 py-1.5 text-[length:var(--ps-fs-sm)] font-medium text-[color:var(--ps-superficie)] disabled:opacity-40">
-          {salvando ? "Salvando…" : "Salvar briefing"}
-        </button>
-        <AjudaCampo chave="pm.job.briefing_faltando" />
-      </span>
+      <button type="button" onClick={() => void salvar()} disabled={salvando || texto.trim().length < 3} data-testid="job-briefing-faltando-salvar"
+        className="rounded-md bg-[var(--ps-estrutura)] px-3 py-1.5 text-[length:var(--ps-fs-sm)] font-medium text-[color:var(--ps-superficie)] disabled:opacity-40">
+        {salvando ? "Salvando…" : "Salvar briefing"}
+      </button>
     </div>
   );
 }
