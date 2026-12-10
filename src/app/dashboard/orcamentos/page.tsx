@@ -1588,7 +1588,7 @@ export default function OrcamentosPage(){
                 <option value="">—</option>{FORMAS.map(f=><option key={f} value={f}>{f}</option>)}
               </select></div>
             {/* #13250 · entrada 30/40/50% (múltiplos de 10); o restante vira o parcelamento */}
-            <div><div style={{fontSize:10,color:TXD,marginBottom:3,display:"flex",alignItems:"center",gap:4}}>Entrada (%)<AjudaCampo chave="orcamentos.campo.entrada_percentual" rota="/dashboard/orcamentos"/></div>
+            <div data-ajuda="orcamentos.campo.entrada_percentual"><div style={{fontSize:10,color:TXD,marginBottom:3,display:"flex",alignItems:"center",gap:4}}>Entrada (%)<AjudaCampo chave="orcamentos.campo.entrada_percentual" rota="/dashboard/orcamentos"/></div>
               <select value={form.entrada_percentual??''} onChange={e=>setForm({...form,entrada_percentual:e.target.value?Number(e.target.value):null})} style={{...inp,cursor:"pointer"}}>
                 <option value="">Sem entrada</option>
                 <option value="30">30%</option>
@@ -1597,7 +1597,7 @@ export default function OrcamentosPage(){
               </select>
               {form.entrada_percentual?<div style={{fontSize:9,color:TXD,marginTop:3}}>Restante parcelado: {100-Number(form.entrada_percentual)}%</div>:null}</div>
             {/* #13250 fatia 2 · parcelas do restante (de 30 em 30 dias) */}
-            <div><div style={{fontSize:10,color:TXD,marginBottom:3,display:"flex",alignItems:"center",gap:4}}>Parcelas (restante)<AjudaCampo chave="orcamentos.campo.parcelas_qtd" rota="/dashboard/orcamentos"/></div>
+            <div data-ajuda="orcamentos.campo.parcelas_qtd"><div style={{fontSize:10,color:TXD,marginBottom:3,display:"flex",alignItems:"center",gap:4}}>Parcelas (restante)<AjudaCampo chave="orcamentos.campo.parcelas_qtd" rota="/dashboard/orcamentos"/></div>
               <input type="number" min={1} max={60} placeholder="à vista" value={form.parcelas_qtd??''} onChange={e=>setForm({...form,parcelas_qtd:e.target.value?Math.min(Math.max(parseInt(e.target.value)||0,1),60):null})} style={inp}/>
               {form.parcelas_qtd&&Number(form.parcelas_qtd)>=1?(()=>{const restante=totalFinal*(100-Number(form.entrada_percentual||0))/100;const val=restante/Number(form.parcelas_qtd);return <div style={{fontSize:9,color:TXD,marginTop:3}}>{form.parcelas_qtd}× de {fmtR(val)} · a cada 30 dias · 1ª em {fmtD(addDiasEm(form.data_emissao,30))}</div>;})():null}</div>
             <div><div style={{fontSize:10,color:TXD,marginBottom:3}}>Prazo Entrega (dias)</div>
