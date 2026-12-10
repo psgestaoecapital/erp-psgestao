@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
+import { AvisoIofMutuo } from "@/components/financeiro/AvisoIofMutuo";
 import { X, Search } from "lucide-react";
 
 const ROTA = "/dashboard/financeiro/mutuo";
@@ -172,6 +173,7 @@ export function MutuoTransferencia({
         </div>
 
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3">
+          {tipo === "liberacao" && <AvisoIofMutuo onde="transferencia" />}
           <div className="grid grid-cols-2 gap-3">
             <label className="block">
               <span className={rotulo} style={{ color: cor.suave }}>Data <AjudaCampo chave="mutuo.transferencia.data" rota={ROTA} /></span>
