@@ -59,7 +59,7 @@ export default function ManejoPage() {
   return (
     <div style={{ background: BG, color: ESP, minHeight: '100%' }} className="p-4 sm:p-6">
       <header className="max-w-5xl mx-auto mb-4">
-        <div className="text-xs uppercase tracking-widest font-semibold" style={{ color: GOLD }}>⚖️ Pecuária · {propriedade.nome}</div>
+        <div className="text-xs uppercase tracking-widest font-semibold" style={{ color: GOLD }}>Pecuária · {propriedade.nome}</div>
         <h1 className="text-2xl sm:text-3xl mt-1" style={{ fontFamily: 'ui-serif,Georgia,serif', fontWeight: 600 }}>Manejo &amp; Pesagem</h1>
       </header>
 
