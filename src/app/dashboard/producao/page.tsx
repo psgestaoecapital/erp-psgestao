@@ -47,7 +47,7 @@ type Cliente = {
   id: string; nome: string; nome_fantasia: string; cnpj_cpf: string
   email: string; telefone: string; contato_principal: string; segmento: string
   fee_mensal: number; tipo_contrato: string; status: string; observacoes: string
-  contrato_id: string | null
+  contrato_id: string | null; responsavel_id: string | null
 }
 type Job = {
   id: string; numero: string; titulo: string; tipo: string; status: string
@@ -55,7 +55,7 @@ type Job = {
   atendimento_id?: string | null
   data_inicio: string | null; data_prazo: string; valor_job: number; horas_estimadas: number; horas_realizadas: number
   percentual_comissao: number | null; descricao: string | null; created_at: string
-  briefing_id?: string | null
+  briefing_id?: string | null; contato?: string | null
 }
 
 // Preview seguro do briefing no card: tira qualquer tag HTML (defensivo p/ dados antigos),
@@ -343,7 +343,7 @@ function ProducaoPageInner() {
       atendimento_id: j.atendimento_id ?? null,
       data_inicio: j.data_inicio, data_prazo: j.data_prazo, valor_job: j.valor_job,
       horas_estimadas: j.horas_estimadas, percentual_comissao: j.percentual_comissao,
-      descricao: j.descricao, briefing_id: j.briefing_id ?? null,
+      descricao: j.descricao, briefing_id: j.briefing_id ?? null, contato: j.contato ?? null,
     })
     setMaisDetalhesJob(false); setEditId(j.id); setShowForm('job')
   }
@@ -718,7 +718,22 @@ function ProducaoPageInner() {
             {/* Bloco 1 (CEO 02/10): cliente do cadastro da empresa (erp_clientes), com busca por nome/CNPJ */}
             <ClienteBusca empresa={sel} testId="job-cliente"
               valorNome={(() => { const c = clientes.find((x) => x.id === form.cliente_id); return c ? (c.nome_fantasia || c.nome) : ((form.cliente_nome_tmp as string) ?? '') })()}
-              onEscolher={(id, nome) => setForm({ ...form, cliente_id: id, cliente_nome_tmp: nome })}
+              onEscolher={(id, nome) => setForm((f) => {
+                const next: Record<string, unknown> = { ...f, cliente_id: id, cliente_nome_tmp: nome }
+                // req acfa5bf5 · herda Responsável e Contato do cadastro do cliente SÓ quando o campo está
+                // vazio — nunca troca o que já foi escolhido. Fonte: agency_clientes do MESMO cliente do job
+                // (provado em dado: 26008/26008 jobs referenciam agency_clientes). Front-only; editável.
+                if (id) {
+                  const cli = clientes.find((x) => x.id === id)
+                  if (!f.responsavel_id && cli?.responsavel_id && responsaveis.some((u) => u.id === cli.responsavel_id)) {
+                    next.responsavel_id = cli.responsavel_id
+                    next.responsavel_nome = null
+                  }
+                  const contatoAtual = typeof f.contato === 'string' ? f.contato.trim() : ''
+                  if (!contatoAtual && cli?.contato_principal?.trim()) next.contato = cli.contato_principal.trim()
+                }
+                return next
+              })}
               onLimpar={() => setForm({ ...form, cliente_id: null, cliente_nome_tmp: '' })} />
             <Select label="Peça / tipo" testId="job-tipo" v={(form.tipo as string) ?? ''} on={(v) => setForm({ ...form, tipo: v || null })}
               opts={[['', '— que peça vai ser feita —'], ...TIPOS_PECA]} />
@@ -752,6 +767,13 @@ function ProducaoPageInner() {
             <Select label="Atendimento" ajuda="pm.job.atendimento" testId="job-atendimento" v={(form.atendimento_id as string) ?? ''} on={(v) => setForm({ ...form, atendimento_id: v || null })}
               opts={[['', '—'], ...atendOpts.map((u) => [u.id, u.nome] as [string, string])]} />
           </div>
+          {/* req acfa5bf5 · Contato do cliente herdado (editável): pré-preenchido do cadastro do cliente
+              quando vazio — evita redigitar o contato em cada job; nunca apaga o que você digitou. */}
+          <Field label="Contato do cliente" ajuda="pm.job.contato" testId="job-contato" v={form.contato}
+            on={(v) => setForm({ ...form, contato: v })} />
+          {typeof form.contato === 'string' && form.contato.trim() && form.cliente_id ? (
+            <span style={{ marginTop: -4, display: 'block', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }} data-testid="job-contato-herdado">Herdado do cadastro do cliente — você pode trocar.</span>
+          ) : null}
           {prazoAposPublicacao(form.status as string | undefined, form.data_prazo as string | undefined) && (
             <div data-testid="job-aviso-prazo-publicado" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: AVISO_BG, border: `1px solid ${AVISO_BORDA}`, borderRadius: 10, padding: '8px 11px', color: YELLOW, fontSize: 'var(--ps-fs-xs, 12px)', marginTop: 8 }}>
               <AlertTriangle size={16} strokeWidth={1.75} aria-hidden style={{ color: 'var(--ps-amarelo)', flexShrink: 0, marginTop: 1 }} />
