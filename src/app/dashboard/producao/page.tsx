@@ -654,6 +654,7 @@ function ProducaoPageInner() {
         <ClientesTabela
           clientes={clientes}
           contratos={contratos}
+          grupos={grupos}
           onNovo={() => { setForm({ status: 'ativo', tipo_contrato: 'fee_mensal' }); setEditId(null); setShowForm('cliente') }}
           onEditar={(c) => {
             setForm({
@@ -1642,25 +1643,28 @@ function JobsTabela({
 }
 
 function ClientesTabela({
-  clientes, contratos, onNovo, onEditar, onExcluir,
+  clientes, contratos, grupos, onNovo, onEditar, onExcluir,
 }: {
-  clientes: Cliente[]; contratos: ContratoOpt[]
+  clientes: Cliente[]; contratos: ContratoOpt[]; grupos: Array<{ id: string; nome: string }>
   onNovo: () => void; onEditar: (c: Cliente) => void; onExcluir: (c: Cliente) => void
 }) {
-  // Busca + filtro de status (RD-99): achar 1 cliente por nome em <=3 toques, mesmo com centenas na lista.
+  // Busca + filtro de status + grupo (RD-99): achar 1 cliente por nome em <=3 toques, mesmo com centenas na lista.
   const [q, setQ] = useState('')
   const [fStatus, setFStatus] = useState('')
+  const [fGrupo, setFGrupo] = useState('')   // filtrar a carteira por grupo (tela 17 · req 01cb4f46)
+  const nomeGrupo = (id: string | null) => grupos.find((g) => g.id === id)?.nome ?? null
   const termo = q.trim().toLowerCase()
   const filtrados = clientes.filter((c) => {
     if (fStatus && c.status !== fStatus) return false
+    if (fGrupo && (fGrupo === '__sem__' ? c.grupo_id != null : c.grupo_id !== fGrupo)) return false
     if (termo) {
       const alvo = `${c.nome ?? ''} ${c.nome_fantasia ?? ''} ${c.contato_principal ?? ''} ${c.cnpj_cpf ?? ''} ${c.email ?? ''} ${c.segmento ?? ''}`.toLowerCase()
       if (!alvo.includes(termo)) return false
     }
     return true
   })
-  const filtrando = !!(termo || fStatus)
-  const limpar = () => { setQ(''); setFStatus('') }
+  const filtrando = !!(termo || fStatus || fGrupo)
+  const limpar = () => { setQ(''); setFStatus(''); setFGrupo('') }
   return (
     <div>
       <div className="flex items-center justify-between mb-3">
@@ -1672,6 +1676,10 @@ function ClientesTabela({
           <BuscaCampo chave="pm.clientes.filtro_busca" valor={q} on={setQ} placeholder="Buscar por nome, contato ou CNPJ/CPF…" />
           <Select label="Status" ajuda="pm.clientes.filtro_status" v={fStatus} on={setFStatus}
             opts={[['', 'Todos os status'], ['ativo', 'Ativo'], ['prospect', 'Prospect'], ['inativo', 'Inativo']]} />
+          {grupos.length > 0 && (
+            <Select label="Grupo" ajuda="pm.clientes.filtro_grupo" v={fGrupo} on={setFGrupo}
+              opts={[['', 'Todos os grupos'], ['__sem__', 'Sem grupo'], ...grupos.map((g) => [g.id, g.nome] as [string, string])]} />
+          )}
         </FiltroBarra>
       )}
       {clientes.length === 0 ? (
@@ -1696,6 +1704,7 @@ function ClientesTabela({
                     <Td>
                       <strong style={{ color: ESPRESSO }}>{c.nome_fantasia || c.nome}</strong>
                       {c.nome_fantasia && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>{c.nome}</div>}
+                      {nomeGrupo(c.grupo_id) && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>Grupo: {nomeGrupo(c.grupo_id)}</div>}
                     </Td>
                     <Td>{c.contato_principal || '—'}<br /><span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>{c.email}</span></Td>
                     <Td>{c.segmento || '—'}</Td>

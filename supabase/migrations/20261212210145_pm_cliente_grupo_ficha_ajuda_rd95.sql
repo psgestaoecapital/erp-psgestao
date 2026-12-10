@@ -12,6 +12,11 @@ FROM (VALUES
    'Escolha o grupo da carteira a que este cliente pertence, ou deixe "sem grupo". Os grupos são criados em Configurações › Grupos.',
    'Classifica o cliente num grupo/segmento (ex.: VIP, Varejo, Contrato anual) para filtrar a carteira e ver a produção por grupo na Pauta e no Painel de Jobs.',
    'VIP; Varejo; Contrato anual; ou "sem grupo" para um cliente avulso.',
-   'Esperar criar o grupo aqui — o grupo é cadastrado em Configurações › Grupos; nesta ficha você só escolhe um dos grupos já existentes.')
+   'Esperar criar o grupo aqui — o grupo é cadastrado em Configurações › Grupos; nesta ficha você só escolhe um dos grupos já existentes.'),
+  ('/dashboard/producao','pm.clientes.filtro_grupo', 2, 'Filtrar por grupo',
+   'Escolha um grupo para ver só os clientes daquele grupo da carteira; "Sem grupo" mostra os clientes ainda não classificados; "Todos os grupos" tira o filtro.',
+   'Segmenta a carteira na tela para olhar um grupo de cada vez (ex.: só os clientes VIP).',
+   'VIP (só os clientes do grupo VIP); Sem grupo (os não classificados).',
+   'O filtro só aparece quando já existe algum grupo cadastrado em Configurações › Grupos.')
 ) AS v(rota, chave, ordem, rotulo, o_que_preencher, para_que_serve, exemplo, erro_comum)
 ON CONFLICT (chave) DO NOTHING;
