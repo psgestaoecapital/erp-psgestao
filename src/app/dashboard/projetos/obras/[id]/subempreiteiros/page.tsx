@@ -448,8 +448,12 @@ export default function SubempreiteirosObraPage({ params }: { params: Promise<{ 
                     <option value="aprovado">Aprovado</option>
                     <option value="nao_aprovado">Não aprovado</option>
                   </select>
+                  <AjudaCampo chave="projetos.subempreiteiro.doc.situacao" rota={ROTA} />
                   {d.exige_validade ? (
                     <input type="date" value={d.validade ?? ''} disabled={salvandoEste} onChange={(e) => void salvarDoc(medId, d, { validade: e.target.value })} style={{ ...inp, width: 'auto', minWidth: 150 }} data-testid={`sub-doc-validade-${medId}-${d.tipo}`} />
+                  ) : null}
+                  {d.exige_validade ? (
+                    <AjudaCampo chave="projetos.subempreiteiro.doc.validade" rota={ROTA} />
                   ) : (
                     <span style={{ minWidth: 150, fontSize: 12, color: MUT }}>—</span>
                   )}
