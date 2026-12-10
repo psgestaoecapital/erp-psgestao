@@ -81,7 +81,9 @@ export const GET = withAuth(async (
       }
     }
 
-    const danfe = danfeDeNotaRecebida(nota, itens, minhaEmpresa ? { ...minhaEmpresa, nome: minhaEmpresa.razaoSocial, documento: minhaEmpresa.cnpj } : null, { emitenteEndereco, protocolo, protocoloDataISO })
+    // xml_raw é a FONTE DE VERDADE: o mapper monta itens (O/CST, COD.ANP, infAdProd, tributos), destinatário e
+    // informações complementares a partir dele. emitenteEndereco/protocolo seguem como fallback (nota sem XML).
+    const danfe = danfeDeNotaRecebida(nota, itens, minhaEmpresa ? { ...minhaEmpresa, nome: minhaEmpresa.razaoSocial, documento: minhaEmpresa.cnpj } : null, { emitenteEndereco, protocolo, protocoloDataISO, xmlRaw: xml || null })
     const bytes = await gerarDanfePdf(danfe, { impressoEmISO: isoBrasilia().slice(0, 16) })
     const num = String(nota.numero ?? '').replace(/\D/g, '') || 'nota'
     return new Response(bytes as unknown as BodyInit, {
