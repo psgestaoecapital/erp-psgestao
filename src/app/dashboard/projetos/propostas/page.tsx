@@ -258,7 +258,14 @@ export default function PropostasHubPage() {
     setCriandoObra(null)
     if (error) { setMsgErro(erroAmigavel(error, 'Não foi possível criar a obra desta proposta.')); return }
     const obra = data as { numero?: string | null } | null
-    setMsg(`Obra ${obra?.numero ?? ''} criada a partir de ${l.numero ?? 'proposta'}.`.trim()); setTimeout(() => setMsg(''), 4000)
+    // A RPC devolve vazio (sem erro) quando a empresa não tem o módulo Hub de obras ativo: nesse caso a obra
+    // NÃO foi criada. Antes mostrávamos "Obra criada" com número em branco (promessa que não se cumpria);
+    // agora dizemos por quê e o que fazer, em vez de uma falsa confirmação.
+    if (!obra || !obra.numero) {
+      setMsgErro('A obra não foi criada: esta empresa ainda não tem o módulo Hub de obras ativo. Fale com o suporte para ativar o Hub de obras e depois tente de novo.')
+      return
+    }
+    setMsg(`Obra ${obra.numero} criada a partir de ${l.numero ?? 'proposta'}.`.trim()); setTimeout(() => setMsg(''), 4000)
     void carregar()
   }
 

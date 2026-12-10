@@ -104,6 +104,8 @@ export default function PlanejamentoPage() {
   const [linkPub, setLinkPub] = useState("");
   const [erroPlan, setErroPlan] = useState<string | null>(null);
   const [toast, setToast] = useState<{ texto: string; jobId?: string } | null>(null);
+  // RD-106: confirmação por modal do kit (nada de window.confirm). Guarda a mensagem e a ação a rodar no "Confirmar".
+  const [confirmar, setConfirmar] = useState<{ corpo: string; rotulo: string; onConfirm: () => Promise<void> } | null>(null);
   // Nascer do fee (Z1 · e65d58a6): fees ativos do cliente escolhido no novo planejamento.
   const [feesCliente, setFeesCliente] = useState<FeeOpc[]>([]);
   const [feeSel, setFeeSel] = useState("");
@@ -254,16 +256,22 @@ export default function PlanejamentoPage() {
     void abrir(p);
   }
 
-  async function lixeiraPlano() {
+  function lixeiraPlano() {
     if (!aberto) return;
-    if (!confirm(`Mandar "${aberto.titulo}" para a lixeira? Os posts vão junto; os jobs já criados continuam na pauta.`)) return;
-    setBusy(true);
-    // RD-98 p4: exclusão rastreável — RPC grava excluido_por + audit_log (antes era UPDATE direto só com excluido_em).
-    const { data, error } = await supabase.rpc("fn_pm_planejamento_excluir", { p_id: aberto.id });
-    setBusy(false);
-    const r = data as { ok?: boolean; erro?: string } | null;
-    if (error || !r?.ok) { setToast({ texto: error ? mensagemErro(error) : (r?.erro || "Não foi possível excluir.") }); return; }
-    fechar(); setToast({ texto: "Planejamento na lixeira." }); void carregar();
+    const plano = aberto;
+    setConfirmar({
+      corpo: `Mandar "${plano.titulo}" para a lixeira? Os posts vão junto; os jobs já criados continuam na pauta.`,
+      rotulo: "Mandar para a lixeira",
+      onConfirm: async () => {
+        setBusy(true);
+        // RD-98 p4: exclusão rastreável — RPC grava excluido_por + audit_log (antes era UPDATE direto só com excluido_em).
+        const { data, error } = await supabase.rpc("fn_pm_planejamento_excluir", { p_id: plano.id });
+        setBusy(false);
+        const r = data as { ok?: boolean; erro?: string } | null;
+        if (error || !r?.ok) { setToast({ texto: error ? mensagemErro(error) : (r?.erro || "Não foi possível excluir.") }); return; }
+        fechar(); setToast({ texto: "Planejamento na lixeira." }); void carregar();
+      },
+    });
   }
 
   async function salvarPost(p: PostRascunho) {
@@ -323,14 +331,19 @@ export default function PlanejamentoPage() {
     await aposMudarPost({ ...post, status: "nao_iniciada", job_id: r.job_id }, !r.ja_existia);
   }
 
-  async function lixeiraPost(post: Post) {
-    if (!confirm(`Mandar o post "${post.assunto}" para a lixeira?${post.job_id ? " O job dele continua na pauta." : ""}`)) return;
-    // RD-98 p4: exclusão rastreável — RPC grava excluido_por + audit_log.
-    const { data, error } = await supabase.rpc("fn_pm_post_excluir", { p_id: post.id });
-    const r = data as { ok?: boolean; erro?: string } | null;
-    if (error || !r?.ok) { setToast({ texto: error ? mensagemErro(error) : (r?.erro || "Não foi possível excluir.") }); return; }
-    if (aberto) await carregarPosts(aberto.id);
-    void carregar();
+  function lixeiraPost(post: Post) {
+    setConfirmar({
+      corpo: `Mandar o post "${post.assunto}" para a lixeira?${post.job_id ? " O job dele continua na pauta." : ""}`,
+      rotulo: "Mandar para a lixeira",
+      onConfirm: async () => {
+        // RD-98 p4: exclusão rastreável — RPC grava excluido_por + audit_log.
+        const { data, error } = await supabase.rpc("fn_pm_post_excluir", { p_id: post.id });
+        const r = data as { ok?: boolean; erro?: string } | null;
+        if (error || !r?.ok) { setToast({ texto: error ? mensagemErro(error) : (r?.erro || "Não foi possível excluir.") }); return; }
+        if (aberto) await carregarPosts(aberto.id);
+        void carregar();
+      },
+    });
   }
 
   async function aposMudarPost(salvo: Post, virouJob: boolean) {
@@ -346,21 +359,27 @@ export default function PlanejamentoPage() {
 
   // Gerar jobs dos prontos (Fase 2): mesmo caminho do botão de cada post — a RPC cria o job e o post fica em Não Iniciada.
   // Só posts com peça + data e sem job; os demais ficam como estão.
-  async function gerarJobsProntos() {
+  function gerarJobsProntos() {
     if (!aberto) return;
+    const plano = aberto;
     const prontos = posts.filter((p) => !p.job_id && (p.status === "nao_iniciada" || p.status === "em_aprovacao") && p.servico_id && p.publicar_em);
     if (!prontos.length) { setToast({ texto: "Nenhum post pronto: cada post precisa de peça, data de publicação e ainda não ter job." }); return; }
-    if (!confirm(`Gerar job para ${prontos.length} post(s)? Cada um ganha um job com prazo antes da publicação.`)) return;
-    setBusy(true);
-    let criados = 0; let falhas = 0;
-    for (const p of prontos) {
-      const { data, error } = await supabase.rpc("fn_agency_post_gerar_job", { p_post_id: p.id });
-      const r = data as { ok?: boolean; ja_existia?: boolean } | null;
-      if (error || !r?.ok) falhas++; else if (!r.ja_existia) criados++;
-    }
-    setBusy(false);
-    await carregarPosts(aberto.id); void carregar();
-    setToast({ texto: `${criados} job(s) gerado(s)${falhas ? `; ${falhas} não puderam ser gerados` : ""}.` });
+    setConfirmar({
+      corpo: `Gerar job para ${prontos.length} post(s)? Cada um ganha um job com prazo antes da publicação.`,
+      rotulo: "Gerar jobs",
+      onConfirm: async () => {
+        setBusy(true);
+        let criados = 0; let falhas = 0;
+        for (const p of prontos) {
+          const { data, error } = await supabase.rpc("fn_agency_post_gerar_job", { p_post_id: p.id });
+          const r = data as { ok?: boolean; ja_existia?: boolean } | null;
+          if (error || !r?.ok) falhas++; else if (!r.ja_existia) criados++;
+        }
+        setBusy(false);
+        await carregarPosts(plano.id); void carregar();
+        setToast({ texto: `${criados} job(s) gerado(s)${falhas ? `; ${falhas} não puderam ser gerados` : ""}.` });
+      },
+    });
   }
 
   const kpis = useMemo(() => {
@@ -634,6 +653,18 @@ export default function PlanejamentoPage() {
         <div className="fixed bottom-5 left-1/2 z-[60] flex max-w-[92vw] -translate-x-1/2 items-center gap-3 rounded-2xl bg-[var(--ps-texto)] px-4 py-2.5 text-[length:var(--ps-fs-sm)] text-white shadow-lg" data-testid="planejamento-toast">
           <span>{toast.texto}</span>
           {toast.jobId && <Link href={`/dashboard/pm/pauta?job=${toast.jobId}`} className="shrink-0 font-semibold text-[color:var(--ps-destaque)] underline">abrir o job</Link>}
+        </div>
+      )}
+
+      {confirmar && (
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-[70] flex items-center justify-center p-4" style={{ background: "color-mix(in srgb, var(--ps-texto) 45%, transparent)" }} onClick={() => !busy && setConfirmar(null)}>
+          <div className="w-[min(460px,100%)] rounded-2xl bg-[var(--ps-superficie)] p-5 shadow-lg" onClick={(e) => e.stopPropagation()}>
+            <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto)]">{confirmar.corpo}</p>
+            <div className="mt-4 flex justify-end gap-2">
+              <button disabled={busy} onClick={() => setConfirmar(null)} className={btnSec}>Cancelar</button>
+              <button disabled={busy} data-testid="planejamento-confirmar" onClick={() => { const fn = confirmar.onConfirm; setConfirmar(null); void fn(); }} className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--ps-destaque)] px-3 py-2 text-[length:var(--ps-fs-xs)] font-semibold text-[color:var(--ps-superficie)] disabled:opacity-40">{confirmar.rotulo}</button>
+            </div>
+          </div>
         </div>
       )}
     </>
