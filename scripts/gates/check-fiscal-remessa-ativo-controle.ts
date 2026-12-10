@@ -47,13 +47,15 @@ ok(!/INSERT INTO public\.erp_nfe_emitidas/i.test(sqlSemComentarios), 'migration 
 // Ajuda RD-95 das novas chaves
 ok(/erp_ajuda_campo/.test(sql) && /fiscal\.remessa_ativo\.painel/.test(sql), 'ajuda RD-95 das chaves do controle')
 
-// Tela de Notas Emitidas monta o controle
+// Tela de Notas Emitidas monta o controle — desde 08/12 é a lista única "Notas pendentes" (RemessaRetornoControle), que
+// generaliza este controle para todas as remessas com retorno esperado. O ativo/obra segue lá (filtro "Ativo / obra") e as
+// RPCs antigas continuam existindo como wrappers (gate check-fiscal-remessa-retorno-esperado).
 const lista = readFileSync('src/app/dashboard/fiscal/nfe/NFeListClient.tsx', 'utf8')
-ok(/RemessaAtivoControle/.test(lista), 'Notas Emitidas monta o controle de remessa de ativo')
-const comp = readFileSync('src/app/dashboard/fiscal/nfe/RemessaAtivoControle.tsx', 'utf8')
-ok(comp.includes("fn_fiscal_remessa_ativo_em_aberto"), 'componente lê o controle pela RPC guardada')
-ok(comp.includes("fn_fiscal_remessa_ativo_retorno_registrar"), 'componente registra retorno pela RPC guardada')
-ok(/chave="fiscal\.remessa_ativo\./.test(comp), 'componente usa AjudaCampo (RD-95) nos indicadores/ações')
+ok(/RemessaRetornoControle/.test(lista), 'Notas Emitidas monta o controle de remessa (lista única Notas pendentes)')
+const comp = readFileSync('src/app/dashboard/fiscal/nfe/RemessaRetornoControle.tsx', 'utf8')
+ok(comp.includes("fn_fiscal_remessa_retorno_pendentes"), 'componente lê o controle pela RPC guardada (lista única)')
+ok(comp.includes("fn_fiscal_remessa_retorno_registrar"), 'componente registra retorno pela RPC guardada (função única)')
+ok(/chave="fiscal\.remessa_(ativo|retorno)\./.test(comp), 'componente usa AjudaCampo (RD-95) nos indicadores/ações')
 
 if (falhas) { console.error(`\n${falhas} falha(s) no gate do controle de remessa de ativo imobilizado`); process.exit(1) }
 console.log('\nOK · controle de remessa de ativo imobilizado (#5167 etapa b)')

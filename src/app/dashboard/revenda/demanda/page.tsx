@@ -10,6 +10,7 @@ import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { moedaParaNumero } from '@/lib/moeda-mascara'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 
 const C = {
   esp: '#3D2314', espM: '#6B5D4F', espL: '#9C8E80', bg: '#FAF7F2', white: '#FFFFFF', cream: '#F0ECE3',
@@ -99,12 +100,16 @@ function Inner() {
           <p style={{ color: C.espM, fontSize: 13, margin: '4px 0 0' }}>A demanda que você não atendeu — o que o cliente procurou e você não tinha.</p>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <label style={{ fontSize: 12, color: C.espM }}>últimos&nbsp;
+          <label style={{ fontSize: 12, color: C.espM, display: 'inline-flex', alignItems: 'center' }}>últimos&nbsp;
             <select value={dias} onChange={(e) => setDias(Number(e.target.value))} style={inp}>
               <option value={30}>30 dias</option><option value={90}>90 dias</option><option value={180}>180 dias</option><option value={365}>1 ano</option>
             </select>
+            <AjudaCampo chave="revenda.demanda.periodo" rota="/dashboard/revenda/demanda" />
           </label>
-          <button onClick={() => setModal(true)} style={{ padding: '9px 14px', border: 'none', borderRadius: 8, background: C.gold, color: C.white, fontWeight: 700, cursor: 'pointer', fontSize: 13 }}>+ Registrar procura</button>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+            <button onClick={() => setModal(true)} style={{ padding: '9px 14px', border: 'none', borderRadius: 8, background: C.gold, color: C.white, fontWeight: 700, cursor: 'pointer', fontSize: 13 }}>+ Registrar procura</button>
+            <AjudaCampo chave="revenda.demanda.registrar_procura" rota="/dashboard/revenda/demanda" />
+          </span>
         </div>
       </div>
 
@@ -271,6 +276,19 @@ function LeadsKanban({ leads }: { leads: Lead[] }) {
   )
 }
 
+// RD-95 · cada campo do modal leva o "?" com texto do banco (erp_ajuda_campo, chave revenda.demanda.*).
+// Componente-invólucro: a <label> empilha o rótulo + AjudaCampo e o campo (input/CampoMoeda) logo abaixo.
+function CampoProcura({ chave, rotulo, full, children }: { chave: string; rotulo: string; full?: boolean; children: React.ReactNode }) {
+  return (
+    <label style={{ display: 'grid', gap: 3, ...(full ? { gridColumn: '1 / -1' } : {}) }}>
+      <span style={{ fontSize: 11, color: C.espM, display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+        {rotulo}<AjudaCampo chave={chave} rota="/dashboard/revenda/demanda" />
+      </span>
+      {children}
+    </label>
+  )
+}
+
 function ProcuraModal({ companyId, onClose, onSaved, onErro }: { companyId: string; onClose: () => void; onSaved: () => void; onErro: (m: string) => void }) {
   const [f, setF] = useState({ cliente_nome: '', contato: '', marca: '', modelo: '', ano_min: '', ano_max: '', valor_ate: '', cambio: '', observacao: '' })
   const [busy, setBusy] = useState(false)
@@ -298,15 +316,15 @@ function ProcuraModal({ companyId, onClose, onSaved, onErro }: { companyId: stri
         <div style={{ fontSize: 12, color: C.espM, marginBottom: 10 }}>O que o cliente procurou e a loja não tinha. Vira demanda em &quot;O que comprar&quot;.</div>
         {erro && <div style={{ background: C.redBg, color: C.red, padding: '8px 12px', borderRadius: 8, fontSize: 12.5, marginBottom: 10 }}>{erro}</div>}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-          <input value={f.cliente_nome} onChange={(e) => setF({ ...f, cliente_nome: e.target.value })} placeholder="cliente" style={inp} />
-          <input value={f.contato} onChange={(e) => setF({ ...f, contato: e.target.value })} placeholder="contato" inputMode="tel" style={inp} />
-          <input value={f.marca} onChange={(e) => setF({ ...f, marca: e.target.value })} placeholder="marca *" style={inp} />
-          <input value={f.modelo} onChange={(e) => setF({ ...f, modelo: e.target.value })} placeholder="modelo *" style={inp} />
-          <input value={f.ano_min} onChange={(e) => setF({ ...f, ano_min: e.target.value })} placeholder="ano de" inputMode="numeric" style={inp} />
-          <input value={f.ano_max} onChange={(e) => setF({ ...f, ano_max: e.target.value })} placeholder="ano até" inputMode="numeric" style={inp} />
-          <CampoMoeda value={f.valor_ate} onChange={(v) => setF({ ...f, valor_ate: v })} placeholder="até R$" style={inp} />
-          <input value={f.cambio} onChange={(e) => setF({ ...f, cambio: e.target.value })} placeholder="câmbio" style={inp} />
-          <input value={f.observacao} onChange={(e) => setF({ ...f, observacao: e.target.value })} placeholder="observação" style={{ ...inp, gridColumn: '1 / -1' }} />
+          <CampoProcura chave="revenda.demanda.cliente" rotulo="cliente"><input value={f.cliente_nome} onChange={(e) => setF({ ...f, cliente_nome: e.target.value })} placeholder="cliente" style={inp} /></CampoProcura>
+          <CampoProcura chave="revenda.demanda.contato" rotulo="contato"><input value={f.contato} onChange={(e) => setF({ ...f, contato: e.target.value })} placeholder="contato" inputMode="tel" style={inp} /></CampoProcura>
+          <CampoProcura chave="revenda.demanda.marca" rotulo="marca *"><input value={f.marca} onChange={(e) => setF({ ...f, marca: e.target.value })} placeholder="marca *" style={inp} /></CampoProcura>
+          <CampoProcura chave="revenda.demanda.modelo" rotulo="modelo *"><input value={f.modelo} onChange={(e) => setF({ ...f, modelo: e.target.value })} placeholder="modelo *" style={inp} /></CampoProcura>
+          <CampoProcura chave="revenda.demanda.ano_min" rotulo="ano de"><input value={f.ano_min} onChange={(e) => setF({ ...f, ano_min: e.target.value })} placeholder="ano de" inputMode="numeric" style={inp} /></CampoProcura>
+          <CampoProcura chave="revenda.demanda.ano_max" rotulo="ano até"><input value={f.ano_max} onChange={(e) => setF({ ...f, ano_max: e.target.value })} placeholder="ano até" inputMode="numeric" style={inp} /></CampoProcura>
+          <CampoProcura chave="revenda.demanda.valor_ate" rotulo="até R$"><CampoMoeda value={f.valor_ate} onChange={(v) => setF({ ...f, valor_ate: v })} placeholder="até R$" style={inp} /></CampoProcura>
+          <CampoProcura chave="revenda.demanda.cambio" rotulo="câmbio"><input value={f.cambio} onChange={(e) => setF({ ...f, cambio: e.target.value })} placeholder="câmbio" style={inp} /></CampoProcura>
+          <CampoProcura chave="revenda.demanda.observacao" rotulo="observação" full><input value={f.observacao} onChange={(e) => setF({ ...f, observacao: e.target.value })} placeholder="observação" style={inp} /></CampoProcura>
         </div>
         <div style={{ fontSize: 11, color: C.espL, marginTop: 6 }}>* marca ou modelo é obrigatório.</div>
         <div style={{ display: 'flex', gap: 8, marginTop: 12, justifyContent: 'flex-end' }}>

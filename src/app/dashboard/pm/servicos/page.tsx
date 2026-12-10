@@ -4,7 +4,7 @@
 import { useEffect, useState, useCallback, type CSSProperties } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
-import { Plus, Pencil, Copy, Trash2, X, GripVertical, ListChecks, Settings } from 'lucide-react'
+import { Plus, Pencil, Copy, Trash2, X, GripVertical, ListChecks, Settings, ChevronUp, ChevronDown } from 'lucide-react'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
@@ -187,6 +187,17 @@ export default function ServicosPage() {
               { rotulo: 'Total no catálogo', valor: servicos.length, ajudaChave: 'pm.servico.lista' },
             ]}
           />
+          {/* tela 102 · req ae10a2b0 — fronteira P&M × GE no item de serviço: a tela diz o que é
+              produção da P&M (tempo, equipe, entregáveis) e o que vira dinheiro na GE (faturamento ao
+              cliente, títulos a receber e comissão). Não mexe em como o dinheiro se move. */}
+          <div style={{ marginBottom: 'var(--ps-space-4, 16px)', border: `1px solid ${BORDA}`, borderLeft: `3px solid ${DOURADO}`, borderRadius: 'var(--ps-raio-cartao, 12px)', background: 'var(--ps-superficie)', padding: '10px 12px' }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: 'var(--ps-texto)', marginBottom: 2 }}>
+              Produção na P&M, faturamento na GE<AjudaCampo chave="pm.servico.fronteira_ge" />
+            </div>
+            <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>
+              Este catálogo descreve o <strong>serviço de produção</strong>: tempo, equipe, entregáveis e etapas que o job herda. O <strong>valor base</strong> aqui é a referência de preço para montar a proposta — o <strong>faturamento ao cliente</strong>, os <strong>títulos a receber</strong> e a <strong>comissão</strong> ficam na GE. Editar o serviço não gera nem altera nenhum lançamento financeiro.
+            </div>
+          </div>
           <TabelaPremium<Servico>
             colunas={colunas}
             linhas={servicos}
@@ -343,6 +354,8 @@ function ConfigOpcoesModal({ companyId, lista, servicos, onClose, onChange }: {
   const [novo, setNovo] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
+  // RD-106: confirmação pelo kit (sem window.confirm cru do navegador)
+  const [confExcluir, setConfExcluir] = useState<Opcao | null>(null)
   const recarregar = useCallback(async () => {
     const { data } = await supabase.from('agency_config_opcao').select('id, valor, rotulo, ordem, ativo').eq('company_id', companyId).eq('lista', lista).order('ordem')
     setRows((data ?? []) as Opcao[])
@@ -368,16 +381,20 @@ function ConfigOpcoesModal({ companyId, lista, servicos, onClose, onChange }: {
     if (error || !j?.ok) { setMsg(erroAmigavel(error, j?.erro ?? 'Não foi possível adicionar a opção. Tente de novo.')); return }
     setNovo(''); await recarregar(); onChange()
   }
-  async function excluir(o: Opcao) {
+  function pedirExcluir(o: Opcao) {
     const n = usoDe(o.valor)
     if (n > 0) { setMsg(`${n} serviço(s) usam "${o.rotulo}". Desative em vez de excluir.`); return }
-    if (!confirm(`Excluir "${o.rotulo}"?`)) return
+    setMsg(null); setConfExcluir(o)
+  }
+  async function confirmarExcluir() {
+    const o = confExcluir
+    if (!o) return
     setBusy(true)
     const { data, error } = await supabase.rpc('fn_agency_config_excluir', { p_id: o.id })
     setBusy(false)
     const j = data as { ok?: boolean; erro?: string; qtd?: number } | null
-    if (error || !j?.ok) { setMsg(j?.erro === 'opcao_em_uso' ? `${j.qtd} serviço(s) usam esta opção. Desative.` : erroAmigavel(error, 'Não foi possível excluir a opção. Tente de novo.')); return }
-    await recarregar(); onChange()
+    if (error || !j?.ok) { setConfExcluir(null); setMsg(j?.erro === 'opcao_em_uso' ? `${j.qtd} serviço(s) usam esta opção. Desative.` : erroAmigavel(error, 'Não foi possível excluir a opção. Tente de novo.')); return }
+    setConfExcluir(null); await recarregar(); onChange()
   }
   function patch(id: string, p: Partial<Opcao>) { setRows(arr => arr.map(r => r.id === id ? { ...r, ...p } : r)) }
   return (
@@ -386,6 +403,15 @@ function ConfigOpcoesModal({ companyId, lista, servicos, onClose, onChange }: {
         Adicione, renomeie, ative ou exclua as opções desta lista.<AjudaCampo chave="pm.servico.opcoes" />
       </div>
       {msg && <div style={{ background: 'color-mix(in srgb, var(--ps-vermelho) 10%, transparent)', color: RED, padding: '7px 10px', borderRadius: 6, fontSize: 'var(--ps-fs-xs, 12px)', marginBottom: 8 }}>{msg}</div>}
+      {confExcluir && (
+        <div style={{ border: `1px solid ${RED}`, background: 'color-mix(in srgb, var(--ps-vermelho) 8%, transparent)', borderRadius: 8, padding: '10px 12px', marginBottom: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto)' }}>Excluir a opção <strong>{confExcluir.rotulo}</strong>?</span>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <button onClick={() => setConfExcluir(null)} style={btnSec}>Cancelar</button>
+            <button disabled={busy} onClick={() => void confirmarExcluir()} style={{ ...btnSec, borderColor: RED, color: 'var(--ps-superficie)', background: RED }}>Excluir</button>
+          </div>
+        </div>
+      )}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 12 }}>
         {rows.length > 0 && (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto auto', gap: 8, alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, fontWeight: 700 }}>
@@ -402,7 +428,7 @@ function ConfigOpcoesModal({ companyId, lista, servicos, onClose, onChange }: {
               <input value={o.rotulo} onChange={e => patch(o.id, { rotulo: e.target.value })} onBlur={() => void salvar(o)} style={inp} />
               <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, minWidth: 54, textAlign: 'right' }}>{n} uso{n === 1 ? '' : 's'}</span>
               <button disabled={busy} onClick={() => void salvar({ ...o, ativo: !o.ativo })} style={{ ...btnSec, color: o.ativo ? 'var(--ps-verde)' : TEXTM }}>{o.ativo ? 'Ativa' : 'Inativa'}</button>
-              <button disabled={busy} onClick={() => void excluir(o)} title={n > 0 ? `${n} em uso` : 'Excluir'} aria-label="Excluir" style={{ ...btnSec, borderColor: RED, color: RED, opacity: n > 0 ? 0.5 : 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><X size={14} strokeWidth={2} aria-hidden /></button>
+              <button disabled={busy} onClick={() => pedirExcluir(o)} title={n > 0 ? `${n} em uso` : 'Excluir'} aria-label="Excluir" style={{ ...btnSec, borderColor: RED, color: RED, opacity: n > 0 ? 0.5 : 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><X size={14} strokeWidth={2} aria-hidden /></button>
             </div>
           )
         })}
@@ -430,13 +456,16 @@ function EtapasServicoModal({ companyId, servico, onClose }: { companyId: string
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
   const [carregando, setCarregando] = useState(true)
+  // RD-106: confirmação pelo kit (sem window.confirm cru do navegador)
+  const [confExcluir, setConfExcluir] = useState<Etapa | null>(null)
   const recarregar = useCallback(async () => {
     setCarregando(true)
     const { data, error } = await supabase.rpc('fn_agency_servico_etapa_listar', { p_company_id: companyId, p_servico_id: servico.id })
     setCarregando(false)
     if (error) { setMsg(erroAmigavel(error, 'Não foi possível carregar as etapas. Tente de novo.')); return }
     const j = data as { etapas?: Etapa[] } | null
-    setRows((j?.etapas ?? []) as Etapa[])
+    // ordena pela sequência do template (ordem), nome como desempate — o job herda nesta ordem
+    setRows(((j?.etapas ?? []) as Etapa[]).slice().sort((a, b) => (a.ordem - b.ordem) || a.nome.localeCompare(b.nome)))
   }, [companyId, servico.id])
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void recarregar() }, [recarregar])
@@ -454,22 +483,50 @@ function EtapasServicoModal({ companyId, servico, onClose }: { companyId: string
     await salvar({ nome: novo.trim(), ordem: maxOrdem + 1, medir_tempo: novoMedir })
     setNovo(''); setNovoMedir(true)
   }
-  async function excluir(e: Etapa) {
-    if (!confirm(`Excluir a etapa "${e.nome}"?`)) return
+  function pedirExcluir(e: Etapa) { setMsg(null); setConfExcluir(e) }
+  async function confirmarExcluir() {
+    const e = confExcluir
+    if (!e) return
     setBusy(true); setMsg(null)
     const { data, error } = await supabase.rpc('fn_agency_servico_etapa_excluir', { p_company_id: companyId, p_id: e.id })
     setBusy(false)
     const j = data as { ok?: boolean } | null
-    if (error || !j?.ok) { setMsg(erroAmigavel(error, 'Não foi possível excluir a etapa. Tente de novo.')); return }
-    await recarregar()
+    if (error || !j?.ok) { setConfExcluir(null); setMsg(erroAmigavel(error, 'Não foi possível excluir a etapa. Tente de novo.')); return }
+    setConfExcluir(null); await recarregar()
   }
   function patch(id: string, p: Partial<Etapa>) { setRows(arr => arr.map(r => r.id === id ? { ...r, ...p } : r)) }
+  // reordena a etapa na sequência do template; normaliza a ordem (1..n) corrigindo empates antigos (ordem=0)
+  async function mover(idx: number, dir: -1 | 1) {
+    const alvo = idx + dir
+    if (alvo < 0 || alvo >= rows.length) return
+    const arr = rows.slice()
+    const [it] = arr.splice(idx, 1)
+    arr.splice(alvo, 0, it)
+    setBusy(true); setMsg(null)
+    for (let i = 0; i < arr.length; i++) {
+      if (arr[i].ordem !== i + 1) {
+        const { error } = await supabase.rpc('fn_agency_servico_etapa_salvar', { p_company_id: companyId, p_payload: { ...arr[i], ordem: i + 1, servico_id: servico.id } })
+        if (error) { setBusy(false); setMsg(erroAmigavel(error, 'Não foi possível reordenar as etapas. Tente de novo.')); return }
+      }
+    }
+    setBusy(false)
+    await recarregar()
+  }
   return (
     <Modal titulo={`Etapas · ${servico.nome}`} onClose={onClose}>
       <div style={{ display: 'flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginBottom: 8 }}>
         As etapas-modelo que todo job deste serviço herda (ex.: briefing, criação, aprovação do cliente). Marque quais têm o tempo medido sozinho.<AjudaCampo chave="pm.servico.etapas" />
       </div>
       {msg && <div style={{ background: 'color-mix(in srgb, var(--ps-vermelho) 10%, transparent)', color: RED, padding: '7px 10px', borderRadius: 6, fontSize: 'var(--ps-fs-xs, 12px)', marginBottom: 8 }}>{msg}</div>}
+      {confExcluir && (
+        <div style={{ border: `1px solid ${RED}`, background: 'color-mix(in srgb, var(--ps-vermelho) 8%, transparent)', borderRadius: 8, padding: '10px 12px', marginBottom: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto)' }}>Excluir a etapa <strong>{confExcluir.nome}</strong>?</span>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <button onClick={() => setConfExcluir(null)} style={btnSec}>Cancelar</button>
+            <button disabled={busy} onClick={() => void confirmarExcluir()} style={{ ...btnSec, borderColor: RED, color: 'var(--ps-superficie)', background: RED }}>Excluir</button>
+          </div>
+        </div>
+      )}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 12 }}>
         {rows.length > 0 && (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: 8, alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, fontWeight: 700 }}>
@@ -478,13 +535,17 @@ function EtapasServicoModal({ companyId, servico, onClose }: { companyId: string
             <span style={{ display: 'inline-flex', alignItems: 'center' }}>Excluir<AjudaCampo chave="pm.servico.etapa_excluir" /></span>
           </div>
         )}
-        {rows.map(e => (
+        {rows.map((e, i) => (
           <div key={e.id} style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: 8, alignItems: 'center' }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+              <span style={{ display: 'inline-flex', flexDirection: 'column', marginRight: 2 }}>
+                <button type="button" disabled={busy || i === 0} onClick={() => void mover(i, -1)} title="Subir etapa" aria-label="Subir etapa" style={btnOrd(busy || i === 0)}><ChevronUp size={12} strokeWidth={2} aria-hidden /></button>
+                <button type="button" disabled={busy || i === rows.length - 1} onClick={() => void mover(i, 1)} title="Descer etapa" aria-label="Descer etapa" style={btnOrd(busy || i === rows.length - 1)}><ChevronDown size={12} strokeWidth={2} aria-hidden /></button>
+              </span>
               <input value={e.nome} onChange={ev => patch(e.id, { nome: ev.target.value })} onBlur={() => { if (e.nome.trim()) void salvar(e) }} style={inp} /><AjudaCampo chave="pm.servico.etapa_nome" />
             </span>
             <button disabled={busy} onClick={() => void salvar({ ...e, medir_tempo: !e.medir_tempo })} style={{ ...btnSec, color: e.medir_tempo ? 'var(--ps-verde)' : TEXTM }}>{e.medir_tempo ? 'Sim' : 'Não'}</button>
-            <button disabled={busy} onClick={() => void excluir(e)} title="Excluir" aria-label="Excluir" style={{ ...btnSec, borderColor: RED, color: RED, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><X size={14} strokeWidth={2} aria-hidden /></button>
+            <button disabled={busy} onClick={() => pedirExcluir(e)} title="Excluir" aria-label="Excluir" style={{ ...btnSec, borderColor: RED, color: RED, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><X size={14} strokeWidth={2} aria-hidden /></button>
           </div>
         ))}
         {!carregando && rows.length === 0 && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>Sem etapas — adicione a primeira (ex.: Briefing).</div>}
@@ -519,3 +580,4 @@ function Modal({ titulo, children, onClose }: { titulo: string; children: React.
 }
 const inp: CSSProperties = { width: '100%', border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto)', background: 'var(--ps-superficie)', boxSizing: 'border-box' }
 const btnSec: CSSProperties = { border: `1px solid ${BORDA}`, background: 'var(--ps-superficie)', color: ESPRESSO, borderRadius: 8, padding: '8px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, cursor: 'pointer' }
+const btnOrd = (off: boolean): CSSProperties => ({ border: `1px solid ${BORDA}`, background: 'var(--ps-superficie)', color: TEXTM, borderRadius: 4, padding: '0 3px', lineHeight: 1, cursor: off ? 'default' : 'pointer', opacity: off ? 0.4 : 1, display: 'inline-flex', alignItems: 'center' })

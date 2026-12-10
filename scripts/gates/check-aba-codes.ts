@@ -13,8 +13,8 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
-  CODES_LINHA_FINAL, CODES_PRINCIPAIS, emTeste, esteira, resumoCode, estadoSessao, faixa, fila, intervaloDia,
-  type Entrega, type Lease, type Mensagem,
+  CODES_LINHA_FINAL, CODES_PRINCIPAIS, emTeste, esteira, resumoCode, estadoSessao, faixa, fila, intervaloDia, ordenarPelaFila,
+  TRAVADO_MIN, type Entrega, type ExecCode, type Lease, type Mensagem,
 } from '../../src/lib/dev/painelCodes'
 
 let falhas = 0
@@ -63,6 +63,28 @@ async function main() {
     'workflow: checkout só da main — nunca o código da PR')
   ok(/secrets\.SUPABASE_URL/.test(wf) && /secrets\.SUPABASE_SERVICE_ROLE_KEY/.test(wf) && /node scripts\/dev\/registrar-entrega\.mjs/.test(wf),
     'workflow: grava com os segredos que já existem, pelo script')
+  // CEO 03/12: publicação não depende só do pull_request_target — cron */20 com DIAS=1 e a própria fila grava a 'publicada'
+  ok(/schedule:\s*\n\s*- cron: '\*\/20 \* \* \* \*'/.test(wf) && /DIAS: \$\{\{ inputs\.dias \|\| '1' \}\}/.test(wf),
+    'workflow: cron a cada 20 min rodando a carga com DIAS=1')
+  ok(/\['workflow_dispatch', 'schedule', 'push'\]\.includes\(process\.env\.GITHUB_EVENT_NAME/.test(ler('scripts/dev/registrar-entrega.mjs')), 'script: cron (schedule) e push na main rodam a carga idempotente')
+  ok(/push:\s*\n\s*branches: \[main\]/.test(wf), 'workflow: cada push na main (merge pela fila ou à mão) roda a carga DIAS=1')
+  {
+    const fm = ler('scripts/merge/fila-merge.sh')
+    const merge = fm.indexOf('if out=$(api -X PUT "repos/$REPO/pulls/$n/merge"')
+    ok(merge > 0 && /registrar_publicada "\$n" "\$\{msha:-\$sha\}" "\$titulo" "\$via" \|\| true/.test(fm.slice(merge, merge + 600)),
+      'fila-merge: logo após o merge grava a publicada (falha não derruba o merge)')
+    ok(/erp_dev_entrega\?on_conflict=pr_numero,evento,sha/.test(fm) && /evento=in\.\(aberta,pronta\)&select=code/.test(fm),
+      'fila-merge: mesmo upsert do registrar-entrega, Code = o de aberta/pronta')
+    ok(/gravar_ordem_fila "\$fila" "\$_frente"/.test(fm), 'fila-merge: grava a ordem real da rodada (FILA_FRENTE primeiro)')
+  }
+
+  // CEO 03/12 (conserto da #7578): erp_agente_rotina tem SELECT por coluna — a coluna pausado_ate precisa do próprio GRANT,
+  // senão a tela não lê a pausa e mostra Dev 1/Dev 2 como "Travado"
+  {
+    const grant = readdirSync(dir).filter((f) => /\.sql$/.test(f)).map((f) => ler(join(dir, f)).replace(/--[^\n]*/g, ''))
+      .some((q) => /GRANT SELECT \(pausado_ate\) ON public\.erp_agente_rotina TO authenticated/.test(q))
+    ok(grant, 'pausado_ate legível pela tela (GRANT SELECT por coluna em erp_agente_rotina)')
+  }
 
   // ── (3) script real × Supabase simulado ─────────────────────────────────────────────────────────────────────────
   type Req = { metodo: string; url: string; corpo: unknown }
@@ -138,7 +160,7 @@ async function main() {
 
   const msg = (id: string, para: string, status: string, criado: number, extra: Partial<Mensagem> = {}): Mensagem =>
     ({ id, para, assunto: id, status, pr_numero: null, resposta: null, arquivada: false, criado_em: min(criado), atualizado_em: min(criado), ...extra })
-  const msgs = [msg('m2', 'desenvolvedor_5_g', 'nova', 10), msg('m1', 'desenvolvedor_5_g', 'nova', 50), msg('m3', 'desenvolvedor_5_g', 'em_andamento', 5),
+  const msgs = [msg('m2', 'desenvolvedor_5_g', 'nova', 10), msg('m1', 'desenvolvedor_5_g', 'nova', 90), msg('m3', 'desenvolvedor_5_g', 'em_andamento', 5),
     msg('m4', 'desenvolvedor_5_g', 'nova', 70, { arquivada: true }), msg('m5', 'desenvolvedor_5_g', 'recebida', 30)]
   ok(fila(msgs, 'desenvolvedor_5_g').map((m) => m.id).join(',') === 'm1,m5,m2', 'fila: novas/recebidas não arquivadas, da mais antiga para a mais nova')
 
@@ -176,11 +198,13 @@ async function main() {
   const ordem = ['card-agora-', 'card-entregue-', 'card-teste-', 'card-fila-'].map((k) => painel.indexOf(k))
   ok(ordem.every((i, k) => i > 0 && (k === 0 || i > ordem[k - 1])), 'cartão na ordem: trabalhando agora, entregue 24 h, em teste, fila')
   ok(/grid-cols-1 md:grid-cols-2/.test(painel), 'grade de 2 colunas (1 no celular)')
+  // Aba Codes REMOVIDA (CEO 10/12): a Central não renderiza mais PainelCodes; a rota /dashboard/dev/codes redireciona
+  // para /dashboard/dev. O componente PainelCodes.tsx segue existindo (conferido acima e pelos gates do Canal PS).
   const dev = ler('src/app/dashboard/dev/page.tsx')
-  ok(/import PainelCodes from '@\/components\/dev\/PainelCodes'/.test(dev) && /view==='codes' && <div style=\{\{ padding:16 \}\}><PainelCodes\/>/.test(dev),
-    'aba Codes dentro da Central de Desenvolvimento (não é tela solta)')
-  ok(existsSync('src/app/dashboard/dev/codes/page.tsx') && /export \{ default \} from '\.\.\/page'/.test(ler('src/app/dashboard/dev/codes/page.tsx')),
-    'rota /dashboard/dev/codes é a mesma Central')
+  ok(!/PainelCodes/.test(dev) && !/view==='codes'/.test(dev),
+    'aba Codes removida da Central: page.tsx não importa nem renderiza PainelCodes')
+  ok(existsSync('src/app/dashboard/dev/codes/page.tsx') && /redirect\('\/dashboard\/dev'\)/.test(ler('src/app/dashboard/dev/codes/page.tsx')),
+    'rota /dashboard/dev/codes redireciona para a Central')
   ok(/Code: <nome da rotina>/.test(ler('AGENTS.md')), 'AGENTS.md: toda PR leva a linha "Code: <nome da rotina>"')
 
   // (6) topo da aba (CEO 08/10): faixa da esteira e resumo por Code — RD-83
@@ -193,16 +217,48 @@ async function main() {
     const base = { entregas: [] as Entrega[], agora: ag }
     const r = (code: string, msgs: Mensagem[], leases: Lease[]) => resumoCode({ ...base, code, msgs, leases })
     ok(r('gilberto-desenv', [], [lease('gilberto-desenv', 2)]).status === 'trabalhando', 'RD-83: sessão ativa → Trabalhando')
-    ok(r('jordana-code', [msg('a', 'jordana-code', 'nova', 20)], []).status === 'travado', 'RD-83: nova não lida há 20 min → Travado')
+    ok(TRAVADO_MIN === 75, 'CEO 03/12: TRAVADO_MIN = 75 min (cadência de 1 h + 15)')
+    ok(r('jordana-code', [msg('a', 'jordana-code', 'nova', 80)], []).status === 'travado', 'RD-83: nova não lida há 80 min, sem execução → Travado')
+    ok(r('jordana-code', [msg('a', 'jordana-code', 'nova', 20)], []).status === 'na_fila', 'CEO 03/12: nova há 20 min → Na fila (o Code roda de hora em hora)')
     const antiga = r('rodrigo-code', [msg('b', 'rodrigo-code', 'recebida', 30 * 60)], [])
     ok(antiga.status === 'dormindo' && antiga.filaAntiga === 1 && antiga.fila === 0, 'RD-83: recebida > 24 h vira fila antiga, nunca Travado')
     ok(r('gilberto-produto', [msg('c', 'gilberto-produto', 'nova', 5)], []).status === 'na_fila', 'nova há 5 min: Na fila, não Travado')
     // CEO 15/10: plantão permanente fora da fila; sessão recente sem nova = Dormindo; nova antiga com sessão < 30 min não trava
     const plantao = { ...msg('p', 'rodrigo-code', 'recebida', 600), assunto: 'PLANTÃO PERMANENTE — rodrigo-code' }
     const rp = r('rodrigo-code', [plantao], [lease('rodrigo-code', 20)])
-    ok(rp.status === 'dormindo' && rp.fila === 0 && rp.naoLidas === 0, 'plantão permanente não conta na fila nem trava')
+    ok(rp.status === 'agendado' && rp.fila === 0 && rp.naoLidas === 0, 'plantão permanente não conta na fila nem trava (sessão há 20 min: não dorme)')
     ok(r('gilberto-chamados', [msg('n', 'gilberto-chamados', 'nova', 20)], [lease('gilberto-chamados', 20)]).status === 'na_fila', 'nova > 15 min com sessão há 20 min: não é Travado')
-    ok(r('gilberto-chamados', [msg('n', 'gilberto-chamados', 'nova', 40)], [lease('gilberto-chamados', 40)]).status === 'travado', 'nova > 15 min sem sessão há 30 min: Travado')
+    ok(r('gilberto-chamados', [msg('n', 'gilberto-chamados', 'nova', 90)], [lease('gilberto-chamados', 80)]).status === 'travado', 'nova > 75 min sem sessão há 75 min: Travado')
+    // CEO 03/12: status pelo erp_code_execucao_log, pausa com data e "Dormindo" só sem execução em 24 h
+    const ex = (code: string, m: number | null, aberta = false): Record<string, ExecCode> => ({ [code]: { ultima: m === null ? null : new Date(min(m)), aberta } })
+    const rx = (code: string, msgs: Mensagem[], execucoes: Record<string, ExecCode>, rotinas: { agente: string; aciona: boolean; pausado_ate?: string | null }[] = []) =>
+      resumoCode({ ...base, code, msgs, leases: [], execucoes, rotinas })
+    const st40 = rx('gilberto-esteira', [msg('t', 'gilberto-esteira', 'nova', 120)], ex('gilberto-esteira', 40)).status
+    ok(st40 === 'na_fila' || st40 === 'agendado', `rodou há 40 min (log) com tarefa nova de 2 h → agendado/na_fila, nunca Travado (${st40})`)
+    ok(rx('gilberto-revisor', [], ex('gilberto-revisor', 40), [{ agente: 'gilberto-revisor', aciona: false }]).status === 'agendado',
+      'rodou há 40 min com aciona=false (de propósito) → Agendado, não Dormindo')
+    const pz = rx('desenvolvedor_4_g', [msg('p', 'desenvolvedor_4_g', 'nova', 600)], ex('desenvolvedor_4_g', 900),
+      [{ agente: 'desenvolvedor_4_g', aciona: false, pausado_ate: new Date(ag.getTime() + 20 * 3_600_000).toISOString() }])
+    ok(pz.status === 'pausado' && pz.pausadoAte !== null, 'pausado_ate no futuro → Pausado (nunca Travado, mesmo com tarefa velha)')
+    ok(rx('desenvolvedor_4_g', [], ex('desenvolvedor_4_g', 900), [{ agente: 'desenvolvedor_4_g', aciona: true, pausado_ate: min(60) }]).status === 'agendado',
+      'pausado_ate no passado = sem pausa')
+    ok(rx('auditor_pdca_1', [], ex('auditor_pdca_1', 25 * 60), [{ agente: 'auditor_pdca_1', aciona: true }]).status === 'dormindo',
+      'sem execução em 24 h → Dormindo (mesmo com aciona=true)')
+    ok(rx('auditor_pdca_2', [], {}, [{ agente: 'auditor_pdca_2', aciona: true }]).status === 'dormindo', 'nunca executou → Dormindo')
+    const ab = rx('aud8claudeps', [], ex('aud8claudeps', 3, true))
+    ok(ab.status === 'trabalhando' && ab.trabalhandoAgora, 'execução aberta agora no log → Trabalhando e conta em "x de 8 trabalhando agora"')
+    ok(!rx('aud8claudeps', [], ex('aud8claudeps', 3)).trabalhandoAgora, 'execução já encerrada não conta como trabalhando agora')
+    // Banner (CEO 03/12): registro parado > 2 h e merge depois → vermelho "Registro de publicações parado desde …"
+    const hrs = (h: number) => new Date(ag.getTime() - h * 3_600_000)
+    const parada = esteira({ ...base, ultimoRegistro: hrs(17), ultimoMerge: hrs(0.5) })
+    ok(parada.cor === 'vermelha' && parada.registroParadoDesde?.getTime() === hrs(17).getTime(), 'registro parado há 17 h com merge depois → faixa vermelha')
+    ok(esteira({ ...base, ultimoRegistro: hrs(3), ultimoMerge: hrs(4) }).registroParadoDesde === null, 'sem merge depois do último registro → não acusa')
+    ok(esteira({ ...base, ultimoRegistro: hrs(1), ultimoMerge: hrs(0.2) }).registroParadoDesde === null, 'registro com menos de 2 h → não acusa')
+    // Próximas publicações na ordem real da fila (FILA_FRENTE primeiro), "na vez: N" para migration atrás do @pos
+    const pf = (n: number, mig = false, motivo: string | null = null) => ({ pr_numero: n, tem_migration: mig, motivo })
+    const ord = ordenarPelaFila([pf(100), pf(7542, true, 'migration: aguardando a main (@pos-migration em andamento)'), pf(6453), pf(200, true, 'espera a main'), pf(9)], [6453, 7542, 200, 100])
+    ok(ord.map((x) => x.e.pr_numero).join(',') === '6453,7542,200,100,9', 'próximas: ordem da fila (frente primeiro), não o nº da PR; fora da ordem vai ao fim')
+    ok(ord.map((x) => x.naVez ?? '-').join(',') === '-,1,2,-,-', 'próximas: migration atrás do @pos mostra "na vez: N"')
     ok(r('gilberto-chamados', [], [lease('gilberto-chamados', 20)]).ultimaSessaoMin === 20, 'mostra a última sessão em minutos')
     ok(esteira({ ...base, entregas: [{ id: 1, pr_numero: 1, titulo: 't', code: 'x', evento: 'publicada', via: 'rapida', sha: 'a', url: null, ocorrido_em: min(10) }] }).cor === 'verde', 'esteira verde: publicou na última hora')
     ok(esteira({ ...base }).cor === 'amarela', 'esteira amarela: sem publicação há mais de 1 h')

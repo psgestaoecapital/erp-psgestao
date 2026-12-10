@@ -47,7 +47,7 @@ export default function ContratadoRealizadoPage() {
   const carregar = useCallback(async () => {
     if (!empresa) { setLoading(false); return }
     setLoading(true); setErro(null)
-    const { data, error } = await supabase.rpc('fn_pm_contratado_realizado', { p_mes: `${mes}-01`, p_cliente_id: null })
+    const { data, error } = await supabase.rpc('fn_pm_contratado_realizado', { p_company_id: empresa, p_mes: `${mes}-01`, p_cliente_id: null })
     if (error) { setErro('Não foi possível carregar o acompanhamento agora.'); setLinhas([]); setLoading(false); return }
     setLinhas((data ?? []) as Linha[])
     setLoading(false)

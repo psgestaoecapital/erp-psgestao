@@ -5,6 +5,12 @@ import { authFetch } from '@/lib/authFetch'
 import { X, Save, Loader2, Copy } from 'lucide-react'
 import MarkupProdutoCampo from '@/components/precificacao/MarkupProdutoCampo'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { CODIGOS_ATIVIDADE_SIMPLES } from '@/lib/fiscal/rtcAtividadeSimples'
+
+// RD-107 · NT 2026.005 (cAtivSN): as opções vêm do domínio do XSD oficial (PL_010i v1.02).
+const OPCOES_ATIVIDADE_SIMPLES: Array<[string, string]> = Object.entries(CODIGOS_ATIVIDADE_SIMPLES).map(
+  ([c, t]) => [c, `${c} · ${t}`],
+)
 import { supabase } from '@/lib/supabase'
 import { sugerirProximoCodigo, validarProdutoNovo } from '@/lib/produtos/proximoCodigo'
 
@@ -38,6 +44,8 @@ export interface Produto {
   // Grupo comb (NT 2016/002) · combustível/lubrificante (NCM 2710...). Da tabela SIMP da ANP.
   combustivel_codigo_anp?: number | null
   combustivel_descricao_anp?: string | null
+  // RD-107 · NT 2026.005 (cAtivSN): código de atividade do Simples Nacional do item ('01','02','03','04','90').
+  codigo_atividade_simples?: string | null
   ativo?: boolean | null
   // Local de armazenagem (sai na etiqueta A4) e código de barras (EAN) do produto
   localizacao?: string | null
@@ -55,6 +63,9 @@ export interface Produto {
   uso_producao?: boolean | null
   controla_lote?: boolean | null
   controla_validade?: boolean | null
+  // Classificação do produto para o BOM da Hub (material/equipamento/ferramenta/epi). Filtra as abas do
+  // "Adicionar item ao BOM" (P0 FC Pisos · CEO 01/12). Coluna aditiva com default 'material'.
+  classificacao_bom?: string | null
   // marca da edição fiscal em massa (ex.: "regra provisória 30/09 — confirmar com o contador")
   fiscal_observacao?: string | null
 }
@@ -66,7 +77,8 @@ interface Props {
   // `produto` é null; o save segue o caminho de insert (POST), nunca de update (PATCH).
   clonarDe?: Produto | null
   onClose: () => void
-  onSalvo: (cadastrarOutro?: boolean) => void
+  // novoId: id do produto salvo — usado pelo "Salvar no catálogo" do orçamento p/ ligar a linha ao cadastro.
+  onSalvo: (cadastrarOutro?: boolean, novoId?: string) => void
   // Botão "Clonar" na ficha (modo edição): devolve o produto aberto pra a página reabrir em modo clone.
   onClonar?: (produto: Produto) => void
 }
@@ -104,6 +116,7 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
   const [fatorConv, setFatorConv] = useState(base?.fator_conversao != null ? String(base.fator_conversao) : '')
   const [controlaLote, setControlaLote] = useState(!!base?.controla_lote)
   const [controlaValidade, setControlaValidade] = useState(!!base?.controla_validade)
+  const [classificacaoBom, setClassificacaoBom] = useState(base?.classificacao_bom ?? 'material')
   // Tipo de uso · default: todo produto é vendido e comprado (não some de nenhuma tela), não é produzido.
   const [usoVenda, setUsoVenda] = useState(base?.uso_venda ?? true)
   const [usoCompra, setUsoCompra] = useState(base?.uso_compra ?? true)
@@ -154,6 +167,8 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
   // Grupo comb (NCM 2710) · ANP. '' = não informado (mantém NULL no banco).
   const [combAnpCodigo, setCombAnpCodigo] = useState(base?.combustivel_codigo_anp != null ? String(base.combustivel_codigo_anp) : '')
   const [combAnpDescricao, setCombAnpDescricao] = useState(base?.combustivel_descricao_anp ?? '')
+  // RD-107 · NT 2026.005 · cAtivSN. '' = não informado (NULL). O ERP não deduz o código: a empresa escolhe.
+  const [atividadeSimples, setAtividadeSimples] = useState(base?.codigo_atividade_simples ?? '')
   // Saldo inicial (só produto novo): vira UMA movimentação de estoque com o custo unitário informado.
   const [saldoInicial, setSaldoInicial] = useState('')
   const ncmEhCombustivel = ncm.replace(/\D/g, '').startsWith('2710')
@@ -221,16 +236,29 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
         combustivel_codigo_anp: combAnpCodigo.trim() === '' ? null : parseInt(combAnpCodigo.replace(/\D/g, ''), 10),
         combustivel_descricao_anp: combAnpDescricao.trim() === '' ? null : combAnpDescricao.trim(),
         ativo: true,
+        // cAtivSN (coluna aditiva): vazio só vai quando o registro já traz a coluna — assim o salvar não quebra
+        // se o código chegar antes da migration.
+        ...(atividadeSimples
+          ? { codigo_atividade_simples: atividadeSimples }
+          : base && 'codigo_atividade_simples' in base ? { codigo_atividade_simples: null } : {}),
       }
       // Defesa: na edição, campo que NÃO veio carregado no produto e continua vazio não vai no PATCH — senão o salvar
       // apagaria no banco um valor que a ficha nem chegou a ver (CST, alíquotas, ST retido…).
       const enviado: Record<string, unknown> = { ...payload }
+      // classificacao_bom (BOM da Hub · #7208) é coluna aditiva que pode ainda não existir em produção.
+      // Só mando quando o registro carregado já a traz (`base?.classificacao_bom` definido) — sinal de que a
+      // coluna existe neste inquilino. Assim a ordem de publicação (#7208 antes desta) deixa de ser crítica:
+      // sem a coluna, o salvar não manda o campo e o PostgREST não quebra. Quando a #7208 estiver em produção,
+      // os registros voltam com a coluna e o campo passa a persistir.
+      if (base?.classificacao_bom !== undefined) {
+        enviado.classificacao_bom = classificacaoBom || 'material'
+      }
       if (produto) {
         for (const k of Object.keys(enviado)) {
           if (!(k in produto) && (enviado[k] === null || enviado[k] === '' || enviado[k] === false)) delete enviado[k]
         }
       }
-      const body = produto ? { ...enviado, id: produto.id } : payload
+      const body = produto ? { ...enviado, id: produto.id } : enviado
 
       const r = await authFetch('/api/cadastros/produtos', {
         method: produto ? 'PATCH' : 'POST',
@@ -248,7 +276,7 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
           throw new Error(`O produto foi cadastrado, mas o saldo inicial não foi lançado (${eAj?.message ?? aj?.erro ?? 'erro'}). Feche e lance o saldo pela tela de Estoque.`)
         }
       }
-      onSalvo(cadastrarOutro)
+      onSalvo(cadastrarOutro, json.id as string | undefined)
     } catch (e) {
       setErro(e instanceof Error ? e.message : 'Erro')
     } finally {
@@ -331,6 +359,20 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
                   <label className="flex items-center gap-2"><input type="checkbox" checked={usoProducao} onChange={(e) => setUsoProducao(e.target.checked)} data-testid="produto-uso-producao" /> É produzido internamente <AjudaCampo chave="cadastros.produtos.uso_producao" /></label>
                 </div>
               </div>
+              <div data-testid="produto-classificacao-bom">
+                <Select
+                  label="Classificação para o BOM"
+                  value={classificacaoBom}
+                  onChange={setClassificacaoBom}
+                  options={[
+                    ['material', 'Material'],
+                    ['equipamento', 'Equipamento'],
+                    ['ferramenta', 'Ferramenta'],
+                    ['epi', 'EPI'],
+                  ]}
+                  ajuda="cadastros.produtos.classificacao_bom"
+                />
+              </div>
               <div className="grid grid-cols-2 gap-3">
                 <Campo label="Local de armazenagem" value={localizacao} onChange={setLocalizacao} placeholder="ex: Galpão B · Prat. 3" testId="produto-localizacao" ajuda="cadastros.produtos.localizacao" />
                 <Campo label="Codigo de barras (EAN)" value={codigoBarras} onChange={setCodigoBarras} placeholder="vazio = etiqueta usa o codigo interno" mono ajuda="cadastros.produtos.codigo_barras" />
@@ -403,6 +445,16 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
                   ['3', '3 · Nacional com importacao > 40%'],
                 ]}
                 ajuda="cadastros.produtos.origem"
+              />
+              <Select
+                label="Atividade no Simples Nacional (só empresa do Simples)"
+                value={atividadeSimples}
+                onChange={setAtividadeSimples}
+                options={[
+                  ['', '— não informado —'],
+                  ...OPCOES_ATIVIDADE_SIMPLES,
+                ]}
+                ajuda="cadastros.produtos.atividade_simples"
               />
               <div className="grid grid-cols-2 gap-3">
                 <Campo label="CST / CSOSN ICMS" value={cstIcms} onChange={setCstIcms} placeholder="Simples: 102, 500… · normal: 00, 60…" ajuda="cadastros.produtos.cst_icms" />

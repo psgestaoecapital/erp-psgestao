@@ -94,6 +94,10 @@ export default function ConfigFiscalEditCard({ companyId, imAtual, onSalvo }: Pr
   // #3753 · série própria da NFC-e (modelo 65). Vazio = NFC-e desligada.
   const [serieNfce, setSerieNfce] = useState('')
   const [salvandoSerieNfce, setSalvandoSerieNfce] = useState(false)
+  // RD-107 · NT 2026.005 (C21a tpRegimeIBSCBS): o que a empresa declara sobre o regime do IBS/CBS.
+  const [regRegular, setRegRegular] = useState(false)
+  const [regPendente, setRegPendente] = useState('')
+  const [salvandoRegIbsCbs, setSalvandoRegIbsCbs] = useState(false)
 
   // carrega checklist inicial pra pre-preencher
   useEffect(() => {
@@ -166,6 +170,36 @@ export default function ConfigFiscalEditCard({ companyId, imAtual, onSalvo }: Pr
     const r = data as { ok?: boolean; erro?: string }
     if (!r?.ok) { setErro(r?.erro === 'config_focusnfe_nao_encontrada' ? 'Configure o emissor de NF-e antes de preencher a Reforma.' : (r?.erro ?? 'Erro ao salvar')); return }
     setToast('✅ Campos da Reforma (IBS/CBS) salvos.')
+    onSalvo?.(); setTimeout(() => setToast(null), 4000)
+  }
+
+  // RD-107 · NT 2026.005 · carrega a declaração do regime do IBS/CBS (sem linha = não declarou).
+  useEffect(() => {
+    let alive = true
+    ;(async () => {
+      const { data, error } = await supabase.from('erp_fiscal_regime_ibscbs')
+        .select('regime_regular_ibs_cbs, opcao_pendente_simples').eq('company_id', companyId).maybeSingle()
+      if (!alive || error || !data) return
+      const d = data as { regime_regular_ibs_cbs?: boolean | null; opcao_pendente_simples?: string | null }
+      setRegRegular(d.regime_regular_ibs_cbs === true)
+      setRegPendente(d.opcao_pendente_simples ?? '')
+    })()
+    return () => { alive = false }
+  }, [companyId])
+
+  async function salvarRegimeIbsCbs() {
+    setErro(null); setToast(null); setSalvandoRegIbsCbs(true)
+    const pendente = opcaoSN === '1' ? regPendente : ''
+    const { data, error } = await supabase.rpc('fn_fiscal_regime_ibscbs_salvar', {
+      p_company_id: companyId,
+      p_regime_regular: opcaoSN === '2' ? false : regRegular,
+      p_opcao_pendente: pendente || null,
+    })
+    setSalvandoRegIbsCbs(false)
+    if (error) { setErro(error.message); return }
+    const r = data as { ok?: boolean; erro?: string }
+    if (!r?.ok) { setErro(r?.erro === 'sem_acesso' ? 'Você não tem acesso a esta empresa.' : (r?.erro ?? 'Erro ao salvar')); return }
+    setToast('✅ Regime do IBS/CBS salvo. As próximas notas já saem com essa informação.')
     onSalvo?.(); setTimeout(() => setToast(null), 4000)
   }
 
@@ -348,14 +382,37 @@ export default function ConfigFiscalEditCard({ companyId, imAtual, onSalvo }: Pr
       p_apuracao_sn: opcaoSN !== '1' && apuracaoSN ? Number(apuracaoSN) : null,
       p_pct_trib: opcaoSN !== '1' && pctTrib ? Number(pctTrib.replace(',', '.')) : null,
     })
-    setSalvando(false)
-    if (error) { setErro(error.message); return }
+    if (error) { setSalvando(false); setErro(error.message); return }
     const c = data as ChecklistResp
-    if (!c.ok) { setErro(c.erro ?? 'Erro ao salvar'); return }
+    if (!c.ok) { setSalvando(false); setErro(c.erro ?? 'Erro ao salvar'); return }
     setResumo(c)
     const passo3 = c.itens?.find((i) => i.passo === 3)
     if (passo3?.valor) void checarAderencia(passo3.valor)   // re-verifica no vivo, não confia no persistido
-    setToast(`✅ ALTEROU a configuração fiscal · ${c.concluidos} de ${c.total} OK`)
+
+    // #90 · O botão "Salvar configuração" TAMBÉM persiste o bloco Reforma (IBS/CBS) quando preenchido.
+    // Sem isto, quem preenchia CST/cClassTrib e clicava neste botão (o óbvio do rodapé) perdia os campos:
+    // fn_fiscal_salvar_config não grava as colunas reforma_* e elas voltavam vazias. Reusa o MESMO RPC do
+    // botão dedicado (fn_fiscal_reforma_salvar — grava na linha focusnfe+ativo). Só dispara com algum campo
+    // preenchido, para não incomodar empresa que nunca usa a Reforma (nem exigir linha do provedor de NF-e).
+    const reformaPreenchida = [rfFinalidade, rfConsumidor, rfIndDest, rfCst, rfClassif].some((v) => v.trim() !== '')
+    let reformaErro: string | null = null
+    if (reformaPreenchida) {
+      const { data: rfData, error: rfErr } = await supabase.rpc('fn_fiscal_reforma_salvar', {
+        p_company_id: companyId,
+        p_campos: {
+          finalidade_emissao: rfFinalidade, consumidor_final: rfConsumidor, indicador_destinatario: rfIndDest,
+          ibs_cbs_cst: rfCst, ibs_cbs_classif_trib: rfClassif,
+        },
+      })
+      const r = rfData as { ok?: boolean; erro?: string } | null
+      if (rfErr) reformaErro = rfErr.message
+      else if (!r?.ok) reformaErro = r?.erro === 'config_focusnfe_nao_encontrada'
+        ? 'Configuração salva, mas a Reforma (IBS/CBS) só grava com o provedor de NF-e configurado.'
+        : (r?.erro ?? 'Configuração salva, mas falhou ao gravar a Reforma (IBS/CBS).')
+    }
+    setSalvando(false)
+    if (reformaErro) { setErro(reformaErro); onSalvo?.(); return }
+    setToast(`✅ ALTEROU a configuração fiscal · ${c.concluidos} de ${c.total} OK` + (reformaPreenchida ? ' · Reforma (IBS/CBS) salva' : ''))
     onSalvo?.()
     setTimeout(() => setToast(null), 4000)
   }
@@ -671,6 +728,47 @@ export default function ConfigFiscalEditCard({ companyId, imAtual, onSalvo }: Pr
                 <AjudaCampo chave="fiscal.config.salvar_credito_sn_competencia" />
               </div>
             </div>
+          </Section>
+
+          {/* RD-107 · NT 2026.005 (C21a tpRegimeIBSCBS) · regime do IBS/CBS declarado pela empresa */}
+          <Section titulo="Regime do IBS/CBS na nota (a partir de 14/12/2026)">
+            <div className="text-[11px] text-[#3D2314]/60 mb-2">
+              A NF-e e a NFC-e passam a dizer o regime do IBS/CBS do emitente em dois casos: empresa do Simples que optou
+              pelo regime regular, e empresa do Regime Normal com pedido de entrada no Simples negado e em discussão. Fora
+              desses casos, deixe como está: a informação não vai na nota. Confirme com o contador.
+            </div>
+            {opcaoSN === '2' ? (
+              <div className="text-[12px] text-[#3D2314]/75">MEI não informa o regime do IBS/CBS na nota.</div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                {opcaoSN === '1' && (
+                  <Field label="Opção pelo Simples pendente" ajuda="fiscal.config.opcao_pendente_simples">
+                    <select value={regPendente} onChange={(e) => setRegPendente(e.target.value)}
+                      data-testid="config-fiscal-opcao-pendente-simples"
+                      className="w-full bg-white border border-[#3D2314]/20 rounded-md px-3 py-2 text-[13px]">
+                      <option value="">Não se aplica</option>
+                      <option value="crt1">Pendente para Simples Nacional</option>
+                      <option value="crt2">Pendente para Simples, com excesso de sublimite</option>
+                    </select>
+                  </Field>
+                )}
+                {(opcaoSN === '3' || (opcaoSN === '1' && regPendente !== '')) && (
+                  <label className="flex items-center gap-2 text-[13px] text-[#3D2314] py-2">
+                    <input type="checkbox" checked={regRegular} onChange={(e) => setRegRegular(e.target.checked)}
+                      data-testid="config-fiscal-regime-regular-ibscbs" />
+                    Optou pelo regime regular do IBS/CBS <AjudaCampo chave="fiscal.config.regime_regular_ibscbs" />
+                  </label>
+                )}
+                <div className="flex items-center gap-1">
+                  <button type="button" onClick={() => void salvarRegimeIbsCbs()} disabled={salvandoRegIbsCbs}
+                    data-testid="config-fiscal-salvar-regime-ibscbs"
+                    className="inline-flex items-center justify-center gap-2 px-3 py-2 rounded-md bg-[#C8941A] text-white text-[12px] font-medium disabled:opacity-40">
+                    {salvandoRegIbsCbs ? 'Salvando…' : 'Salvar regime do IBS/CBS'}
+                  </button>
+                  <AjudaCampo chave="fiscal.config.salvar_regime_ibscbs" />
+                </div>
+              </div>
+            )}
           </Section>
 
           {/* #90 / Focus #242149 · Reforma Tributária (IBS/CBS) — recolhida, opcional, desligada por padrão */}

@@ -353,7 +353,7 @@ function LinhaProduto({ p, expandido, onExpandir, onSalvar, onArquivar, companyI
       {expandido && (
         <tr data-testid={`produto-arvore-${p.codigo}`}>
           <td colSpan={7} style={{ padding: '10px 14px 14px', background: C.goldBg, borderBottom: `1px solid ${C.border}` }}>
-            <Arvore companyId={companyId} plantId={plantId} produtoId={p.id} flashErr={flashErr} />
+            <Arvore companyId={companyId} plantId={plantId} produtoId={p.id} produtoNome={p.nome} flashErr={flashErr} />
           </td>
         </tr>
       )}
@@ -367,7 +367,7 @@ type EstruturaProduto = { oriundo_de: LigPadrao[]; gera: LigPadrao[]; soma_gera_
 
 const padrao = (n: number | null) => n != null ? `${n.toLocaleString('pt-BR')}%` : 'a definir'
 
-function Arvore({ companyId, plantId, produtoId, flashErr }: { companyId: string; plantId: string; produtoId: string; flashErr: (m: string) => void }) {
+function Arvore({ companyId, plantId, produtoId, produtoNome, flashErr }: { companyId: string; plantId: string; produtoId: string; produtoNome: string; flashErr: (m: string) => void }) {
   const [itens, setItens] = useState<ItemArvore[] | null>(null)
   const [est, setEst] = useState<EstruturaProduto | null>(null)
   useEffect(() => {
@@ -388,6 +388,7 @@ function Arvore({ companyId, plantId, produtoId, flashErr }: { companyId: string
 
   return (
     <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.esp, display: 'grid', gap: 12 }}>
+      <CodigosAtak companyId={companyId} plantId={plantId} produtoId={produtoId} produtoNome={produtoNome} flashErr={flashErr} />
       {/* Corte oriundo de — de quais origens este produto sai, com o padrão de cada uma */}
       <div>
         <div style={{ fontWeight: 700, marginBottom: 6, color: C.espM, textTransform: 'uppercase', fontSize: 'var(--ps-fs-xs)', letterSpacing: 0.4, display: 'inline-flex', alignItems: 'center' }}>Corte oriundo de<Aj k="prod.produto.oriundo_de" /></div>
@@ -428,6 +429,117 @@ function Arvore({ companyId, plantId, produtoId, flashErr }: { companyId: string
           )}
         <div style={{ marginTop: 8, color: C.espL, fontSize: 'var(--ps-fs-xs)', fontStyle: 'italic' }}>Edição da árvore na tela de fluxo.</div>
       </div>
+    </div>
+  )
+}
+
+// ─────────── Códigos do ATAK que contam como este corte (família) ───────────
+type CodFam = { id: string; codigo: string; descricao: string | null }
+type AtakItem = { codigo: string; descricao: string; ja_importado?: boolean }
+function CodigosAtak({ companyId, plantId, produtoId, produtoNome, flashErr }: { companyId: string; plantId: string; produtoId: string; produtoNome: string; flashErr: (m: string) => void }) {
+  const [primario, setPrimario] = useState<string | null>(null)
+  const [codigos, setCodigos] = useState<CodFam[]>([])
+  const [atak, setAtak] = useState<AtakItem[]>([])
+  const [termo, setTermo] = useState('')
+  const [sugestao, setSugestao] = useState<{ codigo: string; descricao: string; ja_conta?: boolean }[] | null>(null)
+  const [busy, setBusy] = useState(false)
+  const carregar = useCallback(async () => {
+    const { data } = await supabase.rpc('fn_prod_produto_codigos_listar', { p_company_id: companyId, p_plant_id: plantId, p_produto_id: produtoId })
+    const r = data as { ok?: boolean; primario?: string | null; codigos?: CodFam[] } | null
+    setPrimario(r?.primario ?? null); setCodigos(r?.codigos ?? [])
+  }, [companyId, plantId, produtoId])
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { void carregar() }, [carregar])
+  useEffect(() => {
+    let vivo = true
+    void (async () => {
+      const { data } = await supabase.rpc('fn_prod_atak_produtos', { p_company_id: companyId, p_plant_id: plantId, p_dominio: 'producao_frigorifico', p_limit: 300 })
+      const r = data as { itens?: AtakItem[] } | null
+      if (vivo) setAtak(r?.itens ?? [])
+    })()
+    return () => { vivo = false }
+  }, [companyId, plantId])
+  async function add(codigo: string, descricao?: string) {
+    setBusy(true)
+    const { data } = await supabase.rpc('fn_prod_codigo_externo_salvar', { p_company_id: companyId, p_plant_id: plantId, p_produto_id: produtoId, p_codigo: codigo, p_descricao: descricao ?? null })
+    const r = data as { ok?: boolean; erro?: string } | null
+    setBusy(false)
+    if (!r?.ok) { flashErr(r?.erro ?? 'Não foi possível adicionar o código.'); return }
+    setTermo(''); void carregar()
+  }
+  async function remover(id: string) {
+    setBusy(true)
+    const { data } = await supabase.rpc('fn_prod_codigo_externo_remover', { p_company_id: companyId, p_plant_id: plantId, p_id: id })
+    const r = data as { ok?: boolean; erro?: string } | null
+    setBusy(false)
+    if (!r?.ok) { flashErr(r?.erro ?? 'Não foi possível remover o código.'); return }
+    void carregar()
+  }
+  async function sugerir() {
+    setBusy(true)
+    const { data } = await supabase.rpc('fn_prod_familias_sugerir', { p_company_id: companyId, p_plant_id: plantId, p_dominio: 'producao_frigorifico' })
+    const r = data as { familias?: { nome_familia: string; codigos: { codigo: string; descricao: string; ja_conta?: boolean }[] }[] } | null
+    setBusy(false)
+    const nome = produtoNome.toUpperCase()
+    const fam = (r?.familias ?? []).find((f) => nome.includes(f.nome_familia) || f.nome_familia.includes(nome.split(/[ ·]/)[0] ?? ''))
+    setSugestao(fam ? fam.codigos : [])
+  }
+  const jaTem = new Set(codigos.map((c) => c.codigo))
+  const filtrados = termo.trim() ? atak.filter((a) => `${a.codigo} ${a.descricao}`.toUpperCase().includes(termo.toUpperCase()) && !jaTem.has(a.codigo)).slice(0, 8) : []
+  return (
+    <div data-testid={`produto-codigos-atak-${produtoId}`}>
+      <div style={{ fontWeight: 700, marginBottom: 6, color: C.espM, textTransform: 'uppercase', fontSize: 'var(--ps-fs-xs)', letterSpacing: 0.4, display: 'inline-flex', alignItems: 'center' }}>Códigos do ATAK que contam como este corte<Aj k="prod.produto.codigos_atak" /></div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginBottom: 6 }}>
+        {primario && <span style={{ background: C.cream, border: `1px solid ${C.border}`, borderRadius: 999, padding: '3px 9px' }}><b>{primario}</b> · principal</span>}
+        {codigos.map((c) => (
+          <span key={c.id} style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 999, padding: '3px 6px 3px 9px', display: 'inline-flex', alignItems: 'center', gap: 6 }} data-testid={`produto-cod-${c.codigo}`}>
+            <b>{c.codigo}</b>{c.descricao ? ` · ${c.descricao}` : ''}
+            <button type="button" disabled={busy} title="Remover" onClick={() => void remover(c.id)} data-testid={`produto-cod-remover-${c.codigo}`}
+              style={{ background: 'none', border: 'none', color: C.red, cursor: 'pointer', fontWeight: 700, fontSize: 'var(--ps-fs-sm)', lineHeight: 1 }}>×</button>
+          </span>
+        ))}
+        {codigos.length === 0 && <span style={{ color: C.espM }}>Nenhum código extra ainda — some só o código principal. Adicione o congelado/resfriado que for o mesmo corte.</span>}
+      </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <input style={{ ...inp, maxWidth: 260 }} value={termo} onChange={(e) => setTermo(e.target.value)} placeholder="Buscar código do ATAK (nº ou nome)…" data-testid={`produto-cod-busca-${produtoId}`} />
+          <AjudaCampo chave="prod.produto.codigos_atak" rota={ROTA} />
+        </label>
+        <button type="button" disabled={busy} onClick={() => void sugerir()} data-testid={`produto-cod-sugerir-${produtoId}`} style={{ ...btn(!busy), fontSize: 'var(--ps-fs-xs)', padding: '6px 10px' }}>Sugerir famílias pelo nome</button>
+        <AjudaCampo chave="prod.produto.sugerir_familias" rota={ROTA} />
+      </div>
+      {filtrados.length > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 3, marginTop: 4, maxHeight: 180, overflowY: 'auto' }} data-testid={`produto-cod-resultados-${produtoId}`}>
+          {filtrados.map((a) => (
+            <button key={a.codigo} type="button" disabled={busy} onClick={() => void add(a.codigo, a.descricao)} style={{ textAlign: 'left', background: C.white, border: `1px solid ${C.border}`, borderRadius: 7, padding: '5px 8px', cursor: 'pointer', color: C.esp }}>
+              <b>{a.codigo}</b> · {a.descricao}{a.ja_importado ? '' : ''}
+            </button>
+          ))}
+        </div>
+      )}
+      {sugestao !== null && (
+        <div style={{ marginTop: 6, border: `1px solid ${C.gold}`, background: C.goldBg, borderRadius: 8, padding: 8 }} data-testid={`produto-cod-sugestao-${produtoId}`}>
+          {sugestao.length === 0 ? <span style={{ color: C.espM }}>Nenhuma família sugerida para este corte (não achei outros códigos com o mesmo nome).</span>
+            : <>
+                <div style={{ marginBottom: 4 }}>Família sugerida para <b>{produtoNome}</b> — confirme os que são o mesmo corte:</div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  {sugestao.map((s) => {
+                    const jaConta = s.ja_conta || jaTem.has(s.codigo) || s.codigo === primario
+                    return jaConta ? (
+                      <span key={s.codigo} data-testid={`produto-cod-sugerido-jaconta-${s.codigo}`}
+                        style={{ background: C.cream, border: `1px solid ${C.border}`, borderRadius: 999, padding: '3px 9px', color: C.espM }}>
+                        <b>{s.codigo}</b> · {s.descricao} <span style={{ color: C.green, fontWeight: 700 }}>· já conta</span></span>
+                    ) : (
+                      <button key={s.codigo} type="button" disabled={busy} onClick={() => void add(s.codigo, s.descricao)} data-testid={`produto-cod-sugerido-${s.codigo}`}
+                        style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 999, padding: '3px 9px', cursor: 'pointer', color: C.esp }}>+ <b>{s.codigo}</b> · {s.descricao}</button>
+                    )
+                  })}
+                  {sugestao.every((s) => s.ja_conta || jaTem.has(s.codigo) || s.codigo === primario) && <span style={{ color: C.green }}>Todos os códigos da família já contam neste corte.</span>}
+                </div>
+              </>}
+          <button type="button" onClick={() => setSugestao(null)} style={{ marginTop: 6, background: 'none', border: 'none', color: C.espM, cursor: 'pointer', fontSize: 'var(--ps-fs-xs)', textDecoration: 'underline' }}>fechar</button>
+        </div>
+      )}
     </div>
   )
 }

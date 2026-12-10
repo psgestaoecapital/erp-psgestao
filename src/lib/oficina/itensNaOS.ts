@@ -40,14 +40,17 @@ export function motivoItensBloqueadosOS(modelo: ModeloAtendimento, status: strin
   return null
 }
 
-// Só item sem decisão do cliente muda. Aprovado/recusado fica como está (RD-55).
-export function itemEditavelNaOS(it: ItemDiagOS): boolean {
+// Com aprovação: só item sem decisão do cliente muda (aprovado/recusado fica, RD-55).
+// SEM aprovação (centralizado, caso 163 — pedido Jordana): a "aprovação" é automática, não é decisão do cliente,
+// então o item aprovado CONTINUA editável (só o recusado fica travado). É por isso que a edição abria vazia na 163.
+export function itemEditavelNaOS(it: ItemDiagOS, semAprovacao = false): boolean {
+  if (semAprovacao) return (it.status_item ?? 'pendente') !== 'recusado'
   return (it.status_item ?? 'pendente') === 'pendente'
 }
 
 // Abre a edição a partir dos itens gravados (preço = unitário; o banco calcula subtotal = preço × quantidade).
-export function edicaoInicialOS(itens: ItemDiagOS[]): EdicaoItemOS[] {
-  return itens.filter((it) => !!it.id && itemEditavelNaOS(it)).map((it) => ({
+export function edicaoInicialOS(itens: ItemDiagOS[], semAprovacao = false): EdicaoItemOS[] {
+  return itens.filter((it) => !!it.id && itemEditavelNaOS(it, semAprovacao)).map((it) => ({
     id: it.id, chave: String(it.id), tipo: it.tipo === 'servico' ? 'servico' : 'peca',
     descricao: txt(it.descricao), quantidade: txt(it.quantidade ?? 1), preco: txt(it.preco).replace('.', ','),
     servico_fiscal_id: it.servico_fiscal_id ?? null, produto_id: it.produto_id ?? null,
@@ -71,16 +74,16 @@ export function validarEdicaoOS(edicoes: EdicaoItemOS[]): string | null {
 
 // Monta o p_dados da fn_oficina_diagnostico_salvar sem perder nada do que já está gravado.
 // `removidos` = ids de itens pendentes que o usuário excluiu na edição (a RPC apaga o que não vier; aprovado/recusado nunca sai).
-export function idsRemovidosNaEdicao(itensAbertos: ItemDiagOS[], edicoes: EdicaoItemOS[]): string[] {
+export function idsRemovidosNaEdicao(itensAbertos: ItemDiagOS[], edicoes: EdicaoItemOS[], semAprovacao = false): string[] {
   const mantidos = new Set(edicoes.filter((e) => e.id).map((e) => String(e.id)))
-  return itensAbertos.filter((it) => !!it.id && itemEditavelNaOS(it) && !mantidos.has(String(it.id))).map((it) => String(it.id))
+  return itensAbertos.filter((it) => !!it.id && itemEditavelNaOS(it, semAprovacao) && !mantidos.has(String(it.id))).map((it) => String(it.id))
 }
 
-export function montarDadosDiagnosticoOS(atual: DiagnosticoAtualOS, edicoes: EdicaoItemOS[], removidos: string[] = []) {
+export function montarDadosDiagnosticoOS(atual: DiagnosticoAtualOS, edicoes: EdicaoItemOS[], removidos: string[] = [], semAprovacao = false) {
   const fora = new Set(removidos)
   const porId = new Map(edicoes.filter((e) => e.id).map((e) => [String(e.id), e]))
-  const itens = atual.itens.filter((it) => !!it.id && !(fora.has(String(it.id)) && itemEditavelNaOS(it))).map((it) => {
-    const e = itemEditavelNaOS(it) ? porId.get(String(it.id)) : undefined
+  const itens = atual.itens.filter((it) => !!it.id && !(fora.has(String(it.id)) && itemEditavelNaOS(it, semAprovacao))).map((it) => {
+    const e = itemEditavelNaOS(it, semAprovacao) ? porId.get(String(it.id)) : undefined
     return {
       id: it.id, tipo: it.tipo ?? null, servico_id: it.servico_id ?? null,
       // #centralizado: peça vinculada ao estoque e vínculo fiscal do serviço viajam no round-trip (editável usa a linha; não-editável mantém o gravado).

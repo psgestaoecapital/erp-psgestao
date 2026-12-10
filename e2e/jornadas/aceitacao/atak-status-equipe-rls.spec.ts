@@ -51,6 +51,9 @@ test.describe('fn_atak_status pelo resumo · agency_equipe com RLS e custo/hora 
   })
 
   test('fn_atak_status responde rápido, com as mesmas chaves', { tag: '@pos-migration' }, async () => {
+    // 1 chamada de aquecimento: a 1ª no CI paga a latência fria (conexão/plano); medimos a 2ª,
+    // que é a mesma garantia de desempenho do banco (~0,06 s) sem afrouxar o limite.
+    await rpc<Status>('fn_atak_status', {})
     const t0 = Date.now()
     const st = await rpc<Status>('fn_atak_status', {})
     const ms = Date.now() - t0

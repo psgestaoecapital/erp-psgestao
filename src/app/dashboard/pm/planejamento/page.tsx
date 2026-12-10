@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Plus, ChevronRight, X, Trash2, CheckCheck, Send, Megaphone, Undo2, Pencil, Briefcase } from "lucide-react";
+import { Plus, ChevronRight, X, Trash2, CheckCheck, Send, Megaphone, Undo2, Pencil, Briefcase, ExternalLink } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useCompanyIds } from "@/lib/useCompanyIds";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
@@ -16,6 +16,7 @@ import { ClienteErpBusca } from "@/components/pm/social/ClienteErpBusca";
 import { SocialNav } from "@/components/pm/social/SocialNav";
 import { FaixaKpi } from "@/components/comum/FaixaKpi";
 import { PaginaPremium } from "@/components/comum/PaginaPremium";
+import { EstadoVazio } from "@/components/comum/EstadosTela";
 import { PostForm, postVazio, type Opcao, type Peca, type Post, type PostRascunho, type Usuario } from "@/components/pm/social/PostForm";
 import { RascunhoProximoMes } from "@/components/pm/social/RascunhoProximoMes";
 import {
@@ -26,6 +27,7 @@ import {
 type Planejamento = {
   id: string; company_id: string; cliente_id: string; mes: string; campanha: string | null; titulo: string;
   status: StatusPlanejamento; responsavel_id: string | null; observacoes: string | null; created_at: string;
+  fee_id: string | null;
 };
 type Job = { id: string; numero: string | null; data_prazo: string | null; status: string | null };
 type Contagem = { posts: number; aprovados: number; emAprovacao: number };
@@ -93,8 +95,15 @@ export default function PlanejamentoPage() {
   const [postEdit, setPostEdit] = useState<PostRascunho | null>(null);
   const [postErro, setPostErro] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Tela 132 · publicação honesta (req b287bdb1): ao marcar "Publicado", o usuário cola o link ao vivo do post
+  // (RD-42: colado à mão enquanto não há conexão oficial com a rede). A gravação passa pela RPC guardada
+  // fn_agency_post_publicar (#7263), que valida login + empresa e grava link_publicado/publicado_em.
+  const [publicando, setPublicando] = useState<string | null>(null);
+  const [linkPub, setLinkPub] = useState("");
   const [erroPlan, setErroPlan] = useState<string | null>(null);
   const [toast, setToast] = useState<{ texto: string; jobId?: string } | null>(null);
+  // RD-106: confirmação por modal do kit (nada de window.confirm). Guarda a mensagem e a ação a rodar no "Confirmar".
+  const [confirmar, setConfirmar] = useState<{ corpo: string; rotulo: string; onConfirm: () => Promise<void> } | null>(null);
   // Nascer do fee (Z1 · e65d58a6): fees ativos do cliente escolhido no novo planejamento.
   const [feesCliente, setFeesCliente] = useState<FeeOpc[]>([]);
   const [feeSel, setFeeSel] = useState("");
@@ -235,16 +244,22 @@ export default function PlanejamentoPage() {
     void abrir(p);
   }
 
-  async function lixeiraPlano() {
+  function lixeiraPlano() {
     if (!aberto) return;
-    if (!confirm(`Mandar "${aberto.titulo}" para a lixeira? Os posts vão junto; os jobs já criados continuam na pauta.`)) return;
-    setBusy(true);
-    // RD-98 p4: exclusão rastreável — RPC grava excluido_por + audit_log (antes era UPDATE direto só com excluido_em).
-    const { data, error } = await supabase.rpc("fn_pm_planejamento_excluir", { p_id: aberto.id });
-    setBusy(false);
-    const r = data as { ok?: boolean; erro?: string } | null;
-    if (error || !r?.ok) { setToast({ texto: error ? mensagemErro(error) : (r?.erro || "Não foi possível excluir.") }); return; }
-    fechar(); setToast({ texto: "Planejamento na lixeira." }); void carregar();
+    const plano = aberto;
+    setConfirmar({
+      corpo: `Mandar "${plano.titulo}" para a lixeira? Os posts vão junto; os jobs já criados continuam na pauta.`,
+      rotulo: "Mandar para a lixeira",
+      onConfirm: async () => {
+        setBusy(true);
+        // RD-98 p4: exclusão rastreável — RPC grava excluido_por + audit_log (antes era UPDATE direto só com excluido_em).
+        const { data, error } = await supabase.rpc("fn_pm_planejamento_excluir", { p_id: plano.id });
+        setBusy(false);
+        const r = data as { ok?: boolean; erro?: string } | null;
+        if (error || !r?.ok) { setToast({ texto: error ? mensagemErro(error) : (r?.erro || "Não foi possível excluir.") }); return; }
+        fechar(); setToast({ texto: "Planejamento na lixeira." }); void carregar();
+      },
+    });
   }
 
   async function salvarPost(p: PostRascunho) {
@@ -269,6 +284,30 @@ export default function PlanejamentoPage() {
     await aposMudarPost(data as Post, !post.job_id && !!(data as Post).job_id);
   }
 
+  // Marca o post como publicado pela RPC honesta (#7263), guardando o link ao vivo quando informado. Enquanto a
+  // migração #7263 não está na main, a RPC ainda não existe: caímos no update de status de sempre (sem link), sem
+  // regressão. A validação do http(s) espelha a da RPC, para dar o erro em linguagem do usuário antes de ir ao banco.
+  async function publicarPost(post: Post, link: string) {
+    const url = link.trim();
+    if (url && !/^https?:\/\//i.test(url)) { setToast({ texto: "O link da publicação precisa começar com http:// ou https://." }); return; }
+    setBusy(true);
+    const { data, error } = await supabase.rpc("fn_agency_post_publicar", { p_post_id: post.id, p_link: url || null });
+    const rpcAusente = !!error && (error.code === "PGRST202" || /Could not find the function|does not exist/i.test(error.message ?? ""));
+    if (rpcAusente) {
+      const r2 = await supabase.from("agency_posts").update({ status: "publicado" }).eq("id", post.id);
+      if (r2.error) { setBusy(false); setToast({ texto: mensagemErro(r2.error) }); return; }
+    } else if (error) {
+      setBusy(false); setToast({ texto: mensagemErro(error) }); return;
+    } else {
+      const r = data as { ok?: boolean; erro?: string } | null;
+      if (!r?.ok) { setBusy(false); setToast({ texto: r?.erro || "Não foi possível publicar o post." }); return; }
+    }
+    setBusy(false);
+    setPublicando(null);
+    setLinkPub("");
+    await aposMudarPost(post, false);
+  }
+
   // Gerar job (Fase 2, CEO 09/11): a RPC liga a flag do gatilho e o post fica em Não Iniciada; o banco cria o job (um só).
   async function gerarJob(post: Post, fecharEdicao = false) {
     setBusy(true);
@@ -280,14 +319,19 @@ export default function PlanejamentoPage() {
     await aposMudarPost({ ...post, status: "nao_iniciada", job_id: r.job_id }, !r.ja_existia);
   }
 
-  async function lixeiraPost(post: Post) {
-    if (!confirm(`Mandar o post "${post.assunto}" para a lixeira?${post.job_id ? " O job dele continua na pauta." : ""}`)) return;
-    // RD-98 p4: exclusão rastreável — RPC grava excluido_por + audit_log.
-    const { data, error } = await supabase.rpc("fn_pm_post_excluir", { p_id: post.id });
-    const r = data as { ok?: boolean; erro?: string } | null;
-    if (error || !r?.ok) { setToast({ texto: error ? mensagemErro(error) : (r?.erro || "Não foi possível excluir.") }); return; }
-    if (aberto) await carregarPosts(aberto.id);
-    void carregar();
+  function lixeiraPost(post: Post) {
+    setConfirmar({
+      corpo: `Mandar o post "${post.assunto}" para a lixeira?${post.job_id ? " O job dele continua na pauta." : ""}`,
+      rotulo: "Mandar para a lixeira",
+      onConfirm: async () => {
+        // RD-98 p4: exclusão rastreável — RPC grava excluido_por + audit_log.
+        const { data, error } = await supabase.rpc("fn_pm_post_excluir", { p_id: post.id });
+        const r = data as { ok?: boolean; erro?: string } | null;
+        if (error || !r?.ok) { setToast({ texto: error ? mensagemErro(error) : (r?.erro || "Não foi possível excluir.") }); return; }
+        if (aberto) await carregarPosts(aberto.id);
+        void carregar();
+      },
+    });
   }
 
   async function aposMudarPost(salvo: Post, virouJob: boolean) {
@@ -303,21 +347,27 @@ export default function PlanejamentoPage() {
 
   // Gerar jobs dos prontos (Fase 2): mesmo caminho do botão de cada post — a RPC cria o job e o post fica em Não Iniciada.
   // Só posts com peça + data e sem job; os demais ficam como estão.
-  async function gerarJobsProntos() {
+  function gerarJobsProntos() {
     if (!aberto) return;
+    const plano = aberto;
     const prontos = posts.filter((p) => !p.job_id && (p.status === "nao_iniciada" || p.status === "em_aprovacao") && p.servico_id && p.publicar_em);
     if (!prontos.length) { setToast({ texto: "Nenhum post pronto: cada post precisa de peça, data de publicação e ainda não ter job." }); return; }
-    if (!confirm(`Gerar job para ${prontos.length} post(s)? Cada um ganha um job com prazo antes da publicação.`)) return;
-    setBusy(true);
-    let criados = 0; let falhas = 0;
-    for (const p of prontos) {
-      const { data, error } = await supabase.rpc("fn_agency_post_gerar_job", { p_post_id: p.id });
-      const r = data as { ok?: boolean; ja_existia?: boolean } | null;
-      if (error || !r?.ok) falhas++; else if (!r.ja_existia) criados++;
-    }
-    setBusy(false);
-    await carregarPosts(aberto.id); void carregar();
-    setToast({ texto: `${criados} job(s) gerado(s)${falhas ? `; ${falhas} não puderam ser gerados` : ""}.` });
+    setConfirmar({
+      corpo: `Gerar job para ${prontos.length} post(s)? Cada um ganha um job com prazo antes da publicação.`,
+      rotulo: "Gerar jobs",
+      onConfirm: async () => {
+        setBusy(true);
+        let criados = 0; let falhas = 0;
+        for (const p of prontos) {
+          const { data, error } = await supabase.rpc("fn_agency_post_gerar_job", { p_post_id: p.id });
+          const r = data as { ok?: boolean; ja_existia?: boolean } | null;
+          if (error || !r?.ok) falhas++; else if (!r.ja_existia) criados++;
+        }
+        setBusy(false);
+        await carregarPosts(plano.id); void carregar();
+        setToast({ texto: `${criados} job(s) gerado(s)${falhas ? `; ${falhas} não puderam ser gerados` : ""}.` });
+      },
+    });
   }
 
   const kpis = useMemo(() => {
@@ -373,10 +423,14 @@ export default function PlanejamentoPage() {
 
         {loading ? <div className="p-10 text-center text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Carregando…</div>
           : planos.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-10 text-center" data-testid="planejamento-vazio">
-              <div className="text-[length:var(--ps-fs-md)] font-medium">Nenhum planejamento em {rotuloMes(`${mes}-01`)}</div>
-              <p className="mt-1 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Monte o mês do cliente: os posts, as redes e o briefing de cada peça.</p>
-              <button onClick={novo} className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[var(--ps-estrutura)] px-4 py-2 text-[length:var(--ps-fs-sm)] font-medium text-white"><Plus size={14} /> Novo planejamento</button>
+            // req 4968ba7f (auditoria 09/12) — estado vazio do kit (RD-106/RD-95 d): diz o que fazer E traz o botão.
+            <div data-testid="planejamento-vazio">
+              <EstadoVazio
+                icone={<Megaphone size={28} strokeWidth={1.5} aria-hidden />}
+                titulo={`Nenhum planejamento em ${rotuloMes(`${mes}-01`)}`}
+                descricao="Monte o mês do cliente: os posts, as redes e o briefing de cada peça. O que ficar pronto e aprovado vira job na produção."
+                acao={<button onClick={novo} className="inline-flex items-center gap-1.5 rounded-[var(--ps-raio-botao)] bg-[var(--ps-estrutura)] px-4 py-2.5 text-[length:var(--ps-fs-sm)] font-bold text-white" data-testid="planejamento-vazio-novo"><Plus size={14} strokeWidth={1.75} aria-hidden /> Novo planejamento</button>}
+              />
             </div>
           ) : (
             <div className="grid gap-3 md:grid-cols-2">
@@ -395,6 +449,7 @@ export default function PlanejamentoPage() {
                     </div>
                     <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
                       {p.campanha && <span className="inline-flex items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--ps-destaque)_18%,var(--ps-superficie))] px-2 py-0.5 text-[color-mix(in_srgb,var(--ps-destaque)_60%,var(--ps-texto))]"><Megaphone size={11} /> {p.campanha}</span>}
+                      {p.fee_id && <span className="inline-flex items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--ps-estrutura)_14%,var(--ps-superficie))] px-2 py-0.5 text-[color-mix(in_srgb,var(--ps-estrutura)_70%,var(--ps-texto))]" data-testid="planejamento-chip-fee" title="Mês nascido de um fee recorrente do cliente"><Briefcase size={11} /> Do fee</span>}
                       <span>{c.posts} post(s)</span><span>·</span><span>{c.emAprovacao} em aprovação</span><span>·</span><span>{c.aprovados} job(s)</span>
                     </div>
                     <div className="mt-3 flex items-center gap-2">
@@ -487,7 +542,15 @@ export default function PlanejamentoPage() {
                       <button onClick={() => { setPostErro(null); setPostEdit(postVazio()); }} className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--ps-estrutura)] px-3.5 py-2 text-[length:var(--ps-fs-xs)] font-medium text-white" data-testid="post-novo"><Plus size={14} /> Novo post</button>
                     </div>
                   </div>
-                  {!posts.length && <div className="rounded-2xl border border-dashed border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-6 text-center text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Nenhum post ainda. Comece pelo primeiro post do mês.</div>}
+                  {!posts.length && (
+                    // req 4968ba7f (auditoria 09/12) — estado vazio do kit (RD-106/RD-95 d): diz o que fazer E traz o botão.
+                    <EstadoVazio
+                      icone={<Plus size={28} strokeWidth={1.5} aria-hidden />}
+                      titulo="Nenhum post ainda"
+                      descricao="Comece pelo primeiro post do mês: peça, rede e data de publicação. Quando estiver pronto, ele aparece no calendário e pode virar job."
+                      acao={<button onClick={() => { setPostErro(null); setPostEdit(postVazio()); }} className="inline-flex items-center gap-1.5 rounded-[var(--ps-raio-botao)] bg-[var(--ps-estrutura)] px-4 py-2.5 text-[length:var(--ps-fs-sm)] font-bold text-white" data-testid="post-vazio-novo"><Plus size={14} strokeWidth={1.75} aria-hidden /> Novo post</button>}
+                    />
+                  )}
                   <div className="space-y-2">
                     {posts.map((p) => {
                       const st = statusPost(p.status);
@@ -515,10 +578,31 @@ export default function PlanejamentoPage() {
                               <span className="inline-flex items-center"><button disabled={busy} onClick={() => void gerarJob(p)} className="inline-flex items-center gap-1.5 rounded-xl border border-[color:var(--ps-verde)] bg-[var(--ps-superficie)] px-3 py-2 text-[length:var(--ps-fs-xs)] font-medium text-[color-mix(in_srgb,var(--ps-verde)_55%,var(--ps-texto))] disabled:opacity-40" data-testid="post-gerar-job"><Briefcase size={13} /> Gerar job</button><AjudaCampo chave="pm.planejamento.acao_gerar_job" /></span>
                             )}
                             {p.status === "nao_iniciada" && <span className="inline-flex items-center"><button disabled={busy} onClick={() => void mudarStatus(p, "em_aprovacao")} className={btnSec} data-testid="post-enviar"><Send size={13} /> Enviar para aprovação</button><AjudaCampo chave="pm.planejamento.acao_mudar_status" /></span>}
-                            {p.status === "concluida" && <span className="inline-flex items-center"><button disabled={busy} onClick={() => void mudarStatus(p, "publicado")} className={btnSec} data-testid="post-publicado"><Megaphone size={13} /> Publicado</button><AjudaCampo chave="pm.planejamento.acao_mudar_status" /></span>}
+                            {p.status === "concluida" && <span className="inline-flex items-center"><button disabled={busy} onClick={() => { setPublicando(p.id); setLinkPub(p.link_publicado ?? ""); }} className={btnSec} data-testid="post-publicado"><Megaphone size={13} /> Publicado</button><AjudaCampo chave="pm.planejamento.acao_mudar_status" /></span>}
                             {p.status === "em_aprovacao" && <span className="inline-flex items-center"><button disabled={busy} onClick={() => void mudarStatus(p, "nao_iniciada")} className={btnSec}><Undo2 size={13} /> Não iniciada</button><AjudaCampo chave="pm.planejamento.acao_mudar_status" /></span>}
                             <button onClick={() => void lixeiraPost(p)} className="ml-auto rounded-xl p-2 text-[color-mix(in_srgb,var(--ps-vermelho)_70%,transparent)] hover:bg-[color-mix(in_srgb,var(--ps-vermelho)_8%,transparent)]" aria-label="post para a lixeira"><Trash2 size={14} /></button>
                           </div>
+                          {publicando === p.id && (
+                            <div className="mt-2 rounded-xl border border-[color:var(--ps-borda)] bg-[color-mix(in_srgb,var(--ps-texto)_3%,transparent)] p-3" data-testid="post-publicar-painel">
+                              <label className="block">
+                                <span className={rot}>Link da publicação ao vivo<AjudaCampo chave="pm.planejamento.link_publicado" /></span>
+                                <input type="url" inputMode="url" placeholder="https://..." className={inp} value={linkPub} onChange={(e) => setLinkPub(e.target.value)} data-testid="post-link-input" />
+                              </label>
+                              <p className="mt-1 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Cole o endereço do post já no ar (opcional). Enquanto não há conexão oficial com a rede, o link é colado à mão.</p>
+                              <div className="mt-2 flex flex-wrap gap-1.5">
+                                <button disabled={busy} onClick={() => void publicarPost(p, linkPub)} className={btnSec} data-testid="post-confirmar-publicacao"><Megaphone size={13} /> Confirmar publicação</button>
+                                <button disabled={busy} onClick={() => { setPublicando(null); setLinkPub(""); }} className={btnSec} data-testid="post-cancelar-publicacao"><X size={13} /> Cancelar</button>
+                              </div>
+                            </div>
+                          )}
+                          {p.status === "publicado" && (p.link_publicado || p.publicado_em) && (
+                            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]" data-testid="post-publicacao">
+                              {p.publicado_em && <span>Publicado em {quandoBR(p.publicado_em)}</span>}
+                              {p.link_publicado && (
+                                <a href={p.link_publicado} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium text-[color:var(--ps-destaque)] hover:underline" data-testid="post-link-publicado"><ExternalLink size={12} /> Ver publicação ao vivo</a>
+                              )}
+                            </div>
+                          )}
                         </article>
                       );
                     })}
@@ -541,6 +625,18 @@ export default function PlanejamentoPage() {
         <div className="fixed bottom-5 left-1/2 z-[60] flex max-w-[92vw] -translate-x-1/2 items-center gap-3 rounded-2xl bg-[var(--ps-texto)] px-4 py-2.5 text-[length:var(--ps-fs-sm)] text-white shadow-lg" data-testid="planejamento-toast">
           <span>{toast.texto}</span>
           {toast.jobId && <Link href={`/dashboard/pm/pauta?job=${toast.jobId}`} className="shrink-0 font-semibold text-[color:var(--ps-destaque)] underline">abrir o job</Link>}
+        </div>
+      )}
+
+      {confirmar && (
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-[70] flex items-center justify-center p-4" style={{ background: "color-mix(in srgb, var(--ps-texto) 45%, transparent)" }} onClick={() => !busy && setConfirmar(null)}>
+          <div className="w-[min(460px,100%)] rounded-2xl bg-[var(--ps-superficie)] p-5 shadow-lg" onClick={(e) => e.stopPropagation()}>
+            <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto)]">{confirmar.corpo}</p>
+            <div className="mt-4 flex justify-end gap-2">
+              <button disabled={busy} onClick={() => setConfirmar(null)} className={btnSec}>Cancelar</button>
+              <button disabled={busy} data-testid="planejamento-confirmar" onClick={() => { const fn = confirmar.onConfirm; setConfirmar(null); void fn(); }} className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--ps-destaque)] px-3 py-2 text-[length:var(--ps-fs-xs)] font-semibold text-[color:var(--ps-superficie)] disabled:opacity-40">{confirmar.rotulo}</button>
+            </div>
+          </div>
         </div>
       )}
     </>

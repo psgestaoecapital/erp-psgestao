@@ -26,7 +26,7 @@ const ACCENT_BG = 'color-mix(in srgb, var(--ps-destaque) 12%, var(--ps-superfici
 type Tema = {
   codigo: string; nome: string; subtitulo: string | null; icone: string | null
   secao: string; ordem: number; rota_detalhe: string | null; destaque: string | null
-  previsto: boolean; tem_dado: boolean; metrica: string | null
+  previsto: boolean; tem_dado: boolean; metrica: string | null; dado_ate?: string | null
 }
 
 // Catálogo diz o NOME do ícone (tabler); o hub mapeia p/ ícone do kit (lucide) — RD-106, sem emoji.
@@ -188,7 +188,9 @@ function Card({ t, onOpen, onOrigem }: { t: Tema; onOpen: () => void; onOrigem: 
     : fase1 ? { txt: 'fase 1', cor: GOLD, bg: ACCENT_BG }
     : novo ? { txt: 'novo', cor: GOLD, bg: ACCENT_BG }
     : { txt: 'em breve', cor: MUT, bg: 'color-mix(in srgb, var(--ps-estrutura) 6%, var(--ps-superficie))' }
-  const rodape = t.tem_dado && t.metrica ? t.metrica : 'aguarda dados'
+  // rodapé: a métrica + "dado até dd/mm" quando a fonte informa a data do último import (Frioeste B)
+  const ate = t.dado_ate ? new Date(t.dado_ate).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : null
+  const rodape = t.tem_dado && t.metrica ? (ate ? `${t.metrica} · dado até ${ate}` : t.metrica) : 'aguarda dados'
   const origem = !t.tem_dado ? ORIGEM[t.codigo] : undefined
   return (
     <div

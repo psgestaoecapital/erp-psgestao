@@ -178,6 +178,13 @@ export default function RendimentoPage() {
         {erro && <div style={{ ...card, marginTop: 14, background: REDBG, borderColor: REDLINE, color: RED }}>{erro}</div>}
         {carregando && <div style={{ color: MUT, marginTop: 16, fontSize: 13 }}>Carregando rendimento…</div>}
 
+        {!carregando && empresa && plantId && (
+          <MontarArvore companyId={empresa} plantId={plantId} ini={ini} fim={fim} fluxoId={fluxoId} cortes={cortes} onReload={carregar} />
+        )}
+        {!carregando && empresa && plantId && (
+          <ConciliacaoExtra companyId={empresa} plantId={plantId} ini={ini} fim={fim} />
+        )}
+
         {!carregando && data && cortes.length === 0 && origens.length === 0 && (
           <div style={{ ...card, marginTop: 14, textAlign: 'center', padding: '34px 16px' }}>
             <div style={{ fontSize: 15, fontWeight: 700, color: ESP }}>Nenhuma origem e corte cadastrados nesta planta</div>
@@ -227,11 +234,11 @@ export default function RendimentoPage() {
                   </tbody>
                 </table>
               </div>
-              {origens.some((o) => o.soma_fora) && (
-                <div style={{ background: AMBERBG, color: AMBER, fontSize: 12.5, padding: '8px 16px', borderTop: `0.5px solid ${LINE}` }}>
-                  Uma ou mais origens têm a soma dos cortes fora de 97–103%. Revise os padrões ou cadastre as saídas que faltam no Mapa.
+              {origens.filter((o) => o.soma_padrao_pct != null && (o.soma_padrao_pct < 97 || o.soma_padrao_pct > 102)).map((o) => (
+                <div key={o.origem_produto_id} data-testid={`rend-fechamento-${o.codigo}`} style={{ background: REDBG, color: RED, fontSize: 12.5, padding: '8px 16px', borderTop: `0.5px solid ${LINE}` }}>
+                  As saídas da bola {o.codigo ? `${o.codigo} · ` : ''}{o.nome} somam {pct(o.soma_padrao_pct)}: {(o.soma_padrao_pct ?? 0) < 97 ? 'falta cadastrar algum corte, osso ou quebra.' : 'há corte a mais ou rendimento acima do real — revise os padrões.'}
                 </div>
-              )}
+              ))}
             </div>
 
             {/* Esperado × real por corte */}
@@ -419,5 +426,164 @@ function LinhaSug({ s, corteId, aplicando, onAprovar }: { s: SugOrigem; corteId:
         ) : <span style={{ color: MUT, fontSize: 12 }}>—</span>}
       </td>
     </tr>
+  )
+}
+
+// ─────────── Montar a árvore da bola em lote (Frioeste PR2) ───────────
+type OrigemBusca = { id: string; codigo: string | null; nome: string }
+type SugCorteArvore = { produto_id: string; codigo: string | null; nome: string; kg: number; ja_ligado: boolean }
+function MontarArvore({ companyId, plantId, ini, fim, fluxoId, cortes, onReload }: {
+  companyId: string; plantId: string; ini: string; fim: string; fluxoId: string; cortes: Corte[]; onReload: () => Promise<void>
+}) {
+  const [aberto, setAberto] = useState(false)
+  const [termo, setTermo] = useState('')
+  const [origens, setOrigens] = useState<OrigemBusca[]>([])
+  const [origemSel, setOrigemSel] = useState<OrigemBusca | null>(null)
+  const [sug, setSug] = useState<{ dias: number; produtos: SugCorteArvore[]; nao_mapeados: { codigo: string; descricao: string; kg: number }[] } | null>(null)
+  const [marcados, setMarcados] = useState<Record<string, string>>({})
+  const [msg, setMsg] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [testeLig, setTesteLig] = useState(''); const [kgE, setKgE] = useState(''); const [kgS, setKgS] = useState('')
+  useEffect(() => {
+    let v = true
+    void (async () => {
+      if (!termo.trim() || origemSel) { setOrigens([]); return }
+      const { data } = await supabase.from('prod_produto').select('id, codigo, nome').eq('company_id', companyId).eq('plant_id', plantId).in('papel', ['origem', 'intermediario']).or(`codigo.ilike.%${termo}%,nome.ilike.%${termo}%`).limit(12)
+      if (v) setOrigens((data ?? []) as OrigemBusca[])
+    })()
+    return () => { v = false }
+  }, [termo, origemSel, companyId, plantId])
+  async function buscarCortes() {
+    if (!origemSel) return
+    setBusy(true); setMsg(null)
+    const { data } = await supabase.rpc('fn_prod_arvore_sugerir_cortes', { p_company_id: companyId, p_plant_id: plantId, p_origem_produto_id: origemSel.id, p_data_ini: ini, p_data_fim: fim })
+    setBusy(false)
+    const r = data as { ok?: boolean; erro?: string; dias?: number; produtos?: SugCorteArvore[]; nao_mapeados?: { codigo: string; descricao: string; kg: number }[] } | null
+    if (!r?.ok) { setMsg(r?.erro ?? 'Não foi possível buscar os cortes.'); return }
+    setSug({ dias: r.dias ?? 0, produtos: r.produtos ?? [], nao_mapeados: r.nao_mapeados ?? [] })
+    const pre: Record<string, string> = {}
+    ;(r.produtos ?? []).forEach((p) => { if (p.ja_ligado) pre[p.produto_id] = 'coproduto' })
+    setMarcados(pre)
+  }
+  function toggle(id: string, tipo?: string) { setMarcados((m) => { const n = { ...m }; if (tipo === undefined) { if (n[id]) delete n[id]; else n[id] = 'coproduto' } else n[id] = tipo; return n }) }
+  async function gravarLote() {
+    if (!origemSel) return
+    const itens = Object.entries(marcados).map(([produto_id, tipo_saida]) => ({ produto_id, tipo_saida }))
+    if (!itens.length) { setMsg('Marque pelo menos um corte que sai desta bola.'); return }
+    setBusy(true)
+    const { data } = await supabase.rpc('fn_prod_arvore_salvar_lote', { p_company_id: companyId, p_plant_id: plantId, p_origem_produto_id: origemSel.id, p_fluxo_id: fluxoId || null, p_itens: itens })
+    setBusy(false)
+    const r = data as { ok?: boolean; erro?: string; criadas?: number; existentes?: number } | null
+    if (!r?.ok) { setMsg(r?.erro ?? 'Não foi possível gravar as ligações.'); return }
+    setMsg(`${r.criadas ?? 0} ligação(ões) criada(s)${r.existentes ? `; ${r.existentes} já existiam` : ''}. Agora defina o rendimento de cada corte na matriz acima.`)
+    setSug(null); setOrigemSel(null); setTermo(''); void onReload()
+  }
+  async function gravarTeste() {
+    if (!testeLig) { setMsg('Escolha a ligação (bola → corte) do teste.'); return }
+    setBusy(true)
+    const { data } = await supabase.rpc('fn_prod_rendimento_teste_salvar', { p_company_id: companyId, p_plant_id: plantId, p_estrutura_id: testeLig, p_kg_entrada: parseNumBR(kgE), p_kg_saida: parseNumBR(kgS), p_obs: null })
+    setBusy(false)
+    const r = data as { ok?: boolean; erro?: string; pct?: number } | null
+    if (!r?.ok) { setMsg(r?.erro ?? 'Não foi possível salvar o teste.'); return }
+    setMsg(`Teste salvo: rendimento ${r.pct}% (fonte "teste").`); setKgE(''); setKgS(''); setTesteLig(''); void onReload()
+  }
+  const ligacoes = cortes.flatMap((c) => c.origens.map((o) => ({ id: o.estrutura_id, label: `${o.origem_codigo ? `${o.origem_codigo} · ` : ''}${o.origem_nome ?? ''} → ${c.codigo ? `${c.codigo} · ` : ''}${c.nome ?? ''}` })))
+  const TIPOS = [['principal', 'Principal'], ['coproduto', 'Coproduto'], ['subproduto', 'Subproduto (osso, sebo, aparas, quebra)']] as const
+  return (
+    <div style={{ ...card, marginTop: 14 }} data-testid="rend-montar-arvore">
+      <button type="button" onClick={() => setAberto((a) => !a)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: ESP, fontSize: 15, fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 6, padding: 0 }}>
+        {aberto ? '▾' : '▸'} Montar a árvore da bola em lote<Aj k="prod.rend.montar_arvore" />
+      </button>
+      {aberto && (
+        <div style={{ marginTop: 10, display: 'grid', gap: 10 }}>
+          {msg && <div style={{ background: GREENBG, color: GREEN, fontSize: 12.5, padding: '7px 10px', borderRadius: 7 }}>{msg}</div>}
+          {!origemSel ? (
+            <div data-ajuda="prod.rend.montar_arvore">
+              <span style={lab}>Bola (origem)<Aj k="prod.rend.montar_arvore" /></span>
+              <input value={termo} onChange={(e) => setTermo(e.target.value)} placeholder="Buscar a bola por código ou nome (ex.: 283)…" style={{ ...inp, width: '100%', maxWidth: 360 }} data-testid="rend-arvore-busca" />
+              {origens.length > 0 && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 3, marginTop: 4, maxWidth: 360 }}>
+                  {origens.map((o) => <button key={o.id} type="button" onClick={() => { setOrigemSel(o); setTermo('') }} style={{ textAlign: 'left', background: WHITE, border: `1px solid ${LINE}`, borderRadius: 7, padding: '5px 8px', cursor: 'pointer', color: ESP, fontSize: 12.5 }}><b style={{ color: GOLD }}>{o.codigo}</b> · {o.nome}</button>)}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 13 }}>Bola: <b style={{ color: GOLD }}>{origemSel.codigo}</b> · {origemSel.nome}</span>
+              <button type="button" onClick={() => { setOrigemSel(null); setSug(null) }} style={{ ...inp, cursor: 'pointer' }}>trocar</button>
+              <button type="button" disabled={busy} onClick={() => void buscarCortes()} data-testid="rend-arvore-buscar-cortes" style={{ background: GOLD, color: WHITE, border: 'none', borderRadius: 8, padding: '7px 12px', fontWeight: 700, cursor: 'pointer' }}>Buscar cortes do período</button>
+            </div>
+          )}
+          {sug && (
+            <div style={{ display: 'grid', gap: 8 }}>
+              <div style={{ fontSize: 12.5, color: MUT }}>Cortes que saíram nos {sug.dias} dia(s) em que a bola entrou. Marque os que saem desta bola (inclusive osso, sebo, aparas e quebra):</div>
+              <div style={{ display: 'grid', gap: 4, maxHeight: 280, overflowY: 'auto' }} data-testid="rend-arvore-cortes">
+                {sug.produtos.map((p) => (
+                  <div key={p.produto_id} data-ajuda="prod.rend.montar_arvore" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '4px 6px', borderRadius: 6, background: marcados[p.produto_id] ? GREENBG : WHITE, border: `1px solid ${LINE}` }}>
+                    <label data-ajuda="prod.rend.montar_arvore" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flex: 1, cursor: 'pointer' }}>
+                      <input type="checkbox" checked={!!marcados[p.produto_id]} onChange={() => toggle(p.produto_id)} data-testid={`rend-arvore-marca-${p.codigo}`} />
+                      <span><b style={{ color: GOLD }}>{p.codigo}</b> · {p.nome} <span style={{ color: MUT }}>· {kg(p.kg)}</span>{p.ja_ligado ? <span style={{ color: GREEN }}> · já ligado</span> : ''}</span>
+                    </label>
+                    {marcados[p.produto_id] && (
+                      <select value={marcados[p.produto_id]} onChange={(e) => toggle(p.produto_id, e.target.value)} style={{ ...inp, fontSize: 12 }}>
+                        {TIPOS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                      </select>
+                    )}
+                  </div>
+                ))}
+                {sug.produtos.length === 0 && <div style={{ color: MUT, fontSize: 12.5 }}>Nenhum corte com código cadastrado saiu nesses dias. Cadastre os códigos do ATAK na tela Produtos primeiro.</div>}
+              </div>
+              {sug.nao_mapeados.length > 0 && (
+                <div style={{ background: AMBERBG, color: AMBER, fontSize: 12, padding: '7px 10px', borderRadius: 7 }} data-testid="rend-arvore-nao-mapeados">
+                  {sug.nao_mapeados.length} código(s) saíram sem produto cadastrado (não aparecem acima). Cadastre-os na tela Produtos para entrarem na árvore — ex.: {sug.nao_mapeados.slice(0, 3).map((n) => `${n.codigo} ${n.descricao}`).join('; ')}…
+                </div>
+              )}
+              <div><button type="button" disabled={busy} onClick={() => void gravarLote()} data-testid="rend-arvore-gravar" style={{ background: GOLD, color: WHITE, border: 'none', borderRadius: 8, padding: '8px 16px', fontWeight: 700, cursor: 'pointer' }}>Gravar as ligações marcadas</button></div>
+            </div>
+          )}
+          {ligacoes.length > 0 && (
+            <div style={{ borderTop: `0.5px solid ${LINE}`, paddingTop: 8, display: 'grid', gap: 6 }}>
+              <span style={{ fontSize: 13, fontWeight: 700, color: ESP, display: 'inline-flex', alignItems: 'center' }}>Teste de rendimento (pesagem)<Aj k="prod.rend.teste" /></span>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+                <label data-ajuda="prod.rend.teste"><span style={lab}>Ligação (bola → corte)</span><select value={testeLig} onChange={(e) => setTesteLig(e.target.value)} style={{ ...inp, maxWidth: 320 }} data-testid="rend-teste-ligacao"><option value="">— escolher —</option>{ligacoes.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}</select></label>
+                <label data-ajuda="prod.rend.teste"><span style={lab}>kg da bola (entrada)</span><input value={kgE} onChange={(e) => setKgE(e.target.value)} inputMode="decimal" style={{ ...inp, width: 120 }} data-testid="rend-teste-entrada" /></label>
+                <label data-ajuda="prod.rend.teste"><span style={lab}>kg do corte (saída)</span><input value={kgS} onChange={(e) => setKgS(e.target.value)} inputMode="decimal" style={{ ...inp, width: 120 }} data-testid="rend-teste-saida" /></label>
+                <button type="button" disabled={busy} onClick={() => void gravarTeste()} data-testid="rend-teste-gravar" style={{ ...inp, cursor: 'pointer', fontWeight: 700 }}>Salvar teste</button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ─────────── Conciliação: saídas fora da árvore + tolerância (Frioeste PR2) ───────────
+function ConciliacaoExtra({ companyId, plantId, ini, fim }: { companyId: string; plantId: string; ini: string; fim: string }) {
+  const [fora, setFora] = useState<{ codigo: string; descricao: string; kg: number }[] | null>(null)
+  const [tol, setTol] = useState('3')
+  useEffect(() => {
+    let v = true
+    void (async () => {
+      const { data } = await supabase.rpc('fn_prod_saidas_fora_arvore', { p_company_id: companyId, p_plant_id: plantId, p_data_ini: ini, p_data_fim: fim })
+      const r = data as { ok?: boolean; fora?: { codigo: string; descricao: string; kg: number }[] } | null
+      if (v) setFora(r?.ok ? (r.fora ?? []) : [])
+    })()
+    return () => { v = false }
+  }, [companyId, plantId, ini, fim])
+  return (
+    <div style={{ ...card, marginTop: 14 }} data-testid="rend-conciliacao-extra">
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+        <span style={{ fontSize: 15, fontWeight: 800, color: ESP, display: 'inline-flex', alignItems: 'center' }}>Saídas do ATAK fora da árvore<Aj k="prod.rend.fora_arvore" /></span>
+        <label data-ajuda="prod.rend.tolerancia" style={{ fontSize: 12, color: MUT, display: 'inline-flex', alignItems: 'center', gap: 6 }}>Tolerância ± p.p.<Aj k="prod.rend.tolerancia" /><input value={tol} onChange={(e) => setTol(e.target.value)} inputMode="decimal" style={{ ...inp, width: 60 }} data-testid="rend-tolerancia" /></label>
+      </div>
+      <div style={{ fontSize: 12, color: MUT, margin: '4px 0 8px' }}>Semáforo de desempenho usa ±{tol} p.p. entre esperado e real (não bloqueia).</div>
+      {fora === null ? <div style={{ color: MUT, fontSize: 12.5 }}>Carregando…</div>
+        : fora.length === 0 ? <div style={{ background: GREENBG, color: GREEN, fontSize: 12.5, padding: '8px 10px', borderRadius: 7 }} data-testid="rend-fora-vazio">✓ Nenhuma saída fora da árvore no período — nada some em silêncio.</div>
+        : <div style={{ display: 'grid', gap: 3, maxHeight: 240, overflowY: 'auto' }} data-testid="rend-fora-lista">
+            <div style={{ fontSize: 12, color: RED }}>{fora.length} código(s) saíram da desossa e não estão em nenhuma família/estrutura. Cadastre a família (tela Produtos) ou a ligação (acima) para entrarem na conciliação:</div>
+            {fora.map((x) => <div key={x.codigo} style={{ fontSize: 12.5, color: ESP, padding: '4px 6px', border: `1px solid ${LINE}`, borderRadius: 6 }}><b style={{ color: GOLD }}>{x.codigo}</b> · {x.descricao} <span style={{ color: MUT }}>· {kg(x.kg)}</span></div>)}
+          </div>}
+    </div>
   )
 }

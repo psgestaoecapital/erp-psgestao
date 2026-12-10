@@ -1,0 +1,24 @@
+<!-- Referência (fragmento det) — CRT 3 Regime Normal, CST 550 (suspensão / diferimento). PL_010i v1.02.
+     ESQUELETO ESTRUTURAL: suspensão/diferimento não recolhe no momento, então o `choice`
+     gIBSCBS/... de TTribNFe (minOccurs=0) é OMITIDO — grupo válido mínimo CST + cClassTrib.
+     cClassTrib = A CONFIRMAR (NT 2025.002 v1.60): placeholder \d{6}, não é valor legal.
+     Diferimento pode usar gIBSCBS com pDif/vICMSDif no RTC: confirmar o grupo exato na NT v1.60. -->
+<det nItem="1">
+  <prod>
+    <cProd>DEMO-550</cProd>
+    <xProd>Produto DEMO (Normal, suspensão)</xProd>
+    <NCM>00000000</NCM>
+    <CFOP>5102</CFOP>
+    <uCom>UN</uCom>
+    <qCom>1.0000</qCom>
+    <vUnCom>100.0000000000</vUnCom>
+    <vProd>100.00</vProd>
+  </prod>
+  <imposto>
+    <IBSCBS>
+      <CST>550</CST>
+      <cClassTrib>550000</cClassTrib><!-- A CONFIRMAR: cClassTrib por CST só na NT v1.60 -->
+      <!-- choice OMITIDO (minOccurs=0): suspensão/diferimento = A CONFIRMAR na NT v1.60. -->
+    </IBSCBS>
+  </imposto>
+</det>

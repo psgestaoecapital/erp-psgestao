@@ -715,9 +715,9 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
   // #72 · passo pós-criação: emitir o(s) boleto(s) da receita recém-criada, aqui mesmo.
   if (boletos) {
     return (
-      <div style={{ background: '#FAF7F2', minHeight: '100vh', padding: '32px 28px' }}>
+      <div style={{ background: 'var(--ps-fundo,#FAF7F2)', minHeight: '100vh', padding: '32px 28px' }}>
         <div style={{ maxWidth: 560, margin: '0 auto' }}>
-          <div style={{ fontSize: 18, fontWeight: 700, color: '#3D2314' }}>Receita criada ✓</div>
+          <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--ps-estrutura,#3D2314)' }}>Receita criada ✓</div>
           <GerarBoletosReceita companyId={companyId} ids={boletos.ids} onConcluir={concluirBoleto} />
         </div>
       </div>
@@ -725,7 +725,7 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
   }
 
   return (
-    <div style={{ background: '#FAF7F2', minHeight: '100vh', padding: '32px 28px' }}>
+    <div style={{ background: 'var(--ps-fundo,#FAF7F2)', minHeight: '100vh', padding: '32px 28px' }}>
       <div style={{ marginBottom: 24 }}>
         <div
           style={{
@@ -738,7 +738,7 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
         >
           Financeiro · Receitas a receber
         </div>
-        <h1 style={{ fontSize: 24, color: '#3D2314', margin: 0, fontWeight: 500 }}>{editando ? 'Editar receita' : 'Nova receita'}</h1>
+        <h1 style={{ fontSize: 24, color: 'var(--ps-estrutura,#3D2314)', margin: 0, fontWeight: 500 }}>{editando ? 'Editar receita' : 'Nova receita'}</h1>
         <div style={{ fontSize: 13, color: 'rgba(61,35,20,0.65)', marginTop: 4 }}>
           {editando ? 'Mesma tela da inclusão · as alterações ficam no histórico do lançamento' : 'Cadastre uma entrada nova · venda · serviço · mensalidade'}
         </div>
@@ -841,7 +841,7 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
                       <div key={c.id}
                         onMouseDown={() => { setClienteId(c.id); setClienteNome(exibirNomeCliente(c)); setClienteBusca(''); setClienteAberto(false) }}
                         style={{ padding: '7px 10px', cursor: 'pointer', borderTop: '1px solid #F0ECE3' }}>
-                        <div style={{ fontSize: 13, fontWeight: 600, color: '#3D2314' }}>{exibirNomeCliente(c)}</div>
+                        <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--ps-estrutura,#3D2314)' }}>{exibirNomeCliente(c)}</div>
                         <div style={{ fontSize: 11, color: '#6B5D4F' }}>{[c.cpf_cnpj || 'sem CNPJ', cidadeUf(c) || 'sem cidade'].join(' · ')}</div>
                       </div>
                     ))}
@@ -940,7 +940,7 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
                 <div style={{ display: 'inline-flex', border: '0.5px solid rgba(61,35,20,0.25)', borderRadius: 6, overflow: 'hidden' }}>
                   {([['total', 'Total da conta'], ['parcela', 'Valor de cada parcela']] as const).map(([m, rot]) => (
                     <button key={m} type="button" onClick={() => setModoValor(m)}
-                      style={{ padding: '6px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer', border: 'none', fontFamily: 'inherit', background: modoValor === m ? '#3D2314' : 'transparent', color: modoValor === m ? '#FAF7F2' : '#3D2314' }}>
+                      style={{ padding: '6px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer', border: 'none', fontFamily: 'inherit', background: modoValor === m ? 'var(--ps-estrutura,#3D2314)' : 'transparent', color: modoValor === m ? 'var(--ps-fundo,#FAF7F2)' : 'var(--ps-estrutura,#3D2314)' }}>
                       {rot}
                     </button>
                   ))}
@@ -964,7 +964,7 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
                     </div>
                   </div>
                 ))}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px', borderTop: '0.5px solid rgba(61,35,20,0.15)', background: '#FAF7F2' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px', borderTop: '0.5px solid rgba(61,35,20,0.15)', background: 'var(--ps-fundo,#FAF7F2)' }}>
                   <span style={{ fontSize: 12, color: 'rgba(61,35,20,0.6)' }}>Soma das parcelas</span>
                   <b style={{ fontSize: 13, fontVariantNumeric: 'tabular-nums' }}>{brl(somaParcelas)}</b>
                 </div>
@@ -1037,7 +1037,7 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
 
               {cartaoCalc?.ok && (
                 <div style={{ gridColumn: '1 / -1', background: PSGC_COLORS.amareloSoft, border: `1px solid ${PSGC_COLORS.dourado}`, borderRadius: 10, padding: '12px 14px' }}>
-                  <div style={{ fontSize: 14, color: '#3D2314', fontWeight: 600 }}>
+                  <div style={{ fontSize: 14, color: 'var(--ps-estrutura,#3D2314)', fontWeight: 600 }}>
                     Taxa {Number(cartaoCalc.taxa_percentual).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}% · Você recebe <b>{brl(cartaoCalc.valor_liquido)}</b>
                     {' '}<span style={{ color: 'rgba(61,35,20,0.6)', fontWeight: 400 }}>(bruto {brl(parseFloat(valor) || 0)})</span>
                   </div>
@@ -1046,7 +1046,7 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
                     {parcelas > 1 && !vendaCartao ? ` · por parcela: ${brl((cartaoCalc.valor_liquido || 0) / parcelas)} líquido` : ''}
                   </div>
                   {vendaCartao && parcelas > 1 && (
-                    <div style={{ marginTop: 8, display: 'grid', gap: 2, fontSize: 12.5, color: '#3D2314', fontVariantNumeric: 'tabular-nums' }}>
+                    <div style={{ marginTop: 8, display: 'grid', gap: 2, fontSize: 12.5, color: 'var(--ps-estrutura,#3D2314)', fontVariantNumeric: 'tabular-nums' }}>
                       {parcelasCartao(parseFloat(valor) || 0, parcelas, Number(cartaoCalc.taxa_percentual), cartaoCalc.prazo_repasse_dias, dataRecebimento).map((pc) => (
                         <div key={pc.i}>
                           {pc.i}/{parcelas} · cai em <b>{pc.repasse.split('-').reverse().join('/')}</b> · bruto {brl(pc.bruto)} − taxa {brl(pc.taxa)} = <b>{brl(pc.liquido)}</b>
@@ -1185,13 +1185,13 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
                 {podeParcelarEdicao(ed.linha) && (
                   <div data-testid="edicao-parcelar" style={{ marginTop: 8, fontSize: 12, color: 'rgba(61,35,20,0.7)' }}>
                     Precisa dividir em parcelas ou mudar a forma (ex.: era PIX à vista e virou 2 boletos)?{' '}
-                    <a href={urlParcelarEdicao(ed.linha)} style={{ color: '#C8941A', fontWeight: 700 }}>Parcelar / mudar a forma de recebimento →</a>
+                    <a href={urlParcelarEdicao(ed.linha)} style={{ color: 'var(--ps-destaque,#C8941A)', fontWeight: 700 }}>Parcelar / mudar a forma de recebimento →</a>
                     <div style={{ marginTop: 2 }}>Abre o Acerto já com este título marcado: ele vira as novas parcelas e fica registrado como renegociado (dá para desfazer).</div>
                   </div>
                 )}
               </>
             ) : vendaCartao ? (
-              <div style={{ background: PSGC_COLORS.amareloSoft, color: '#3D2314', padding: '10px 12px', borderRadius: 8, fontSize: 12, border: `0.5px solid ${PSGC_COLORS.dourado}` }}>
+              <div style={{ background: PSGC_COLORS.amareloSoft, color: 'var(--ps-estrutura,#3D2314)', padding: '10px 12px', borderRadius: 8, fontSize: 12, border: `0.5px solid ${PSGC_COLORS.dourado}` }}>
                 Venda no cartão: o cliente já pagou. O dinheiro entra na conta no dia de cada repasse da operadora.
               </div>
             ) : origemConciliacao ? (
@@ -1201,7 +1201,7 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
                 pelo sistema (não precisa marcar &quot;já recebi&quot;).
               </div>
             ) : (
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: '#3D2314', cursor: 'pointer', fontWeight: 600 }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--ps-estrutura,#3D2314)', cursor: 'pointer', fontWeight: 600 }}>
                 <input
                   type="checkbox"
                   checked={jaRecebido}
@@ -1251,7 +1251,7 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
             disabled={loading}
             style={{
               background: 'transparent',
-              color: '#3D2314',
+              color: 'var(--ps-estrutura,#3D2314)',
               border: '0.5px solid rgba(61,35,20,0.25)',
               padding: '10px 20px',
               borderRadius: 6,
@@ -1268,7 +1268,7 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
             disabled={loading || salvandoEdicao || !ed.linha}
             style={{
               background: PSGC_COLORS.dourado,
-              color: '#3D2314',
+              color: 'var(--ps-estrutura,#3D2314)',
               border: 'none',
               padding: '10px 28px',
               borderRadius: 6,
@@ -1288,7 +1288,7 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
               onClick={() => void salvar('fechar')}
               disabled={loading}
               style={{
-                background: PSGC_COLORS.dourado, color: '#3D2314', border: 'none',
+                background: PSGC_COLORS.dourado, color: 'var(--ps-estrutura,#3D2314)', border: 'none',
                 padding: '10px 20px', borderRadius: '6px 0 0 6px', fontSize: 13, fontWeight: 500,
                 cursor: loading ? 'wait' : 'pointer', opacity: loading ? 0.6 : 1,
               }}
@@ -1302,7 +1302,7 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
               onClick={() => setSalvarMenu((v) => !v)}
               disabled={loading}
               style={{
-                background: PSGC_COLORS.dourado, color: '#3D2314', border: 'none',
+                background: PSGC_COLORS.dourado, color: 'var(--ps-estrutura,#3D2314)', border: 'none',
                 borderLeft: '1px solid rgba(61,35,20,0.25)', padding: '10px 12px',
                 borderRadius: '0 6px 6px 0', fontSize: 13, cursor: loading ? 'wait' : 'pointer', opacity: loading ? 0.6 : 1,
               }}
@@ -1337,12 +1337,12 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
       {dupWarn && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60, padding: 16 }}>
           <div onClick={(e) => e.stopPropagation()} style={{ background: '#fff', borderRadius: 12, padding: 20, maxWidth: 440, width: '100%', border: '1px solid #E7DED3' }}>
-            <div style={{ fontSize: 15, fontWeight: 700, color: '#3D2314', marginBottom: 8 }}>Título parecido já existe</div>
+            <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--ps-estrutura,#3D2314)', marginBottom: 8 }}>Título parecido já existe</div>
             <div style={{ fontSize: 13, color: '#6b5444', lineHeight: 1.5, marginBottom: 16 }}>
-              Já existe um título igual: <strong style={{ color: '#3D2314' }}>{descricao.trim() || '—'}</strong> · R$ {parseFloat(valor || '0').toLocaleString('pt-BR', { minimumFractionDigits: 2 })} · venc {dataRecebimento ? dataRecebimento.split('-').reverse().join('/') : '—'}. Isso costuma ser duplicidade. Deseja criar mesmo assim?
+              Já existe um título igual: <strong style={{ color: 'var(--ps-estrutura,#3D2314)' }}>{descricao.trim() || '—'}</strong> · R$ {parseFloat(valor || '0').toLocaleString('pt-BR', { minimumFractionDigits: 2 })} · venc {dataRecebimento ? dataRecebimento.split('-').reverse().join('/') : '—'}. Isso costuma ser duplicidade. Deseja criar mesmo assim?
             </div>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-              <button onClick={() => setDupWarn(false)} style={{ padding: '9px 16px', borderRadius: 8, border: '1px solid #E7DED3', background: '#fff', color: '#3D2314', fontSize: 13, cursor: 'pointer' }}>Cancelar</button>
+              <button onClick={() => setDupWarn(false)} style={{ padding: '9px 16px', borderRadius: 8, border: '1px solid #E7DED3', background: '#fff', color: 'var(--ps-estrutura,#3D2314)', fontSize: 13, cursor: 'pointer' }}>Cancelar</button>
               <button onClick={() => salvar(dupModo, true)} disabled={loading} style={{ padding: '9px 18px', borderRadius: 8, border: 'none', background: PSGC_COLORS.dourado, color: '#fff', fontWeight: 600, fontSize: 13, cursor: loading ? 'wait' : 'pointer', opacity: loading ? 0.6 : 1 }}>Criar mesmo assim</button>
             </div>
           </div>
@@ -1375,7 +1375,7 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
           onClick={() => setToast(null)}
           style={{
             position: 'fixed', top: 20, left: '50%', transform: 'translateX(-50%)',
-            background: '#3D2314', color: '#FAF7F2', padding: '10px 18px', borderRadius: 8,
+            background: 'var(--ps-estrutura,#3D2314)', color: 'var(--ps-fundo,#FAF7F2)', padding: '10px 18px', borderRadius: 8,
             fontSize: 13, fontWeight: 500, zIndex: 1100, boxShadow: '0 8px 24px rgba(0,0,0,0.25)',
             cursor: 'pointer', maxWidth: '90vw',
           }}
@@ -1389,7 +1389,7 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
 
 const clienteBtnStyle: React.CSSProperties = {
   background: 'transparent',
-  color: '#3D2314',
+  color: 'var(--ps-estrutura,#3D2314)',
   border: '0.5px solid rgba(61,35,20,0.25)',
   borderRadius: 6,
   padding: '0 12px',
@@ -1419,7 +1419,7 @@ const inputStyle: React.CSSProperties = {
   borderRadius: 6,
   fontSize: 13,
   background: '#FFFFFF',
-  color: '#3D2314',
+  color: 'var(--ps-estrutura,#3D2314)',
   fontFamily: 'inherit',
 }
 
@@ -1453,11 +1453,11 @@ function vencDiaFixo(iso: string, i: number, passoMeses: number, dia: number): s
   return new Date(Date.UTC(alvo.getUTCFullYear(), alvo.getUTCMonth(), d)).toISOString().slice(0, 10)
 }
 const cellHead: React.CSSProperties = { padding: '7px 10px', fontSize: 11, fontWeight: 600, color: 'rgba(61,35,20,0.6)' }
-const cellBody: React.CSSProperties = { padding: '6px 10px', fontSize: 13, color: '#3D2314' }
-const inputMini: React.CSSProperties = { width: '100%', padding: '6px 8px', border: '0.5px solid rgba(61,35,20,0.2)', borderRadius: 5, fontSize: 13, background: '#FFFFFF', color: '#3D2314', fontFamily: 'inherit', boxSizing: 'border-box' }
+const cellBody: React.CSSProperties = { padding: '6px 10px', fontSize: 13, color: 'var(--ps-estrutura,#3D2314)' }
+const inputMini: React.CSSProperties = { width: '100%', padding: '6px 8px', border: '0.5px solid rgba(61,35,20,0.2)', borderRadius: 5, fontSize: 13, background: '#FFFFFF', color: 'var(--ps-estrutura,#3D2314)', fontFamily: 'inherit', boxSizing: 'border-box' }
 // TELA 355: item do dropdown "Salvar e ..." (criar como cópia).
 const menuItemStyleReceita: React.CSSProperties = {
   display: 'block', width: '100%', textAlign: 'left', background: 'transparent', border: 'none',
-  padding: '10px 14px', fontSize: 13, color: '#3D2314', cursor: 'pointer',
+  padding: '10px 14px', fontSize: 13, color: 'var(--ps-estrutura,#3D2314)', cursor: 'pointer',
 }
 

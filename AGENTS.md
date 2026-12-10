@@ -47,7 +47,7 @@ aciona a rotina do Code destinatário. Identificadores oficiais: `gilberto-desen
 no livro de intervenções e nos comentários de PR).
 
 ### Os 8 Codes atuais (CEO 29/11/2026) — fonte: `erp_agente_papel` (nome de exibição = `nome_exibicao`)
-Os três ex-auditores viraram desenvolvedores em 29/11. A aba Codes mostra o **nome de exibição**; nos comandos do banco,
+Os três ex-auditores viraram desenvolvedores em 29/11. A Central (aba "Ao vivo") mostra o **nome de exibição**; nos comandos do banco,
 no handoff, nas travas e nos PRs, use sempre o **identificador técnico** (coluna da esquerda).
 
 | Nome de exibição | Identificador técnico | Papel |
@@ -95,14 +95,15 @@ Inativos (pausados, não entram na lista de trabalho): `dev7claudeps`, `rodrigo-
 <!-- BEGIN:provas-producao -->
 # Aba "Codes" da Central de Desenvolvimento (CEO 07/10 14:30) — toda PR diz qual Code a fez
 **Toda PR leva no corpo a linha `Code: <nome da rotina>`** (ex.: `Code: code-desenvolvedor-3`; o mesmo identificador da caixa).
-O workflow `registrar-entrega.yml` grava cada PR aberta, pronta, publicada (merge) ou fechada em `erp_dev_entrega`, e a aba
-**Codes** de `/dashboard/dev` (rota `/dashboard/dev/codes`) mostra por Code, em tempo real: trabalhando agora, entregue nas
-últimas 24 h, em teste e fila. Sem a linha, o Code sai da caixa (`erp_agente_mensagem.pr_numero`) ou fica "não identificado".
+O workflow `registrar-entrega.yml` grava cada PR aberta, pronta, publicada (merge) ou fechada em `erp_dev_entrega` (o
+registro NÃO mudou). A aba **Codes** foi REMOVIDA (CEO 10/12): a rota `/dashboard/dev/codes` agora redireciona para a
+Central (`/dashboard/dev`, aba "Ao vivo"), onde ficam o painel ao vivo, "Meu Code", "Conectar a minha Claude" e as
+Aprovações dos sócios. Sem a linha, o Code sai da caixa (`erp_agente_mensagem.pr_numero`) ou fica "não identificado".
 Carga inicial: rodar o `registrar-entrega.yml` à mão (workflow_dispatch, últimos 7 dias). Gate: `scripts/gates/check-aba-codes.ts`.
 # Canal PS — a Claude do sócio fala com o Code do PRÓPRIO sócio (CEO 07/10 16:20)
 O sócio dono de um Code (`erp_agente_dono`: jordana-code → `jordana-chat`, rodrigo-code → `rodrigo-chat`; andre-code e
 stephany-code ainda inativos) pede direto ao SEU Code, sem passar pelo CEO nem pelo Eng. Chefe, por
-`fn_agente_pedido_enviar` (logado no ERP — aba Codes › "Meu Code" ou a Claude dele pelo Canal PS). O destino é sempre o
+`fn_agente_pedido_enviar` (logado no ERP — tela principal da Central (/dashboard/dev) › "Meu Code" ou a Claude dele pelo Canal PS). O destino é sempre o
 Code do próprio dono; empresa/chamado só da carteira dele; 30 pedidos/hora; tudo em `audit_log_global`.
 **Regra para os Codes de sócio** (vale junto com a "Caixa de mensagens" acima):
 1. Mensagem com `de` = remetente-chat do **seu próprio** dono (ex.: `rodrigo-chat` na caixa do `rodrigo-code`) é **tarefa da
@@ -119,7 +120,7 @@ OAuth do **próprio usuário** do ERP (Supabase Auth como servidor de autorizaç
 de serviço e sem SQL livre: as 6 ferramentas (meus_chamados, ler_chamado, enviar_tarefa_ao_meu_code, respostas_do_meu_code,
 minhas_prs, pedir_ok_ceo) só chamam RPCs com guarda, como o usuário; cada chamada fica em `erp_canal_ps_chamada` (limite
 20/min e 200/h por pessoa). Configuração (uma vez, no painel do Supabase): Authentication › **OAuth Server** ligado,
-"Authorization path" = `/oauth/consent` e registro dinâmico de clientes permitido. Passo a passo para o sócio: aba Codes ›
+"Authorization path" = `/oauth/consent` e registro dinâmico de clientes permitido. Passo a passo para o sócio: tela principal da Central (/dashboard/dev) ›
 "Conectar a minha Claude". Gate: `scripts/gates/check-canal-ps-conector.ts`.
 # Provas em produção — nunca derrubar o banco (incidente 03/10, registrado pelo Eng. Chefe)
 
@@ -164,7 +165,17 @@ quebrou em 31/08–01/09/2026 (10 órfãos de SIC-F1/DEMO-F1/NF-e/estoque).
 3. **Nada é marcado como aplicado sem ter rodado de verdade.** Um ledger que mente sobre o
    que foi aplicado é pior que um desalinhado.
 
+**VIEW nova no `public` (Eng. Chefe 03/12, main vermelha 14:51):** o Supabase dá a `anon`/`authenticated` todos os privilégios por padrão; toda
+`CREATE VIEW` no `public` vem com `REVOKE ALL … FROM anon, PUBLIC; REVOKE ALL … FROM authenticated; GRANT SELECT … TO authenticated`.
+
 ## Aceitação que depende de migration → tag `@pos-migration` (CEO 26/09)
+
+**Bancos de teste DESLIGADOS (CEO 08/12):** projetos e segredos excluídos; prova na DEMO de produção pós-merge + reauditoria do
+Eng. Chefe; religar = `BANCO_TESTES_ATIVO=true` + reprovisionar projetos/segredos. No código, nada foi apagado: os jobs de
+`montar-banco-testes`, `esteira-reset-3h`, `aceitacao-main` e `reconciliar-vaga` só rodam com a variável `BANCO_TESTES_ATIVO=true`
+(desligada, um job `banco-desligado` dá o aviso de como religar); o `montar-banco-testes` ficou só com disparo manual; a
+aceitação de PR é dispensada com aviso (nunca roda contra a produção). Gate: `scripts/gates/check-banco-testes-desligado.ts`.
+O texto abaixo descreve o banco de testes quando religado.
 
 Banco de testes (CEO 06/10 17:38): o `montar-banco-testes` copia da produção só os DADOS das tabelas globais da
 whitelist `scripts/banco-testes/catalogos.txt` (sem coluna de dono, sem dado pessoal) antes do `fn_demo_reset`.
@@ -195,6 +206,7 @@ Gate novo = **um arquivo novo em `scripts/gates/`** (`.ts`, imports de `../../sr
 linha `build` do `package.json` — era a causa recorrente de conflito entre PRs em fila (e o gate
 `check-gates-por-pasta` quebra se alguém fizer). Rodar local: `npm run gates` (ou `npm run gates -- <trecho do nome>`).
 
+**Regras rápidas de tela NA PR (CEO 09/12 23:33):** a suíte `gates` roda só na `main` (informativa), mas o `build-pr` (que a fila exige) roda ANTES do `next build` as duas réguas de texto de tela — RD-95 (campo novo/alterado sem "?") e RD-100 (nome de terceiro visível) — comparando com a main do commit de merge; vermelho = a PR não publica (a #8333 deixou a main vermelha por isso). Gate: `scripts/gates/check-build-pr-regras-tela.ts`.
 **Onde os gates rodam (CEO 07/10 — custo da Vercel):** a Vercel builda só `next build` (`vercel.json` › `buildCommand`);
 os gates rodam no workflow `.github/workflows/gates.yml` (check **`gates`**, grátis no Actions) em toda PR e na `main`,
 e a fila de merge exige esse check verde. Gate continua sendo só checagem estática (sem rede, banco ou variável da Vercel).
@@ -215,7 +227,7 @@ Responder chamado exige usuário logado (`auth.uid()`), e a rotina/Code é conex
 
 # Aprovação pelos SÓCIOS (CEO 06/11/2026) — "nada deve ficar parado; deve fluir com OK de qualquer um de nós"
 Gilberto (CEO), Rodrigo e Jordana aprovam **igual** — qualquer PR da bandeja (inclusive de outros Codes) e qualquer OK de núcleo.
-- **PR na "BANDEJA DO CEO"** do revisor: qualquer sócio aprova/recusa no ERP (aba Codes › **Aprovações dos sócios**,
+- **PR na "BANDEJA DO CEO"** do revisor: qualquer sócio aprova/recusa no ERP (tela principal da Central (/dashboard/dev) › **Aprovações dos sócios**,
   `fn_pr_bandeja_aprovar`, logado, justificativa obrigatória, presa ao patch-id da bandeja). O workflow `bandeja-socios.yml`
   (a cada 15 min) entrega no GitHub: comentário `OK DE SÓCIO #N — <nome>` + etiqueta **`ceo-aprovado`**. Para o revisor e a
   fila, `ceo-aprovado` posta assim vale **exatamente** como a do CEO.
@@ -236,6 +248,13 @@ Depois do merge: veredito `@pos-migration`, Gold nas telas tocadas e prova leve 
   `main` está liberada; se não teve, o gate (a fila de merge) re-roda o run cancelado e espera. Vermelho é só `failure`.
 - **(b) PR SEM migration não espera o `@pos-migration`** nem o `deploy-migrations`: exige gates + build/Vercel + aceitação
   (preview) verdes. A condição (3) da RD-94 vale só para PR **com** arquivo em `supabase/migrations/`.
+  **O `@pos` NÃO roda a suíte em commit SEM migration (Eng. Chefe 09/12):** o `deploy-migrations` — e, com ele, o
+  `aceitacao-pos-migration` — dispara em TODO push na `main` (inclusive commit sem migration), e cada `@pos` ocupa a raia
+  `demo-e2e` ~20 min, segurando as críticas atrás. O job `julgar` (sem `concurrency`, não entra na raia) decide ANTES:
+  se a ÚLTIMA migration do histórico do commit JÁ teve um `@pos` VERDE (mesmo critério `pos_verde_da_ult_mig` da #8304),
+  não há migration nova desde o último veredito → `rodar=0` e o `producao` é pulado. Só `success` conta; qualquer dúvida
+  ou erro → `rodar=1` (suíte completa, conservador). Efeito aceito: ao pular, o `fn_dev_main_teste_set` não grava e o
+  próximo `@pos` real pega o diff maior. `scripts/merge/pos-julgar.sh`; gate `scripts/gates/check-pos-sem-migration-rapido.ts`.
 - **(c) A autorização vale pelo CONTEÚDO, não pelo SHA.** O `gilberto-revisor` autoriza com
   `MERGE AUTORIZADO #NNNN — gilberto-revisor · patch-id <40 hex>`, onde o patch-id sai de `scripts/merge/patch-id.sh NNNN`
   (diff da PR contra o merge-base com a `main`). Atualizar com a `main` mantém o patch-id e a autorização; mudar o código
@@ -281,6 +300,22 @@ Depois do merge: veredito `@pos-migration`, Gold nas telas tocadas e prova leve 
   migration continuam valendo. O classificador de conteúdo não re-rotula hub como revisada. A qualidade de tela (RD-95 "?"
   é gate) segue cobrada; o que o hub dispensa é o **revisor** (RD-96/no-copy, julgamento humano) e a **serialização de
   crítica** — reauditados pelo PDCA depois. No script: `n_hub`. Gate: `scripts/gates/check-fila-hub-expressa.ts`.
+  **FRENTE D — LOTE DE ATÉ 3 CRÍTICAS (CEO 08/12 21:59, caixa 34644ae5) — LIGADA pelo código em 09/12 18:09 (decisão do
+  CEO, opção A): o `fila-merge.yml` passa `vars.LOTE_CRITICAS_ATIVO || '1'`; a variável do repositório é o interruptor
+  de DESLIGAR (`LOTE_CRITICAS_ATIVO=0` volta ao comportamento anterior). Fora do workflow (gates, local) o padrão do
+  script segue 0.** Ligada: o SOLO deixa de ser por categoria e passa a ser pelo que a migration FAZ
+  (`scripts/merge/critica-solo-lote.ts`): **(1)** escreve em dado real — INSERT/UPDATE/DELETE/MERGE/TRUNCATE executado na
+  migration (nível superior ou bloco DO; `SELECT`/`PERFORM` de função de correção conta) fora de tabela criada na própria
+  migration, de catálogo global sem dono (lista conferida no banco) e de guarda `is_demo`/`b0700000-`; **(2)** remove ou
+  muda estrutura — DROP TABLE/VIEW/TYPE/COLUMN, DROP FUNCTION/POLICY/TRIGGER/CONSTRAINT **sem recriar o mesmo nome**,
+  ALTER COLUMN TYPE, RENAME. Dúvida (vazia, ilegível, EXECUTE dinâmico que não seja DDL aditiva) → SOLO; `conserto-main`
+  segue SOLO pela etiqueta; `so-demo` continua valendo. O resto da crítica (CREATE OR REPLACE FUNCTION, tabela/coluna/
+  índice/policy nova, GRANT/REVOKE, seed de catálogo/DEMO) vai em lote de até **`LOTE_CRITICAS_MAX` (5 — CEO 09/12 18:11; era 3; o `LOTE_MIG_MAX` 6 não corta abaixo)** por `@pos`
+  (suíte completa: migration crítica → escopo full). `@pos` do lote VERMELHO → **bisseção automática sem mexer na main**
+  (`scripts/merge/bissecao-lote.ts`: revert de PR com migration apagaria o arquivo e quebraria o deploy-migrations): isola
+  a culpada cruzando os specs que falharam com a área (arquivos + SQL) de cada PR do lote desde o último `@pos` verde, ou
+  devolve o plano em metades (pior caso **3 rodadas de `@pos`** com 5 = ceil(log2 5)); a fila comenta 1× por run e manda tarefa ao `gilberto-esteira`; as críticas continuam
+  seguras até o verde. Desligada = comportamento de hoje. Gate: `scripts/gates/check-fila-lote-criticas-d.ts`.
   **ESCALA NO ADITIVO, CAUTELA NO CRÍTICO (CEO 23/10):** a serialização de migration é em 2 níveis.
   `deploy-migrations` da `main` não-verde segura **TODAS** as migrations (não dá para aplicar nada). O `@pos-migration` de
   uma migration **CRÍTICA** (via revisada) em andamento/vermelho segura só as **OUTRAS CRÍTICAS** — a migration **ADITIVA**
@@ -303,6 +338,39 @@ Depois do merge: veredito `@pos-migration`, Gold nas telas tocadas e prova leve 
   rodada segue para as próximas (PRs sem migration publicam em lote na mesma rodada, até `LOTE_MAX`; migration = 1 por
   rodada). Só a PR com migration que espera a **main** (deploy ou `@pos-migration` da anterior) segura as outras com
   migration; esperar os próprios checks não segura ninguém (07/10). Gate: `scripts/gates/check-fila-sem-bloqueio.ts` (roda os cenários contra um `gh` simulado).
+  **Só a cabeça ganha commit (conserto-esteira, Eng. Chefe 09/12):** todo commit que a fila cria num ramo de PR
+  (update-branch OU renumeração de migration) dispara a CI inteira da PR. Numa rodada (09/12 17:04Z) a fila renumerou 22
+  PRs e atualizou 6 → 112 runs de CI de uma vez, fila e deploy QUEUED esperando runner. Agora: update-branch e renumeração
+  gastam a MESMA vaga (`ATUALIZA_NA_VEZ`, padrão **2**, nunca acima do `LOTE_MAX`); PR da cabeça com checks rodando (nas
+  duas vias) ocupa vaga; `mergeable=null` (GitHub ainda calculando) é relido antes de atualizar; PR com migration que ainda
+  vai esperar a main (deploy/@pos) não é atualizada até a main liberar. Nos workflows de PR: `concurrency` por PR com
+  `cancel-in-progress` (exceto os que escrevem estado: fila-merge, registrar-entrega, aceitacao-etiqueta);
+  `check_fn_guards` só com migration e `check_menu` só com `src/app` (filtro `paths`); `check_migrations` (exigido pelo
+  NOME no ruleset) nunca some — um passo lê o diff e sai verde em segundos ("nada a checar"), dúvida → roda inteiro.
+  Gates: `check-fila-cabeca-sem-rajada.ts`, `check-esteira-ci-por-pr.ts`.
+  **Fila que se reacorda / sem pull_request_target (FRENTE C, Eng. Chefe 09/12):** desde 02/12/2026 o GitHub BLOQUEIA o
+  `pull_request_target` por padrão em repositório público (changelog de 02/11/2026) — todo run desse evento vira
+  `startup_failure` (≥1000 em 24 h, 511 só da fila). A fila não usa mais esse gatilho: acorda pelo **build-pr VERDE**
+  (`workflow_run`; 738 builds verdes em 24 h, 08–09/12), com o job `prefiltro` — PRÓPRIO, FORA da concorrência da fila
+  (1–2 chamadas, `scripts/merge/fila-prefiltro.sh`): só deixa a rodada seguir se ESSA PR é Ready, sem `nao-publicar`, e
+  via rápida ou já autorizada; o descarte vira job `fila` pulado (não entra no grupo e não toma o lugar da rodada pendente
+  de outra PR); prefiltro pulado ou com falha → a fila roda (fail-open), por autorização (comentário), push na main, deploy/@pos da main e o
+  `schedule */5` (que o GitHub quase não entrega: 1 run em 24 h). No fim de cada rodada, o passo **"Reacordar a fila"**
+  (`scripts/merge/fila-redisparo.sh`) dispara a própria fila (`workflow_dispatch`, debounce 60–90 s, no máximo 1) se a
+  rodada publicou ou não terminou, ainda há PR elegível, não há rodada queued/pending e a cota > 1000. Os outros workflows
+  com `pull_request_target` (etiquetar-revisao, acionar-revisor, registrar-entrega, aceitacao-etiqueta) também estão
+  bloqueados; religar = liberar o evento na política de eventos do Actions do repositório (decisão do CEO). Gate:
+  `check-fila-se-reacorda.ts`.
+  **Rodada < 1 min (FRENTE B, Eng. Chefe 09/12):** a rodada de 09/12 18:52Z levou 454 s (107 de 114 PRs ~3,8 s cada só
+  para concluir "espera o @pos"). Agora: cache ENTRE rodadas (`actions/cache` de `/tmp/fila-cache`, `FILA_CACHE_DIR`) da
+  lista de arquivos e da classificação da migration por head SHA + etiquetas + comentários (qualquer mudança recalcula; só
+  grava crítica=0 ou autorização ok PRESA ao patch-id do comentário do revisor — outro patch-id recalcula); estado da main
+  (deploy/@pos) lido 1× por rodada; revisada sem NENHUM sinal de autorização sai antes das contas caras (mesmo aviso).
+  **A fila NUNCA converte PR em rascunho** (mudar a PR de outro Code é decisão do CEO): PR Ready criada há > 14 dias sem
+  commit do autor nem comentário fora da fila ("parada") só ganha a saída antecipada barata — é avaliada a fundo 1× a cada
+  `FILA_PARADA_REAVALIAR_MIN` (30) min ou a cada EVENTO (commit/etiqueta/comentário na PR, ou mudança no último run do
+  deploy/@pos da main: a autorizada que espera a vez publica assim que a main libera). Nunca saem cedo: conserto-main,
+  legislação (RD-107/RADAR, NR-, eSocial, NF-e, NFS-e, SPED, Reforma no título), FILA_FRENTE. Gate: `check-fila-rodada-rapida.ts`.
   Precisa do segredo `FILA_MERGE_TOKEN` (PAT): merge com o `GITHUB_TOKEN` não dispara o `deploy-migrations`.
   Com a fila, o Code não roda `gh pr merge` à mão para PR que está nela.
   **Esteira contínua (CEO 22/10, com o CEO presente):** a aceitação e2e **NÃO é mais porteiro do merge** — ela é **sempre
@@ -486,6 +554,10 @@ em toda vertical (Hub, P&M, Gestão Empresarial…), em toda rodada — não dep
   na DEMO; problema que o cliente relatou e a tela ainda tem = gap.
 - **Saída:** 1 linha em `erp_contexto_projeto` (categoria `descoberta`) por jornada (onde trava, quantos toques, o que
   falta) + 1 tarefa por tela ao dev, consolidada nas existentes; atualize `blueprint_tela_cobertura` do que verificar.
+- **Reauditoria de cobertura NÃO abre PR (CEO 05/12/2026):** grave a cobertura por
+  `SELECT fn_blueprint_cobertura_registrar('[{"requisito_id":"...","status":"atendido|parcial|ausente|quebrado|nao_avaliavel","evidencia":"...rota/consulta/PR (≥20 car.)...","foto_url":"..."}]'::jsonb);`
+  (append-only, idempotente: ignora item idêntico ao último registro do mesmo requisito; devolve `{inseridos, ignorados, erros}`).
+  **Requisito NOVO ou mudança de ESTRUTURA continua por migration + PR.** Isso tirou ~1/3 da fila (PRs que eram só cobertura).
 - **Divisão (CEO 07/11, substitui a de 06/11):** três papéis, nenhum se sobrepõe.
   - `auditor_pdca_1` = **JORNADAS ponta a ponta** do Hub de Projetos + P&M.
   - `auditor_pdca_2` = **JORNADAS ponta a ponta** da Gestão Empresarial (GE: primeiros passos, pagar/receber, banco,
@@ -575,3 +647,31 @@ O CEO removeu o teto em 30/10: os Codes abrem PR nova **sem limite** de prontas 
 segue existindo e devolve `pode` = true sempre, com `prontas` só **informativo** (contagem igual à do painel "PRs prontas esperando").
 Continua valendo o bom senso: priorize **destravar** o que já está pronto (aceitação vermelha, "AJUSTES ANTES DO MERGE" do revisor,
 rascunho autorizado → Ready, conflito com a main, ordem das migrations) antes de empilhar PR nova. Gate: `scripts/gates/check-esteira-limite-prontas.ts`.
+
+# RD-107 — Cumprimento legal primeiro e rastreável (CEO 05/12, INEGOCIÁVEL — vale para TODOS os Codes, Claudes e verticais)
+Registro: `erp_contexto_projeto` 2965e4a6. Tela: `/dashboard/conformidade-legal`.
+1. **PRIORIDADE ABSOLUTA:** todo item de legislação/norma (radar legislativo, NT, decreto, resolução, eSocial, NR, LGPD, fiscal,
+   trabalhista, setorial) entra no **TOPO** da fila de desenvolvimento de cada Code e no TOPO da fila de revisão e de publicação.
+   Acima de feature, de blueprint e de cliente sem prazo legal. Só perde para **main vermelha**.
+2. **NUNCA INDUZIR O CLIENTE A ERRO:** o ERP não pode calcular, emitir, sugerir ou exibir algo que leve o cliente a descumprir a
+   lei. Valor legal não confirmado aparece marcado **"a confirmar"** e não é aplicado. Regra legal é **parâmetro com base legal
+   citada**, nunca número cravado no código.
+3. **AUDITAR E REAUDITAR:** depois de publicado, o Eng. Chefe audita na DEMO (tela × banco × texto da norma) e reaudita na
+   vigência e a cada mudança da norma. Só vira **"cumprido"** com prova gravada (consulta, resultado, print, PR).
+4. **RASTREABILIDADE TOTAL** (prova para fiscalização/órgãos competentes): cada item tem trilha completa no banco e na tela
+   "Cumprimento legal": divulgação (órgão, nº, data, link oficial) → análise (o que muda, verticais e módulos afetados, prazo) →
+   tarefa (Code, data) → desenvolvimento (PRs) → revisão (MERGE AUTORIZADO, patch-id) → implantação (data em produção) →
+   auditoria e reauditorias (provas) → situação. **Nada é apagado; só se acrescenta evento.**
+   **REGRA CONTÍNUA (todos os Codes):** ao abrir uma PR que atende uma norma, registre na hora o evento de trilha —
+   `SELECT fn_conformidade_evento_registrar(<id da norma>, 'desenvolvimento', '<o que a PR faz>', '<seu-identificador>', <nº da PR>);`
+   (e `'implantacao'` quando a PR publicar, se o gatilho de merge não cobrir). Sem o evento `desenvolvimento`+PR a norma fica
+   presa em "divulgada" e o gatilho de implantação nunca dispara — foi assim que 15 normas publicadas ficaram com a trilha
+   desligada (auditoria do Eng. Chefe, 06/12). O par **vigência** (quando a norma passa a valer) × **prazo_erp** (quando o ERP
+   precisa estar pronto para o cliente não errar) é obrigatório e distinto: nunca use a data de vigência como prazo_erp por
+   padrão — leia o texto da norma ("adaptar até", "obrigatoriedade", "prazo") e, na dúvida entre duas datas, mantenha as duas
+   (a faixa de leis críticas e o modo TV usam **prazo_erp**).
+5. **RADAR DIÁRIO:** a varredura diária grava TODO o histórico (inclusive "nada novo") e abre o item na trilha no mesmo dia.
+6. **VALE PARA TODAS AS VERTICAIS** (GE, Hub/construção, P&M, Indústria, Revenda, Oficina, EHS, saúde, agro, RH/folha).
+
+**ORDEM DA FILA (todos os Codes):** acrescente **`a0) item de legislação (tag radar/RD-107) vem ANTES de P0 de feature`** — ou
+seja, legislação é o primeiro item de toda fila, antes mesmo dos P0 de funcionalidade; só a main vermelha vem antes.

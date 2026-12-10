@@ -24,7 +24,8 @@ ok(/aceitacao-pr\.yml/.test(vigia) && /aceitacao-pos-migration\.yml/.test(vigia)
 ok(/LIMITE_RUN_MIN: '90'/.test(vigia) && /Cancelar aceitação em andamento há mais de 90 min/.test(vigia) && /run_started_at/.test(vigia),
   'vigia: run de aceitação em andamento há > 90 min (idade do run) é cancelado com aviso')
 ok(/ACEITACOES: aceitacao-pr\.yml aceitacao-pos-migration\.yml aceitacao-main\.yml/.test(vigia), 'vigia: zumbi cobre aceitação do preview, pós-migration e da main')
-ok(/VIGIADOS:[^\n]*aceitacao-main\.yml/.test(vigia), 'vigia: job executando há > 45 min também vale para a aceitação da main')
+// CEO 08/12 (bancos de teste desligados): aceitacao-main.yml e montar-banco-testes.yml saíram do VIGIADOS (religáveis).
+ok(/VIGIADOS:[^\n]*aceitacao-pr\.yml/.test(vigia) && !/VIGIADOS:[^\n]*(aceitacao-main|montar-banco-testes)\.yml/.test(vigia), 'vigia: job executando há > 45 min vale para a aceitação de PR; aceitação da main e montar fora (banco de testes desligado)')
 for (const [f, step] of [['aceitacao-pr.yml', 'Jornadas de aceitação contra o preview'], ['aceitacao-pos-migration.yml', 'Aceitação @pos-migration contra produção'], ['aceitacao-main.yml', 'Suíte de aceitação contra a main']]) {
   const wf = ler(`.github/workflows/${f}`)
   const i = wf.indexOf(`- name: ${step}`)
@@ -39,9 +40,14 @@ const sh = ler('scripts/merge/fila-merge.sh')
 ok(/GH_TOKEN: \$\{\{ secrets\.FILA_MERGE_TOKEN \}\}/.test(fila) && !/GH_TOKEN: \$\{\{ github\.token \}\}/.test(fila),
   'fila: merge com PAT (FILA_MERGE_TOKEN), nunca com o GITHUB_TOKEN')
 // CEO 10/10: a fila ganhou um tick periódico (rede de segurança) ALÉM dos eventos — event-driven fica quieto entre
-// eventos e o backlog parava. Mantém todos os gatilhos de evento e adiciona um cron de 15 min que varre o backlog.
-ok(/cron: '\*\/15 \* \* \* \*'/.test(fila) && /pull_request_target:/.test(fila) && /workflow_run:/.test(fila) && /workflow_dispatch:/.test(fila),
-  'fila: tick periódico (cron 15 min) + todos os gatilhos de evento mantidos')
+// eventos e o backlog parava. Mantém todos os gatilhos de evento e adiciona um cron por minutos que varre o backlog.
+// A CADÊNCIA EXATA é decisão do CEO e muda (15 min no CEO 10/10 → 5 min no CEO 05/12 "P0 cadência"): o gate exige que
+// EXISTA um tick periódico por minutos (*/N), sem fixar N, para não ficar stale e derrubar a main a cada ajuste de ritmo.
+// FRENTE C (09/12): o pull_request_target saiu (o GitHub o bloqueia por padrão em repo público desde 02/12/2026 — 100%
+// startup_failure); o evento "PR ficou pronta" passou a vir do build-pr verde (workflow_run). Gate: check-fila-se-reacorda.
+ok(/cron: '\*\/\d+ \* \* \* \*'/.test(fila) && /workflow_run:/.test(fila) && /'Build da PR \(compilação\)'/.test(fila) && /workflow_dispatch:/.test(fila)
+  && /issue_comment:/.test(fila) && /push:\s*\n\s*branches: \[main\]/.test(fila),
+  'fila: tick periódico (cron por minutos) + gatilhos de evento (comentário, push na main, deploy/@pos, build-pr verde, dispatch)')
 ok(/group: fila-merge/.test(fila) && /cancel-in-progress: false/.test(fila), 'fila: uma rodada por vez')
 ok(/ref: main/.test(fila), 'fila: roda o código da main (o da PR nunca é executado)')
 ok(/merge_method=squash -f sha="\$sha"/.test(sh), 'fila: merge squash travado no SHA conferido')

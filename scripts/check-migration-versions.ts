@@ -100,14 +100,17 @@ export function foraDeOrdem(locaisArr: Local[], ledgerRows: LedgerRow[], agora: 
 // cuja versão já existe num arquivo DA MAIN, com OUTRO nome, é barrada: "versão já usada na main por <arquivo>".
 // O arquivo idêntico já na main (migration mergeada, inalterada) NÃO é colisão (mesmo nome de arquivo).
 export function colisoesComMain(locaisArr: Local[], mainArquivos: Local[]): string[] {
-  const porVersaoMain = new Map<string, Local>()
-  for (const m of mainArquivos) if (!porVersaoMain.has(m.version)) porVersaoMain.set(m.version, m)
+  // versão → TODOS os arquivos da main com ela. Se a própria main já tem 2 arquivos na mesma versão (o caso que esta
+  // regra tenta evitar, 02/12 #7288 × pm_prod5x), a PR que CONSERTA renomeando um deles mantém o outro inalterado:
+  // esse arquivo idêntico ao da main não é colisão nova, mesmo que não seja o primeiro da lista.
+  const porVersaoMain = new Map<string, Local[]>()
+  for (const m of mainArquivos) porVersaoMain.set(m.version, [...(porVersaoMain.get(m.version) ?? []), m])
   const problemas: string[] = []
   for (const l of locaisArr) {
-    const m = porVersaoMain.get(l.version)
-    if (!m) continue
-    if (m.arquivo === l.arquivo) continue // mesmo arquivo já na main (mergeado, inalterado) — não é colisão
-    problemas.push(`versão ${l.version} já usada na main por ${m.arquivo}: renumere ${l.arquivo} (o db push pularia o seu arquivo em silêncio)`)
+    const ms = porVersaoMain.get(l.version)
+    if (!ms || ms.length === 0) continue
+    if (ms.some((m) => m.arquivo === l.arquivo)) continue // mesmo arquivo já na main (mergeado, inalterado) — não é colisão
+    problemas.push(`versão ${l.version} já usada na main por ${ms[0].arquivo}: renumere ${l.arquivo} (o db push pularia o seu arquivo em silêncio)`)
   }
   return problemas
 }

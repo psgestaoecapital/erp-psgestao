@@ -57,7 +57,9 @@ ok(/UPDATE projetos_obra_rdo x[\s\S]*x\.company_id = c[\s\S]*x\.criado_por IS NU
 for (const k of ['projetos.os_obra.rdo_quantidade', 'projetos.cronograma.avanco_diario', 'projetos.cronograma.avanco_diario_usar']) ok(mig.includes(`'${k}'`), `"?" ${k} semeado`)
 ok(telaOs.includes('quantidade_executada: qtd') && telaOs.includes('chave="projetos.os_obra.rdo_quantidade"'), 'diário da OS envia a quantidade, com "?"')
 ok(tela.includes("from '@/lib/hub/avancoDiario'") && tela.includes('chave="projetos.cronograma.avanco_diario"') && tela.includes('chave="projetos.cronograma.avanco_diario_usar"'), 'cronograma usa a lib e tem os "?"')
-ok(/usarAvancoDiario[\s\S]*window\.confirm[\s\S]*rpc\('fn_obra_tarefa_salvar'/.test(tela), 'grava com confirmação e só pela função com guarda')
+// RD-106 (#7937): a confirmação é o modal do padrão PS (setConfirmacao), NUNCA window.confirm. A intenção do gate
+// permanece: só grava após confirmação e exclusivamente pela função com guarda fn_obra_tarefa_salvar.
+ok(/usarAvancoDiario[\s\S]*setConfirmacao[\s\S]*rpc\('fn_obra_tarefa_salvar'/.test(tela), 'grava com confirmação e só pela função com guarda')
 ok(/select\('os_id,quantidade_executada'\)/.test(tela) && !/select\('data,clima,praticavel,[^']*quantidade/.test(tela), 'quantidade em consulta à parte (histograma não quebra antes da migration)')
 
 if (falhas) { console.error(`\n${falhas} falha(s) no avanço pelo diário`); process.exit(1) }

@@ -537,7 +537,7 @@ export default function VisitasPage() {
                   </Link>
                 )}
                 {orcId && (
-                  <Link href={`/dashboard/orcamentos?id=${orcId}`} style={btnSec as React.CSSProperties}>
+                  <Link href={`/dashboard/projetos/orcamentos?id=${orcId}`} style={btnSec as React.CSSProperties}>
                     Abrir orçamento →
                   </Link>
                 )}

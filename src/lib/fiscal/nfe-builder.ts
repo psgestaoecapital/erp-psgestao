@@ -6,7 +6,11 @@ import { enderecoComMunicipioOficial } from './municipioDestinatario'
 import { montarItemVeiculo, montarItemVeiculoEntrada, type DadosVendaVeiculo, type ItemVeiculoMontado, type DadosEntradaVeiculo, type ItemVeiculoEntradaMontado } from './nfe-veiculo'
 import { type CondicaoCreditoSN, aliquotaCreditoValida, csosnDoItem, observacoesComSimples, valorCreditoSN } from './creditoIcmsSimples'
 import { dataBrasil } from './dataBrasil'
+import { chavesAntecipacaoUnicas } from './rtcAntecipacao'   // RD-107 · grupo VD (NT 2025.002 v1.60)
 import { kmTexto } from '../oficina/observacoesNfseOS'   // #PR B · "KM: <valor>" nas informações complementares da NF-e da OS
+import { crtDoRegime, normalizarRegimeTributario } from './rtc-regime'
+import { atividadeSimplesDoItem, deveInformarAtividadeSimples } from './rtcAtividadeSimples'   // RD-107 · NT 2026.005 (cAtivSN)
+import { normalizarOpcaoPendenteSimples, tpRegimeIbsCbs } from './rtcTpRegimeIbsCbs'   // RD-107 · NT 2026.005 (tpRegimeIBSCBS)
 
 // UFs válidas (27). Fora desta lista não é UF nacional confiável (exterior, texto sujo) → não deriva CFOP.
 const UFS_BR = new Set([
@@ -95,6 +99,8 @@ export interface NFeBuilderInput {
   // indFinal escolhido NA VENDA (não no cadastro): a mesma empresa compra p/ revenda numa nota e p/
   // consumo em outra. Quando undefined, o builder deriva do indIEDest (contribuinte c/ IE = revenda).
   consumidorFinal?: boolean
+  // RD-107 · NT 2025.002 v1.60 grupo VD: chaves das NF-e de antecipação de pagamento que esta nota abate (já conferidas).
+  chavesAntecipacao?: string[]
   // #5684 · venda de veículo (Revenda): dados já carregados por carregarVendaVeiculo. Item, CFOP, ICMS/IBS/CBS vêm do
   // perfil fiscal aprovado (não de erp_produtos). Ausente = nenhum caminho existente muda.
   vendaVeiculo?: DadosVendaVeiculo
@@ -107,6 +113,11 @@ export interface NFeBuilderInput {
   // #9787 · DEVOLUÇÃO ao consignante (consignacao_retorno) — SAÍDA (tpNF=1), destinatário = consignante. Reusa o
   // montador da entrada (item do perfil), mas a nota é saída. Gated por emite_nfe_autorizada na rota.
   consignacaoRetorno?: DadosEntradaVeiculo
+  // FASE 2 · ENTRADA em consignação (consignacao_entrada) — ENTRADA (tpNF=0), destinatário = consignante. Mesmo
+  // montador do perfil; a nota é de entrada (remessa de consignação recebida do dono do veículo).
+  consignacaoEntrada?: DadosEntradaVeiculo
+  // Devolução de VENDA (devolucao_venda) — ENTRADA (tpNF=0), destinatário = cliente da venda, refNFe da venda.
+  devolucaoVenda?: DadosEntradaVeiculo
 }
 
 export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeRequest & { avisoCreditoSN?: string | null; creditoMesFaltante?: boolean }> {
@@ -352,6 +363,50 @@ export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeReques
     naturezaOp = montado.naturezaOperacao
     observacoesOrigem = montado.observacoes
     finalidade = 'normal'
+  } else if (input.consignacaoEntrada) {
+    // FASE 2 · ENTRADA em consignação — ENTRADA (tpNF=0). Destinatário = consignante (dono do veículo); item/CFOP/
+    // CST/natureza do perfil (operação 'consignacao_entrada'). Mesmo montador da entrada; marca tpNF=0 (é entrada).
+    const ce = input.consignacaoEntrada
+    const r = ce.remetente
+    const doc = (r.documento ?? '').replace(/\D/g, '')
+    destinatario = {
+      cnpj: doc.length === 14 ? doc : undefined,
+      cpf: doc.length === 11 ? doc : undefined,
+      razaoSocial: r.nome ?? '',
+      indicadorIE: r.tipo === 'pf' ? 9 : undefined,
+      endereco: r.endereco && r.endereco.logradouro
+        ? { logradouro: r.endereco.logradouro, numero: r.endereco.numero ?? undefined, bairro: r.endereco.bairro ?? '', cidade: r.endereco.cidade ?? '', uf: r.endereco.uf ?? '', cep: (r.endereco.cep ?? '').replace(/\D/g, '') }
+        : undefined,
+    }
+    const montado = montarItemVeiculoEntrada(ce, ufEmitente, destinatario.endereco?.uf)
+    input.onEntradaMontada?.(montado)
+    entradaMontadoItem = montado.item; entradaIbsCbsTotais = montado.ibsCbsTotais
+    naturezaOp = montado.naturezaOperacao
+    observacoesOrigem = montado.observacoes
+    finalidade = 'normal'
+    tpNFEntrada0 = true   // entrada em consignação → tpNF=0
+  } else if (input.devolucaoVenda) {
+    // Devolução de VENDA — ENTRADA (tpNF=0). Destinatário = cliente da venda; item/CFOP/CST/natureza do perfil
+    // (operação 'devolucao_venda'). Refere a NF-e de venda (refNFe) via chaveReferenciada do dado carregado.
+    const dv = input.devolucaoVenda
+    const r = dv.remetente
+    const doc = (r.documento ?? '').replace(/\D/g, '')
+    destinatario = {
+      cnpj: doc.length === 14 ? doc : undefined,
+      cpf: doc.length === 11 ? doc : undefined,
+      razaoSocial: r.nome ?? '',
+      indicadorIE: r.tipo === 'pf' ? 9 : undefined,
+      endereco: r.endereco && r.endereco.logradouro
+        ? { logradouro: r.endereco.logradouro, numero: r.endereco.numero ?? undefined, bairro: r.endereco.bairro ?? '', cidade: r.endereco.cidade ?? '', uf: r.endereco.uf ?? '', cep: (r.endereco.cep ?? '').replace(/\D/g, '') }
+        : undefined,
+    }
+    const montado = montarItemVeiculoEntrada(dv, ufEmitente, destinatario.endereco?.uf)
+    input.onEntradaMontada?.(montado)
+    entradaMontadoItem = montado.item; entradaIbsCbsTotais = montado.ibsCbsTotais
+    naturezaOp = montado.naturezaOperacao
+    observacoesOrigem = montado.observacoes
+    finalidade = 'devolucao'   // finalidade_emissao 4 (devolução)
+    tpNFEntrada0 = true        // devolução recebida → ENTRADA (tpNF=0)
   } else if (input.manual) {
     destinatario = input.manual.destinatario
     // #131 (KGF) · 3º caminho: o modo manual (botão da OS, NFeCard, devolução, devolução-venda, remessa)
@@ -402,6 +457,29 @@ export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeReques
     }),
   }
 
+  // RD-107 · dossiê NF-e/NFC-e SC-PR (onda 0) — BLOQUEIO ANTES DO ENVIO: recusar com mensagem clara o que a
+  // Sefaz rejeitaria, em vez de mandar e tomar rejeição (232 IE / município inválido foram as 2 maiores causas).
+  // (a) destinatário contribuinte (indIEDest=1) PRECISA de Inscrição Estadual.
+  if (destinatario.indicadorIE === 1 && !((destinatario.inscricaoEstadual ?? '').replace(/\D/g, ''))) {
+    throw new FiscalError(
+      'PAYLOAD_INVALIDO',
+      'Destinatário marcado como contribuinte de ICMS, mas sem Inscrição Estadual. Informe a IE no cadastro do cliente ou ajuste o indicador para isento / não contribuinte antes de emitir.'
+    )
+  }
+  // (b) município validado pelo CÓDIGO IBGE (não pelo nome): se o nome foi informado mas não casou com a tabela
+  // oficial do IBGE na UF, o endereço fica sem código → a Sefaz rejeita "município inválido". Recusa aqui.
+  {
+    const cidadeInformada = String(destinatario.endereco?.cidade ?? '').trim()
+    const ufInformada = String(destinatario.endereco?.uf ?? '').trim()
+    const codIbge = String(destinatario.endereco?.codigoMunicipio ?? '').replace(/\D/g, '')
+    if (cidadeInformada && ufInformada.length === 2 && codIbge.length !== 7) {
+      throw new FiscalError(
+        'PAYLOAD_INVALIDO',
+        `Município do destinatário ("${cidadeInformada}/${ufInformada}") não foi encontrado na tabela oficial do IBGE. Confira o nome e a UF no cadastro do cliente antes de emitir.`
+      )
+    }
+  }
+
   // #jordana 26/09 · OS-2026-0179: o mesmo produto pode aparecer em 2+ itens (2 linhas de OLEO 80). A busca por id
   // devolve distintos; comparar com a lista COM repetição recusava a nota ("encontrei 10 · esperado 11").
   const produtoIds = Array.from(new Set(itensInput.map((i) => i.produtoId)))
@@ -422,7 +500,7 @@ export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeReques
 
   const { data: cfg } = await supabaseAdmin
     .from('erp_fiscal_provider_config')
-    .select('serie_nfe_padrao, aliquota_credito_icms_sn')
+    .select('serie_nfe_padrao, aliquota_credito_icms_sn, opcao_simples_nacional')
     .eq('company_id', input.companyId)
     .eq('provider', 'focusnfe')
     .eq('ativo', true)
@@ -476,6 +554,38 @@ export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeReques
         ? `Crédito de ICMS do Simples: a competência ${mesCreditoBR} ainda NÃO foi lançada na Configuração Fiscal. A nota está usando o último valor conhecido (${String(aliqCreditoSN).replace('.', ',')}%${creditoFallbackDe && creditoFallbackDe !== 'config' ? `, de ${fmtComp(creditoFallbackDe)}` : ' configurado'}). Lance a alíquota do mês para manter o crédito correto.`
         : `Crédito de ICMS do Simples: a competência ${mesCreditoBR} não tem crédito lançado e não há valor anterior — a nota sairá SEM crédito (CSOSN 102). Lance a alíquota do mês.`)
     : null
+
+  // RD-107 · NT 2026.005 (I17d cAtivSN): emitente do Simples (CRT 1 ou 2) informa o código de atividade em cada
+  // item, vindo do CADASTRO do produto (o ERP não deduz). Consulta separada e tolerante: se a coluna ainda não
+  // existir no banco (código publicado antes da migration), o item segue sem o campo — nunca quebra a emissão.
+  // CRT pelo regime da empresa; MEI (CRT 4) pela opção do Simples da Configuração fiscal (2 = MEI).
+  const crtEmitente = crtDoRegime(normalizarRegimeTributario((emp as { regime_tributario?: string }).regime_tributario), {
+    mei: (cfg as { opcao_simples_nacional?: number | null } | null)?.opcao_simples_nacional === 2,
+  })
+  // RD-107 · NT 2026.005 (C21a tpRegimeIBSCBS): declarado pela empresa em erp_fiscal_regime_ibscbs (Configuração
+  // fiscal). Consulta tolerante: sem a tabela/linha, a tag não vai (a NT manda não informar fora das situações dela).
+  const { data: regIbsCbs, error: regIbsCbsErr } = await supabaseAdmin
+    .from('erp_fiscal_regime_ibscbs')
+    .select('regime_regular_ibs_cbs, opcao_pendente_simples')
+    .eq('company_id', input.companyId)
+    .maybeSingle()
+  const regimeApuracaoIbsCbs = tpRegimeIbsCbs({
+    crt: crtEmitente,
+    regimeRegularIbsCbs: regIbsCbsErr ? null : (regIbsCbs as { regime_regular_ibs_cbs?: boolean | null } | null)?.regime_regular_ibs_cbs,
+    opcaoPendenteSimples: regIbsCbsErr ? null : normalizarOpcaoPendenteSimples((regIbsCbs as { opcao_pendente_simples?: unknown } | null)?.opcao_pendente_simples),
+  })
+  const deveInformarAtivSN = deveInformarAtividadeSimples({ crt: crtEmitente, tpRegimeIBSCBS: regimeApuracaoIbsCbs })
+  const atividadeSimplesPorProduto = new Map<string, unknown>()
+  if (deveInformarAtivSN && produtoIds.length) {
+    const { data: ativ, error: ativErr } = await supabaseAdmin
+      .from('erp_produtos')
+      .select('id, codigo_atividade_simples')
+      .in('id', produtoIds)
+      .eq('company_id', input.companyId)
+    if (!ativErr) for (const r of (ativ ?? []) as Array<{ id: string; codigo_atividade_simples?: unknown }>) {
+      atividadeSimplesPorProduto.set(r.id, r.codigo_atividade_simples)
+    }
+  }
 
   const itensNFe: NFeProdutoItem[] = itensInput.map((it) => {
     const prod = produtos.find((p) => p.id === it.produtoId)
@@ -531,9 +641,15 @@ export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeReques
         }
       : undefined
 
+    const codigoAtividadeSimples = atividadeSimplesDoItem({
+      deveInformar: deveInformarAtivSN,
+      codigoCadastro: atividadeSimplesPorProduto.get(prod.id),
+    })
+
     return {
       codigo: prod.codigo ?? prod.id,
       descricao: prod.descricao || prod.nome,
+      ...(codigoAtividadeSimples ? { codigoAtividadeSimples } : {}),
       ncm: prod.ncm ?? '',
       cfop: cfopItem,
       ...(cfopFaltando ? { cfopFaltando } : {}),
@@ -627,6 +743,9 @@ export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeReques
     finalidade,
     // #9787 · nota própria de ENTRADA (compra PF/PJ, troca) é tpNF=0; venda, devolução ao consignante e demais saídas seguem 1.
     ...(tpNFEntrada0 ? { tipoOperacao: 0 as const } : {}),
+    // RD-107 · NT 2025.002 v1.60 grupo VD: só na nota normal de saída (entrega); devolução e entrada não abatem antecipação.
+    ...(finalidade === 'normal' && !tpNFEntrada0 && input.chavesAntecipacao?.length
+      ? { chavesAntecipacao: chavesAntecipacaoUnicas(input.chavesAntecipacao) } : {}),
     consumidorFinal,
     emitente: {
       cnpj: String(emp.cnpj ?? '').replace(/\D/g, ''),
@@ -634,11 +753,13 @@ export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeReques
       inscricaoEstadual: emp.inscricao_estadual,
       simplesNacional: ehSimples,
     },
+    // RD-107 · NT 2026.005 (C21a): só quando a empresa declarou uma das situações da NT; senão não vai.
+    ...(regimeApuracaoIbsCbs ? { regimeApuracaoIbsCbs } : {}),
     destinatario,
     itens: veiculoMontado ? [veiculoMontado.item] : (entradaMontadoItem ? [entradaMontadoItem] : itensNFe),
     ...(veiculoMontado && veiculoMontado.item.ibsCbs ? { ibsCbsTotais: veiculoMontado.ibsCbsTotais }
       : (entradaMontadoItem?.ibsCbs && entradaIbsCbsTotais ? { ibsCbsTotais: entradaIbsCbsTotais } : {})),
-    chaveReferenciada: input.manual?.chaveReferenciada,
+    chaveReferenciada: input.manual?.chaveReferenciada ?? input.devolucaoVenda?.chaveReferenciada ?? undefined,
     // #2876 (ajuste Jordana 20/10): a frase do Simples ("DOCUMENTO EMITIDO POR ME OU EPP…") sai em TODA nota de
     // emitente do Simples, com ou sem alíquota de crédito cadastrada (a NF-e nº 2 da FCR saiu sem nenhum texto e as
     // da Gean também). A frase do crédito (art. 23) só entra quando algum item saiu 101 com vCredICMSSN.

@@ -25,10 +25,22 @@ const VERMELHO = 'var(--ps-vermelho)'
 // Semáforo FIXO do status do indicador (em_cálculo = neutro, nunca zero falso — RD-51).
 const SEM: Record<string, string> = { verde: VERDE, amarelo: AMARELO, vermelho: VERMELHO, em_calculo: TEXTM }
 const nf = (n: number) => Number(n).toLocaleString('pt-BR', { maximumFractionDigits: 1 })
+// 'YYYY-MM' → 'set/2026' sem passar por Date (evita deslocamento de fuso no limite do mês).
+const MESES_BR = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
+const mesBR = (ym: string) => { const [y, m] = (ym || '').split('-'); const i = Number(m) - 1; return i >= 0 && i < 12 ? `${MESES_BR[i]}/${y}` : (ym || '') }
+// Progresso (0–100) do indicador rumo à meta — OKR que "atualiza com o trabalho" (req 57ada1ce).
+// Respeita a direção boa: 'maior' = realizado/meta; 'menor' = meta/realizado (atingiu quando está no teto ou abaixo).
+// Sem meta, meta zero ou direção neutra → null (não desenha barra, nunca inventa progresso — RD-38/RD-51).
+function progressoMeta(valor: number, meta: number | null, dir: string): number | null {
+  if (meta == null || meta === 0) return null
+  if (dir === 'maior') return Math.max(0, Math.min(100, (valor / meta) * 100))
+  if (dir === 'menor') return valor <= 0 ? 100 : Math.max(0, Math.min(100, (meta / valor) * 100))
+  return null
+}
 
 type Kpis = { empty_state?: boolean; mrr?: number; clientes_ativos?: number; jobs_andamento?: number; horas_mes?: number; comissao_pagar?: number; receber_vencido?: number }
 type Ind = { sigla: string; nome: string; meta_numerica: number | null; meta_unidade: string | null; direcao_boa: string; valor_calculado: number | null; status_semaforo: string }
-type Serie = { empty_state?: boolean; receita_12m?: { mes: string; valor: number }[]; margem_clientes?: { cliente: string; receita: number; custo: number; margem: number }[]; top_clientes?: { cliente: string; mrr: number }[]; alertas?: { jobs_atrasados: number; contratos_renovar_60d: number; titulos_vencidos: number } }
+type Serie = { empty_state?: boolean; receita_12m?: { mes: string; valor: number }[]; margem_clientes?: { cliente: string; receita: number; custo: number; margem: number; margem_pct?: number | null }[]; top_clientes?: { cliente: string; mrr: number }[]; alertas?: { jobs_atrasados: number; contratos_renovar_60d: number; titulos_vencidos: number } }
 
 export default function PmBiPage() {
   const { companyIds, selInfo } = useCompanyIds()
@@ -97,6 +109,12 @@ export default function PmBiPage() {
   // estado-vazio honesto (consistência com os outros 2 cards): série vazia OU toda zerada não vira
   // um gráfico de barras achatado sem explicação — mostra o Vazinho, como Top clientes e Margem por cliente.
   const semReceita12m = (serie?.receita_12m ?? []).every((x) => (x.valor ?? 0) <= 0)
+  // Histórico esparso (RD-38): meses sem título a receber lançado são "sem lançamentos", não um faturamento zero.
+  // Quando só os meses mais recentes têm dado, uma nota honesta diz desde quando há faturamento — para o gráfico
+  // de 12 meses com barras só no fim não parecer quebrado (achado da auditoria P&M: "Receita 12 meses quase vazio").
+  const r12 = serie?.receita_12m ?? []
+  const mesesComDado = r12.filter((x) => (x.valor ?? 0) > 0).length
+  const primeiroComDado = r12.find((x) => (x.valor ?? 0) > 0)?.mes ?? null
   const maxMrr = Math.max(1, ...(serie?.top_clientes ?? []).map((x) => x.mrr))
   const maxMargem = Math.max(1, ...(serie?.margem_clientes ?? []).map((x) => Math.abs(x.margem)))
   const al = serie?.alertas
@@ -156,6 +174,8 @@ export default function PmBiPage() {
               {inds.map((ind) => {
                 const cor = SEM[ind.status_semaforo] ?? SEM.em_calculo
                 const emCalc = ind.status_semaforo === 'em_calculo' || ind.valor_calculado == null
+                // progresso rumo à meta: só quando há valor calculado e meta (senão fica "em cálculo", sem barra)
+                const prog = emCalc ? null : progressoMeta(Number(ind.valor_calculado), ind.meta_numerica, ind.direcao_boa)
                 return (
                   <div key={ind.sigla} style={{ background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: 14, borderLeft: `4px solid ${cor}` }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
@@ -165,7 +185,18 @@ export default function PmBiPage() {
                     <div style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, color: emCalc ? TEXTM : cor, marginTop: 6 }}>
                       {emCalc ? 'em cálculo' : `${nf(Number(ind.valor_calculado))}${ind.meta_unidade === '%' ? '%' : ''}`}
                     </div>
-                    <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>{ind.nome}</div>
+                    {/* OKR vivo: progresso rumo à meta, que acompanha o trabalho (req 57ada1ce). Reusa o "?" do indicador. */}
+                    {prog !== null && (
+                      <div style={{ marginTop: 8 }} aria-label={`${nf(prog)}% da meta`}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginBottom: 3 }}>
+                          <span>progresso</span><span style={{ color: cor, fontWeight: 700 }}>{nf(prog)}% da meta</span>
+                        </div>
+                        <div style={{ height: 6, background: 'color-mix(in srgb, var(--ps-texto-suave) 12%, transparent)', borderRadius: 4 }}>
+                          <div style={{ width: `${Math.max(2, prog)}%`, height: '100%', background: cor, borderRadius: 4 }} />
+                        </div>
+                      </div>
+                    )}
+                    <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 8 }}>{ind.nome}</div>
                   </div>
                 )
               })}
@@ -175,14 +206,25 @@ export default function PmBiPage() {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px,1fr))', gap: 'var(--ps-space-3)', marginTop: 'var(--ps-space-2)' }}>
               <Card titulo="Receita (12 meses)" ajuda="pm.painel.grafico_receita">
                 {semReceita12m ? <Vazinho /> : (
-                  <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 120 }}>
-                    {(serie?.receita_12m ?? []).map((x) => (
-                      <div key={x.mes} title={`${x.mes}: ${fmtR(x.valor)}`} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3 }}>
-                        <div style={{ width: '100%', height: `${(x.valor / maxReceita) * 100}%`, minHeight: x.valor > 0 ? 3 : 0, background: 'var(--ps-grafico-1)', borderRadius: 3 }} />
-                        <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>{x.mes.slice(5)}</span>
+                  <>
+                    <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 120 }}>
+                      {r12.map((x) => {
+                        const temDado = (x.valor ?? 0) > 0
+                        return (
+                          <div key={x.mes} title={temDado ? `${mesBR(x.mes)}: ${fmtR(x.valor)}` : `${mesBR(x.mes)}: sem lançamentos`} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3 }}>
+                            {/* mês sem título lançado: traço de base esmaecido (= "sem dado"), nunca uma barra de zero real (RD-38) */}
+                            <div style={{ width: '100%', height: temDado ? `${(x.valor / maxReceita) * 100}%` : 2, minHeight: temDado ? 3 : 2, background: temDado ? 'var(--ps-grafico-1)' : 'color-mix(in srgb, var(--ps-texto-suave) 25%, transparent)', borderRadius: 3 }} />
+                            <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>{x.mes.slice(5)}</span>
+                          </div>
+                        )
+                      })}
+                    </div>
+                    {mesesComDado > 0 && mesesComDado < 12 && primeiroComDado && (
+                      <div data-testid="pm-bi-receita-12m-nota" style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 6 }}>
+                        Faturamento lançado a partir de {mesBR(primeiroComDado)}. Os meses anteriores estão sem títulos a receber na base — não é faturamento zero.
                       </div>
-                    ))}
-                  </div>
+                    )}
+                  </>
                 )}
               </Card>
               <Card titulo="Top clientes por MRR" ajuda="pm.painel.grafico_top_clientes">
@@ -190,9 +232,9 @@ export default function PmBiPage() {
                   <BarRow key={x.cliente} label={x.cliente} valor={fmtR(x.mrr)} pct={(x.mrr / maxMrr) * 100} cor={'var(--ps-grafico-2)'} />
                 ))}
               </Card>
-              <Card titulo="Margem por cliente (fee − custo)" ajuda="pm.painel.grafico_margem">
+              <Card titulo="Margem por cliente e MRA" ajuda="pm.painel.grafico_margem">
                 {(serie?.margem_clientes ?? []).length === 0 ? <Vazinho /> : (serie?.margem_clientes ?? []).map((x) => (
-                  <BarRow key={x.cliente} label={x.cliente} valor={fmtR(x.margem)} pct={(Math.abs(x.margem) / maxMargem) * 100} cor={x.margem < 0 ? VERMELHO : VERDE} />
+                  <BarRow key={x.cliente} label={x.cliente} valor={`${fmtR(x.margem)} · ${x.margem_pct == null ? 'MRA —' : `${x.margem_pct}% MRA`}`} pct={(Math.abs(x.margem) / maxMargem) * 100} cor={x.margem < 0 ? VERMELHO : VERDE} />
                 ))}
               </Card>
             </div>

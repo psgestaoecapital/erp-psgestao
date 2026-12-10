@@ -31,8 +31,9 @@ export async function GET(req: NextRequest) {
   if (!(await podeGerir(u.token, companyId))) return negar(403, 'Sem permissão para gerir acessos desta empresa.')
 
   const [conv, env] = await Promise.all([
-    supabaseAdmin.from('invites').select('id, email, created_at, expires_at')
-      .eq('company_id', companyId).eq('is_used', false).order('created_at', { ascending: false }).limit(100),
+    supabaseAdmin.from('invites').select('id, email, created_at, expires_at, invite_code, vendedor_codigo, papel_slug')
+      .eq('company_id', companyId).eq('is_used', false).is('cancelado_em', null)   // convite cancelado some da lista (não fica como "venceu")
+      .order('created_at', { ascending: false }).limit(100),
     supabaseAdmin.from('audit_log_global').select('registro_id, user_email, created_at')
       .eq('acao', ACAO_AUDIT_LINK).eq('company_id', companyId).order('created_at', { ascending: false }).limit(300),
   ])

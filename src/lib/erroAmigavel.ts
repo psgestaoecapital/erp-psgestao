@@ -42,6 +42,11 @@ export function erroAmigavel(e: unknown, generica = 'Não foi possível concluir
     return lim ? `Um campo passou do tamanho máximo de ${lim} caracteres. Encurte o texto e salve de novo.` : 'Um campo passou do tamanho máximo. Encurte o texto e salve de novo.'
   }
   if (code === '23514') {
+    // Conciliação bancária (fn_pagar/receber_conciliacao_sync): o título já está coberto por outro
+    // pagamento, então somar mais um passa do líquido. Em vez da genérica "fora do permitido", a tela
+    // diz o que aconteceu e o que fazer. Demais 23514 (check constraints) seguem na frase padrão.
+    if (/excede o valor do t[íi]tulo|Desvincule um antes/i.test(msg))
+      return 'Este título já está coberto por outro pagamento. Desfaça o outro pagamento desse título antes de conciliar este.'
     const regra = /constraint "([^"]+)"/i.exec(msg)?.[1]
     return regra ? `Algum valor está fora do permitido (regra ${regra}). Confira os campos.` : 'Algum valor está fora do permitido. Confira os campos.'
   }

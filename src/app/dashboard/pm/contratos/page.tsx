@@ -11,7 +11,7 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { erroAmigavel } from '@/lib/erroAmigavel'
-import { AlertTriangle, CheckCircle2, MinusCircle, Square, Link2, Circle, ChevronLeft, ChevronRight, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, MinusCircle, Square, Link2, Circle, ChevronLeft, ChevronRight, FileText, X, type LucideIcon } from 'lucide-react'
 
 // RD-106 (CEO 28/11): paleta do chrome vinda do padrão de tela no banco (tokens --ps-*, publicados pelo ThemeApplier).
 // Fundo branco é o padrão; semáforo (verde/amarelo/vermelho) é FIXO. Nada de hex solto no chrome.
@@ -58,7 +58,7 @@ const FALTA_LABEL: Record<string, string> = {
 }
 const traduzFalta = (f: string) => FALTA_LABEL[f] ?? f
 type Servico = { id: string; nome: string; unidade: string | null; periodicidade: string | null }
-type GeContrato = { id: string; numero: string | null; cliente_nome: string | null; valor_atual: number | null; status: string | null; created_at: string | null }
+type GeContrato = { id: string; numero: string | null; cliente_nome: string | null; cliente_id: string | null; valor_atual: number | null; status: string | null; created_at: string | null }
 type RealItem = {
   item_id: string; servico_id: string | null; tipo_servico: string; servico_nome: string
   quantidade_contratada: number | null; unidade: string | null; periodicidade: string | null; sem_limite: boolean
@@ -66,8 +66,29 @@ type RealItem = {
 }
 type RealState = { loading: boolean; itens: RealItem[]; jobs_sem_servico: { tipo: string; qtd: number }[]; ref: string; erro?: string }
 type Esteira = { briefings: number; planId: string | null; jobsMes: number }
+// Lembrete de faturar (tela 113 · req 79d9b0b6): por fee recorrente ativo, se a competência atual ainda NÃO tem
+// cobrança válida (não estornada), lido de fn_pm_fee_lembrete_faturar (uma chamada). Só leitura; não lança cobrança.
+type LembreteFaturarFee = { precisa_faturar: boolean; fee_mensal: number | null; ult_comp_faturada: string | null; competencia_atual: string | null }
 // Queima do retainer (tela 113): contratado × criados do escopo no mês, lido de fn_pm_fee_queima (uma chamada).
 type QueimaFee = { contratado: number; criados: number; pct: number | null; n_estouro: number; situacao: string; n_itens_limite: number }
+// Rollover do retainer (tela 113 · req 79d9b0b6): saldo do período ANTERIOR que rolou para o mês, lido de
+// fn_pm_fee_rollover (uma chamada). saldo_rollover = contratado_ant − usado_ant do período fechado.
+type RolloverFee = { saldo_rollover: number; tem_rollover: boolean; contratado_ant: number; usado_ant: number; periodo_ini: string | null; periodo_fim: string | null }
+// Assinatura eletrônica do contrato (tela 124 · req 3b85b6cb · estado honesto): a assinatura oficial acontece no
+// contrato da Gestão Empresarial (erp_contrato_assinatura_envio). Aqui a tela só LÊ o estado real do último envio do
+// contrato vinculado — sem iniciar assinatura (isso é a tela do contrato oficial). Sem envio = "assinatura não iniciada".
+type AssinaturaContrato = { status: string; criado_em: string | null; concluido_em: string | null }
+// Estado honesto por situação do envio: rótulo em linguagem do usuário + token do semáforo (nada cravado).
+const ASSINATURA: Record<string, { l: string; cor: string }> = {
+  _sem: { l: 'Assinatura não iniciada', cor: 'var(--ps-texto-suave)' },
+  aguardando: { l: 'Aguardando assinaturas', cor: 'var(--ps-amarelo)' },
+  visualizado: { l: 'Cliente abriu o contrato', cor: 'var(--ps-amarelo)' },
+  pendente: { l: 'Enviado — ainda não aberto', cor: 'var(--ps-amarelo)' },
+  assinado: { l: 'Assinado por todos', cor: 'var(--ps-verde)' },
+  cancelado: { l: 'Assinatura cancelada', cor: 'var(--ps-vermelho)' },
+  expirado: { l: 'Assinatura vencida', cor: 'var(--ps-vermelho)' },
+}
+const sigCfg = (v: string | null) => ASSINATURA[v ?? '_sem'] ?? ASSINATURA._sem
 
 export default function ContratosPage() {
   const { selInfo, companyIds } = useCompanyIds()
@@ -80,9 +101,17 @@ export default function ContratosPage() {
   const [editEscopo, setEditEscopo] = useState<Contrato | null>(null)
   const [vincular, setVincular] = useState<Contrato | null>(null)
   const [esteira, setEsteira] = useState<Record<string, Esteira>>({})
+  const [lembrete, setLembrete] = useState<Record<string, LembreteFaturarFee>>({})
   const [queima, setQueima] = useState<Record<string, QueimaFee>>({})
+  const [rollover, setRollover] = useState<Record<string, RolloverFee>>({})
   const [planejando, setPlanejando] = useState<string | null>(null)
   const [enviando, setEnviando] = useState<string | null>(null)
+  const [assinaturas, setAssinaturas] = useState<Record<string, AssinaturaContrato>>({})
+  // tela 124 · req 2f0014b0 · Modelo pronto de CONTRATO escolhido na Cobrança ("Montar contrato" → ?modelo_pronto=<id>).
+  // O contrato de fee nasce na Gestão Empresarial, então aqui o modelo não "cria" nada: ele aparece como PONTO DE
+  // PARTIDA (cláusulas prontas) para o usuário copiar ao elaborar o contrato na GE — assim o dado escolhido CARREGA
+  // para a tela de destino (critério b) em vez de a tela abrir sem o modelo. Catálogo do sistema (sem dado de empresa).
+  const [modeloPartida, setModeloPartida] = useState<{ id: string; nome: string; descricao: string | null; clausulas: { titulo: string; texto?: string }[] } | null>(null)
 
   const carregar = async () => {
     if (!empresa) { setLoading(false); return }
@@ -90,7 +119,7 @@ export default function ContratosPage() {
     const [c, sv, ge] = await Promise.all([
       supabase.rpc('fn_agency_contrato_listar', { p_company_id: empresa }),
       supabase.from('agency_servico').select('id, nome, unidade, periodicidade').eq('company_id', empresa).eq('ativo', true).order('ordem'),
-      supabase.from('erp_contratos').select('id, numero, cliente_nome, valor_atual, status, created_at').eq('company_id', empresa).order('data_inicio', { ascending: false }),
+      supabase.from('erp_contratos').select('id, numero, cliente_nome, cliente_id, valor_atual, status, created_at').eq('company_id', empresa).order('data_inicio', { ascending: false }),
     ])
     const lista = (c.data ?? []) as Contrato[]
     setContratos(lista)
@@ -98,7 +127,28 @@ export default function ContratosPage() {
     setGeContratos((ge.data ?? []) as GeContrato[])
     setExpand({}); setLoading(false)
     void carregarEsteira(lista.map((x) => x.contrato_id))
+    void carregarLembrete()
     void carregarQueima()
+    void carregarRollover()
+    void carregarAssinaturas(lista.map((x) => x.erp_contrato_id).filter((x): x is string => !!x))
+  }
+
+  // Estado da assinatura eletrônica (tela 124 · req 3b85b6cb): só leitura do ÚLTIMO envio de cada contrato oficial
+  // vinculado (erp_contrato_assinatura_envio, RLS por empresa). Uma chamada só. Sem envio = assinatura não iniciada.
+  async function carregarAssinaturas(erpIds: string[]) {
+    if (!empresa || erpIds.length === 0) { setAssinaturas({}); return }
+    const { data, error } = await supabase
+      .from('erp_contrato_assinatura_envio')
+      .select('contrato_id, status, criado_em, concluido_em')
+      .eq('company_id', empresa)
+      .in('contrato_id', erpIds)
+      .order('criado_em', { ascending: false })
+    if (error || !data) { setAssinaturas({}); return }
+    const map: Record<string, AssinaturaContrato> = {}
+    for (const r of data as (AssinaturaContrato & { contrato_id: string })[]) {
+      if (!map[r.contrato_id]) map[r.contrato_id] = { status: r.status, criado_em: r.criado_em, concluido_em: r.concluido_em }
+    }
+    setAssinaturas(map)
   }
 
   // Queima do mês por fee (tela 113 · retainer): uma chamada só (padrão BI). Se a RPC ainda não estiver no
@@ -109,6 +159,16 @@ export default function ContratosPage() {
     const r = data as { ok?: boolean; fees?: (QueimaFee & { fee_id: string })[] } | null
     if (error || !r?.ok || !r.fees) { setQueima({}); return }
     setQueima(Object.fromEntries(r.fees.map((f) => [f.fee_id, f])))
+  }
+
+  // Rollover do mês por fee (tela 113 · retainer · req 79d9b0b6): uma chamada só (padrão BI). Se a RPC ainda
+  // não estiver no banco, o selo simplesmente não aparece (sem quebrar a tela).
+  async function carregarRollover() {
+    if (!empresa) { setRollover({}); return }
+    const { data, error } = await supabase.rpc('fn_pm_fee_rollover', { p_company_id: empresa })
+    const r = data as { ok?: boolean; fees?: (RolloverFee & { fee_id: string })[] } | null
+    if (error || !r?.ok || !r.fees) { setRollover({}); return }
+    setRollover(Object.fromEntries(r.fees.map((f) => [f.fee_id, f])))
   }
 
   // Esteira do fee (CEO 28/10, V30 §00-F): Briefing → Planejamento do mês → Jobs.
@@ -127,6 +187,16 @@ export default function ContratosPage() {
     setEsteira(e)
   }
 
+  // Lembrete de faturar por fee (tela 113 · retainer · req 79d9b0b6): uma chamada só (padrão BI). Se a RPC ainda
+  // não estiver no banco, o selo simplesmente não aparece (sem quebrar a tela). Só leitura — não lança cobrança.
+  async function carregarLembrete() {
+    if (!empresa) { setLembrete({}); return }
+    const { data, error } = await supabase.rpc('fn_pm_fee_lembrete_faturar', { p_company_id: empresa })
+    const r = data as { ok?: boolean; fees?: (LembreteFaturarFee & { fee_id: string })[] } | null
+    if (error || !r?.ok || !r.fees) { setLembrete({}); return }
+    setLembrete(Object.fromEntries(r.fees.map((f) => [f.fee_id, f])))
+  }
+
   async function planejarMes(c: Contrato) {
     setPlanejando(c.contrato_id)
     const { data, error } = await supabase.rpc('fn_pm_planejamento_do_fee', { p_fee_id: c.contrato_id, p_mes: ymNow() })
@@ -140,6 +210,30 @@ export default function ContratosPage() {
   }
   useEffect(() => { void carregar() }, [empresa]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 3500); return () => clearTimeout(t) }, [toast])
+  // tela 124 · req 2f0014b0 · Lê ?modelo_pronto=<id> (vindo do "Montar contrato" da Cobrança) e carrega as cláusulas
+  // do modelo de CONTRATO do catálogo do sistema para exibir como ponto de partida. Catálogo global (RPC sem
+  // argumento de empresa); se a RPC ainda não existe ou o id não é um modelo de contrato, apenas não mostra o banner.
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const id = new URLSearchParams(window.location.search).get('modelo_pronto')
+    if (!id) return
+    let cancelado = false
+    void (async () => {
+      const { data, error } = await supabase.rpc('fn_pm_modelo_pronto_listar', {})
+      if (error || cancelado) return
+      const j = (data ?? {}) as { ok?: boolean; modelos?: Array<{ id: string; tipo: string; nome: string; descricao?: string | null; conteudo?: Record<string, unknown> }> }
+      const m = (j.modelos ?? []).find((x) => x.id === id && x.tipo === 'contrato')
+      if (!m) return
+      const c = (m.conteudo ?? {}) as Record<string, unknown>
+      const clausulas = Array.isArray((c as { clausulas?: unknown }).clausulas)
+        ? (c as { clausulas: Array<{ titulo?: string; texto?: string }> }).clausulas
+            .map((x) => ({ titulo: String(x?.titulo ?? '').trim(), texto: x?.texto ? String(x.texto) : undefined }))
+            .filter((x) => x.titulo)
+        : []
+      setModeloPartida({ id: m.id, nome: m.nome, descricao: m.descricao ?? null, clausulas })
+    })()
+    return () => { cancelado = true }
+  }, [])
 
   const ymNow = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01` }
 
@@ -223,6 +317,23 @@ export default function ContratosPage() {
     semGe: contratos.filter((c) => !c.tem_contrato_ge).length,
   }), [contratos])
 
+  // Alerta de estouro do retainer (tela 113 · retainer): fees que já passaram do contratado no mês, lidos da
+  // mesma fn_pm_fee_queima (situacao === 'estouro'). Só leitura/destaque — avisa, não bloqueia. Reusa o estado
+  // `queima` (chave = contrato_id = fee_id); a soma de n_estouro é quantos itens, no total, estão além do contrato.
+  const estouro = useMemo(() => {
+    const fees = contratos.filter((c) => (queima[c.contrato_id]?.situacao) === 'estouro')
+    const itens = fees.reduce((s, c) => s + Number(queima[c.contrato_id]?.n_estouro ?? 0), 0)
+    return { fees, itens }
+  }, [contratos, queima])
+
+  // Divergência #3 (auditoria CEO 04/12): contrato ATIVO na Gestão Empresarial que ainda não virou fee aqui sumia
+  // da tela (a lista mostra só fees/agency_contratos). Contrato ativo e faturando não pode sumir — aparece num aviso
+  // read-only com a ação de vincular. Reusa geContratos (erp_contratos) já carregado, sem RPC nova.
+  const orfaosGe = useMemo(() => {
+    const comFee = new Set(contratos.map((c) => c.erp_contrato_id).filter(Boolean))
+    return geContratos.filter((g) => g.status === 'ativo' && !comFee.has(g.id))
+  }, [geContratos, contratos])
+
   if (!empresa) return <div style={{ padding: 32, color: TEXTM, background: OFFWHITE, minHeight: '100vh' }}>Selecione uma empresa no topo.</div>
 
   return (
@@ -247,6 +358,95 @@ export default function ContratosPage() {
             ...(kpis.semGe > 0 ? [{ rotulo: 'Sem contrato na GE', valor: String(kpis.semGe), ajudaChave: 'pm.contratos.kpi_sem_ge' }] : []),
           ]}
         />
+
+        {/* tela 102 · req 724550c6 — fronteira P&M × GE na tela de Fees (mesmo padrão de #8214/#8223):
+            a tela diz o que é produção (P&M) e o que é faturamento/cobrança (GE), para não confundir o
+            fee (contrato recorrente na GE) com a produção que ele paga. Nenhum número muda nem o dinheiro
+            se move aqui. RD-106: tinta do token sobre a superfície, sem hex. RD-95: "?" com texto do banco. */}
+        <div style={{ margin: '0 0 12px', border: `1px solid ${BORDA}`, borderLeft: `3px solid ${DOURADO}`, borderRadius: 'var(--ps-raio-cartao, 12px)', background: 'var(--ps-superficie)', padding: '10px 12px' }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: 'var(--ps-texto)', marginBottom: 2 }}>
+            O fee é da GE; a produção é da P&M<AjudaCampo chave="pm.contratos.fronteira_ge" />
+          </div>
+          <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>
+            O <strong>fee</strong> (contrato recorrente e a <strong>cobrança</strong> ao cliente) nasce e é faturado na <strong>Gestão Empresarial</strong>. Aqui na P&M você acompanha a <strong>produção</strong> de cada fee — Briefing → Planejamento do mês → Jobs, contratado × realizado. O MRR mostrado é o valor do contrato na GE (leitura), não é cobrado por esta tela.
+          </div>
+        </div>
+
+        {/* tela 124 · req 2f0014b0 · Modelo pronto de contrato escolhido na Cobrança: ponto de partida read-only com as
+            cláusulas prontas (o dado CARREGA para cá) + atalho para elaborar o contrato na Gestão Empresarial. Como o
+            contrato de fee nasce na GE, o modelo não cria nada aqui — ele mostra o que copiar. Dispensável (X). RD-106:
+            tinta do token destaque sobre a superfície, ícone do kit (sem emoji), sem hex. RD-95: "?" com texto do banco. */}
+        {modeloPartida && (
+          <div data-testid="contrato-modelo-partida" role="status" style={{ display: 'flex', alignItems: 'flex-start', gap: 10, margin: '0 0 12px', padding: '12px 14px', background: 'color-mix(in srgb, var(--ps-destaque) 10%, var(--ps-superficie))', border: `1px solid ${DOURADO}`, borderRadius: 12 }}>
+            <FileText size={18} strokeWidth={1.9} color={DOURADO} aria-hidden style={{ flexShrink: 0, marginTop: 1 }} />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: ESPRESSO }}>
+                Modelo de contrato escolhido: {modeloPartida.nome}
+                <AjudaCampo chave="pm.contratos.modelo_partida" />
+              </div>
+              <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 2 }}>
+                {modeloPartida.descricao || 'Ponto de partida pronto. Use estas cláusulas ao elaborar o contrato de fee na Gestão Empresarial.'}
+              </div>
+              {modeloPartida.clausulas.length > 0 && (
+                <ul style={{ margin: '8px 0 0', paddingLeft: 18, fontSize: 'var(--ps-fs-xs, 12px)', color: ESPRESSO, display: 'grid', gap: 4 }}>
+                  {modeloPartida.clausulas.map((cl, i) => (
+                    <li key={i}><b>{cl.titulo}</b>{cl.texto ? <span style={{ color: TEXTM }}>: {cl.texto}</span> : null}</li>
+                  ))}
+                </ul>
+              )}
+              <a href="/dashboard/contratos?tab=fee" style={{ display: 'inline-block', marginTop: 10, background: DOURADO, color: 'var(--ps-superficie)', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, textDecoration: 'none', padding: '8px 14px', borderRadius: 8 }}>
+                Elaborar contrato de fee com este modelo →
+              </a>
+            </div>
+            <button type="button" onClick={() => setModeloPartida(null)} aria-label="Dispensar o modelo de partida" style={{ flexShrink: 0, background: 'none', border: 'none', cursor: 'pointer', color: TEXTM, padding: 2, lineHeight: 0 }}>
+              <X size={16} strokeWidth={2} aria-hidden />
+            </button>
+          </div>
+        )}
+
+        {/* Alerta de estouro do retainer no mês (tela 113 · retainer) — destaque read-only acima da lista: quais fees já
+            passaram do contratado, para o gestor renegociar/cobrar o excedente antes de fechar o mês. Cor do token
+            vermelho sobre a superfície (RD-106, sem hex). Avisa, não bloqueia. Reusa a ajuda da Queima do mês. */}
+        {!loading && estouro.fees.length > 0 && (
+          <div data-testid="fees-estouro-alerta" role="status" style={{ display: 'flex', alignItems: 'flex-start', gap: 10, margin: '0 0 12px', padding: '10px 14px', background: 'color-mix(in srgb, var(--ps-vermelho) 12%, var(--ps-superficie))', border: `1px solid ${RED}`, borderRadius: 12 }}>
+            <AlertTriangle size={18} strokeWidth={1.9} color={RED} aria-hidden style={{ flexShrink: 0, marginTop: 1 }} />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: ESPRESSO }}>
+                {estouro.fees.length === 1 ? '1 fee estourou o contratado neste mês' : `${estouro.fees.length} fees estouraram o contratado neste mês`}
+                {estouro.itens > 0 ? ` · ${estouro.itens} ${estouro.itens === 1 ? 'item' : 'itens'} além do contrato` : ''}
+                <AjudaCampo chave="pm.contratos.fee_queima" />
+              </div>
+              <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 2 }}>
+                {estouro.fees.map((c) => c.cliente_nome).join(' · ')}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Divergência #3 (CEO 04/12): contrato ATIVO na GE sem fee vinculado aqui — não pode sumir. Aviso read-only
+            com a ação de vincular (abre a aba de fee na Gestão Empresarial). Cor do token âmbar sobre a superfície
+            (RD-106, sem hex). Avisa, não bloqueia. */}
+        {!loading && orfaosGe.length > 0 && (
+          <div data-testid="ge-sem-fee-alerta" role="status" style={{ display: 'flex', alignItems: 'flex-start', gap: 10, margin: '0 0 12px', padding: '10px 14px', background: 'color-mix(in srgb, var(--ps-amarelo) 12%, var(--ps-superficie))', border: `1px solid ${AMBER}`, borderRadius: 12 }}>
+            <AlertTriangle size={18} strokeWidth={1.9} color={AMBER} aria-hidden style={{ flexShrink: 0, marginTop: 1 }} />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: ESPRESSO }}>
+                {orfaosGe.length === 1 ? '1 contrato ativo na Gestão Empresarial ainda sem fee aqui' : `${orfaosGe.length} contratos ativos na Gestão Empresarial ainda sem fee aqui`}
+                <AjudaCampo chave="pm.contratos.ge_sem_fee" />
+              </div>
+              <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 4, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {orfaosGe.map((g) => (
+                  <div key={g.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                    <span style={{ fontWeight: 700, color: ESPRESSO }}>{g.numero ?? 'contrato'}</span>
+                    <span>{g.cliente_nome ?? '—'}{g.valor_atual != null ? ` · ${brl(Number(g.valor_atual))}/mês` : ''}</span>
+                    {!g.cliente_id && <span style={{ fontWeight: 700, color: AMBER }}>sem cliente vinculado</span>}
+                    <a href="/dashboard/contratos?tab=fee" style={{ fontWeight: 700, color: DOURADO, textDecoration: 'none' }}>Vincular →</a>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
 
         {loading ? <div style={{ padding: 40, textAlign: 'center', color: TEXTM }}>Carregando…</div>
           : contratos.length === 0 ? (
@@ -323,6 +523,20 @@ export default function ContratosPage() {
                       </span>
                       <span style={{ display: 'inline-flex', alignItems: 'center' }}><button onClick={() => setEditEscopo(c)} style={btnSec}>Editar escopo</button><AjudaCampo chave="pm.contratos.acao_editar_escopo" /></span>
                       <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: ESPRESSO, background: stCfg(c.status).cor, padding: '3px 10px', borderRadius: 999 }}>{stCfg(c.status).l}</span>
+                      {c.erp_contrato_id && (() => {
+                        const a = assinaturas[c.erp_contrato_id] ?? null
+                        const cfg = sigCfg(a?.status ?? null)
+                        const quando = a?.status === 'assinado' ? a?.concluido_em : a?.criado_em
+                        return (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }} data-testid="contrato-assinatura">
+                            <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, color: cfg.cor, background: `color-mix(in srgb, ${cfg.cor} 16%, var(--ps-superficie))`, border: `1px solid ${cfg.cor}`, borderRadius: 999, padding: '3px 10px' }}>
+                              {a?.status === 'assinado' ? <CheckCircle2 size={12} strokeWidth={1.75} aria-hidden style={{ display: 'inline', verticalAlign: '-2px', marginRight: 4 }} /> : null}
+                              {cfg.l}{quando ? ` · ${dmy(quando)}` : ''}
+                            </span>
+                            <AjudaCampo chave="pm.contratos.assinatura_status" />
+                          </span>
+                        )
+                      })()}
                       <span style={{ display: 'inline-flex', alignItems: 'center' }}>
                         {c.status === 'ativo' ? <button onClick={() => mudarStatus(c, 'suspenso')} style={btnSec}>Suspender</button>
                           : c.status === 'suspenso' ? <button onClick={() => mudarStatus(c, 'ativo')} style={btnOk}>Reativar</button>
@@ -338,6 +552,7 @@ export default function ContratosPage() {
                         ? <CheckCircle2 size={14} style={{ color: GREEN, flexShrink: 0 }} aria-label="feito" />
                         : <Circle size={14} style={{ color: TEXTM, flexShrink: 0 }} aria-label="pendente" />
                       const q = queima[c.contrato_id]
+                      const rv = rollover[c.contrato_id]
                       return (
                         <>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10, alignItems: 'center' }} data-testid="fee-esteira">
@@ -358,6 +573,22 @@ export default function ContratosPage() {
                             <button onClick={() => toggle(c.contrato_id)} style={{ border: 'none', background: 'none', color: DOURADO, fontWeight: 700, cursor: 'pointer', fontSize: 'var(--ps-fs-xs, 12px)', marginLeft: 4 }} data-testid="fee-jobs-mes">{es.jobsMes} {es.jobsMes === 1 ? 'job' : 'jobs'} · ver contratado × realizado</button>
                           </div>
                         </div>
+                        {(() => {
+                          // Lembrete de faturar (tela 113 · req 79d9b0b6): avisa quando o fee recorrente ativo ainda NÃO
+                          // tem a cobrança da competência atual (ou a última foi estornada). Só leitura — não lança nada;
+                          // o lançamento segue pela via da GE. Cor pelo semáforo (token âmbar), sem hex. Só aparece quando falta.
+                          const lf = lembrete[c.contrato_id]
+                          if (!lf || !lf.precisa_faturar) return null
+                          const compAtual = lf.competencia_atual ? rotuloMes(lf.competencia_atual.slice(0, 7)) : ''
+                          const ult = lf.ult_comp_faturada ? rotuloMes(lf.ult_comp_faturada.slice(0, 7)) : null
+                          return (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, flexWrap: 'wrap' }} data-testid="fee-lembrete-faturar">
+                              <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: TEXTM, textTransform: 'uppercase', letterSpacing: 0.3 }}>Falta faturar<AjudaCampo chave="pm.fees.lembrete_faturar" /></span>
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: AMBER, background: 'color-mix(in srgb, var(--ps-amarelo) 16%, var(--ps-superficie))', border: `1px solid ${AMBER}`, borderRadius: 999, padding: '3px 10px' }}><AlertTriangle size={13} aria-hidden style={{ flexShrink: 0 }} />{compAtual ? `cobrança de ${compAtual} não lançada` : 'cobrança do mês não lançada'}</span>
+                              <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>{ult ? `última faturada: ${ult}` : 'nunca faturado'}{lf.fee_mensal ? ` · ${brl(lf.fee_mensal)}/mês` : ''}</span>
+                            </div>
+                          )
+                        })()}
                         {q && q.n_itens_limite > 0 && (() => {
                           // Selo read-only da QUEIMA do retainer no mês (tela 113). Cor pelo semáforo (token), sem hex.
                           const pct = q.pct ?? 0
@@ -374,6 +605,15 @@ export default function ContratosPage() {
                             </div>
                           )
                         })()}
+                        {rv && rv.tem_rollover && rv.saldo_rollover > 0 && (
+                          // Selo read-only do SALDO QUE ROLOU do período anterior (tela 113 · req 79d9b0b6). Cor pelo
+                          // token de destaque (RD-106, sem hex). Só leitura — informa o saldo não usado que soma ao mês.
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, flexWrap: 'wrap' }} data-testid="fee-rollover">
+                            <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: TEXTM, textTransform: 'uppercase', letterSpacing: 0.3 }}>Saldo que rolou<AjudaCampo chave="pm.fees.rollover_saldo" /></span>
+                            <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: DOURADO, background: 'color-mix(in srgb, var(--ps-destaque) 16%, var(--ps-superficie))', border: `1px solid ${DOURADO}`, borderRadius: 999, padding: '3px 10px', fontVariantNumeric: 'tabular-nums' }}>+{rv.saldo_rollover} {rv.saldo_rollover === 1 ? 'item' : 'itens'}</span>
+                            <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>do período anterior: {rv.usado_ant} de {rv.contratado_ant} usados</span>
+                          </div>
+                        )}
                         </>
                       )
                     })()}
@@ -445,6 +685,8 @@ function EscopoModal({ contrato, servicos, onClose, onChanged, onToast }: { cont
   // valor_unitario é relido do item e reenviado para NÃO zerar o valor extraído do contrato (a RPC grava NULL
   // quando a chave não vem no payload). RLS do item já restringe por company_id.
   const [editId, setEditId] = useState<string | null>(null); const [valorUnit, setValorUnit] = useState('')
+  // RD-106: confirmação de exclusão por modal do kit (nada de window.confirm). Guarda o item a excluir.
+  const [confirmarItem, setConfirmarItem] = useState<string | null>(null)
 
   const load = async () => {
     setLoading(true)
@@ -475,8 +717,11 @@ function EscopoModal({ contrato, servicos, onClose, onChanged, onToast }: { cont
     setEditId(null); setValorUnit('')
     setNovo({ servico_id: '', tipo_servico: '', quantidade_contratada: '', unidade: '', periodicidade: 'mensal' }); onToast(eraEdicao ? 'Item ALTERADO.' : 'Item adicionado.'); void load(); onChanged()
   }
-  async function excluir(item_id: string) {
-    if (!confirm('Excluir este item do escopo?\n\nEle sai da lista e fica o registro de quem e quando (auditoria). Dá para desfazer.')) return
+  // O botão "excluir" só abre o modal de confirmação; a exclusão de fato (com desfazer) roda ao confirmar.
+  // Mesmo padrão aprovado em pm/comissao (RD-106: sem window.confirm/alert/prompt).
+  function excluir(item_id: string) { setConfirmarItem(item_id) }
+  async function confirmarExclusao(item_id: string) {
+    setConfirmarItem(null)
     const { data: { user } } = await supabase.auth.getUser()
     const { data } = await supabase.rpc('fn_agency_contrato_item_excluir', { p_item_id: item_id, p_user: user?.id ?? null })
     if ((data as { ok?: boolean } | null)?.ok) { setDesfazer(item_id); onToast('Item EXCLUÍDO.'); void load(); onChanged() }
@@ -573,6 +818,17 @@ function EscopoModal({ contrato, servicos, onClose, onChanged, onToast }: { cont
           <AjudaCampo chave="pm.contratos.escopo_adicionar" alinhar="fim" />
         </div>
       </div>
+      {confirmarItem && (
+        <Modal titulo="Excluir item do escopo" onClose={() => setConfirmarItem(null)}>
+          <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, margin: 0 }}>
+            O item sai da lista e fica o registro de quem excluiu e quando (auditoria). Dá para desfazer logo depois.
+          </p>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
+            <button onClick={() => setConfirmarItem(null)} style={btnSec}>Cancelar</button>
+            <button onClick={() => void confirmarExclusao(confirmarItem)} data-testid="contrato-escopo-excluir-confirmar" style={{ ...btnOk, border: 'none', background: RED, color: 'var(--ps-superficie)', fontWeight: 700 }}>Excluir item</button>
+          </div>
+        </Modal>
+      )}
     </Modal>
   )
 }

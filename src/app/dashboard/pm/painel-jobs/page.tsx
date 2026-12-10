@@ -4,20 +4,21 @@
 // Job parado há mais de 180 dias e não concluído = "Encerrado (legado)", fora dos números (decisão CEO 05/10).
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { BarChart3, Filter, Save, Trash2, FileDown, FileSpreadsheet, Sparkles } from "lucide-react";
+import { Filter, Save, Trash2, FileDown, FileSpreadsheet, Sparkles } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis } from "recharts";
 import { supabase } from "@/lib/supabase";
 import { useCompanyIds } from "@/lib/useCompanyIds";
 import EmpresaNaoResolvida from "@/components/pm/EmpresaNaoResolvida";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
+import { PaginaPremium } from "@/components/comum/PaginaPremium"; // kit RD-106 — casco único da tela (largura/fundo/cabeçalho)
 import { FaixaKpi } from "@/components/comum/FaixaKpi"; // kit RD-106 — faixa de indicadores (tokens --ps-*)
 import { CardGrafico } from "@/components/comum/CardGrafico"; // kit RD-106 — casco de gráfico (título + "?" + altura + vazio)
 import { corSerie } from "@/theme/grafico-tema"; // cores das séries pelos tokens --ps-grafico-1..8 (nunca hex solto)
 import { erroAmigavel } from "@/lib/erroAmigavel";
 import { exportarPDF, type Coluna } from "@/lib/export/relatorioLista";
 import {
-  CABECALHO_FLUXO, SITUACOES, contarFiltroPainel, filtrarJobs, graficos, indicadores, legado, limparFiltroPainel, linhaParaArray, linhasFluxo, resumoParaIA,
-  type Barra, type FiltroPainel, type Hora, type JobPainel, type LinhaFluxo, type Nomes, type Rodada, type TempoPadrao,
+  CABECALHO_FLUXO, SITUACOES, SAUDE, contarFiltroPainel, filtrarJobs, graficos, indicadores, legado, limparFiltroPainel, linhaParaArray, linhasFluxo, resumoParaIA, saudeDoJob, saudePortfolio,
+  type Barra, type FiltroPainel, type Hora, type JobPainel, type LinhaFluxo, type Nomes, type Rodada, type SaudeChave, type TempoPadrao,
 } from "@/lib/pm/painel";
 
 type Nome = { id: string; nome: string };
@@ -41,6 +42,9 @@ const COLUNAS_PDF: Coluna<LinhaFluxo>[] = CABECALHO_FLUXO.map((header, i) => ({
   header, get: (l: LinhaFluxo) => linhaParaArray(l)[i], peso: i === 1 ? 3 : i === 2 || i === 3 ? 2 : 1, align: i >= 6 ? "right" as const : "left" as const,
 }));
 const fmt = (n: number | null, suf = "") => (n === null ? "—" : `${n.toLocaleString("pt-BR")}${suf}`);
+// Cor de cada situação da saúde — só tokens do padrão de tela (RD-106, sem hex cravado).
+const SAUDE_COR: Record<SaudeChave, string> = { no_prazo: "var(--ps-verde)", em_risco: "var(--ps-amarelo)", estourado: "var(--ps-vermelho)" };
+const SAUDE_ROTULO: Record<SaudeChave, string> = { no_prazo: "No prazo", em_risco: "Em risco", estourado: "Estourado" };
 
 function Multi({ valor, opcoes, onChange }: { valor?: string[]; opcoes: Nome[]; onChange: (v: string[]) => void }) {
   // RD-95: a ajuda ("?") deste controle vem do rótulo ao lado — cada uso traz <AjudaCampo> no <label> do filtro.
@@ -92,6 +96,7 @@ export default function PainelJobsPage() {
   const [avisoIA, setAvisoIA] = useState<string | null>(null);
   const [gerando, setGerando] = useState(false);
   const [gerandoPdf, setGerandoPdf] = useState(false);
+  const [saudeFiltro, setSaudeFiltro] = useState<SaudeChave | null>(null);
 
   const carregarOpcoes = useCallback(async () => {
     if (!empresa) return;
@@ -144,6 +149,12 @@ export default function PainelJobsPage() {
   const rodadasVis = useMemo(() => rodadas.filter((r) => ids.has(r.job_id)), [rodadas, ids]);
   const ind = useMemo(() => indicadores(visiveis, rodadasVis, horas), [visiveis, rodadasVis, horas]);
   const gr = useMemo(() => graficos(visiveis, rodadasVis, horas, nomes), [visiveis, rodadasVis, horas, nomes]);
+  const saude = useMemo(() => saudePortfolio(visiveis, nomes), [visiveis, nomes]);
+  // "por projeto": as entregas abertas com saúde, narradas pelo chip selecionado (ou todas).
+  const saudeJobs = useMemo(
+    () => visiveis.map((j) => ({ j, s: saudeDoJob(j) })).filter((x) => x.s !== null && (!saudeFiltro || x.s === saudeFiltro)),
+    [visiveis, saudeFiltro],
+  );
   const fluxo = useMemo(() => linhasFluxo(visiveis, rodadasVis, nomes, horas, undefined, tempos), [visiveis, rodadasVis, nomes, horas, tempos]);
   const nLegado = useMemo(() => jobs.filter((j) => legado(j)).length, [jobs]);
   const nFiltros = contarFiltroPainel(filtro);
@@ -211,26 +222,22 @@ export default function PainelJobsPage() {
   ];
 
   return (
-    <div className="min-h-screen bg-[var(--ps-fundo)] px-4 py-6 text-[color:var(--ps-estrutura)] print:bg-white">
-      <div className="mx-auto" style={{ maxWidth: 'var(--ps-pagina-max, 1440px)' }}>
-        <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <div className="text-[length:var(--ps-fs-xs)] font-bold uppercase tracking-widest text-[color:var(--ps-destaque)]">P&amp;M · Relatórios</div>
-            <h1 className="flex items-center gap-2 text-[length:var(--ps-fs-xl)] font-bold"><BarChart3 size={24} /> Painel de Jobs</h1>
-            <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">{ind.total} jobs no filtro{nLegado > 0 && !filtro.incluir_legado ? ` · ${nLegado} encerrados (legado) fora dos números` : ""}</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 print:hidden">
-            <button onClick={() => setFiltroAberto((v) => !v)} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 text-[length:var(--ps-fs-sm)]"><Filter size={14} /> Filtro{nFiltros ? ` (${nFiltros})` : ""}</button>
-            <AjudaCampo chave="pm.painel_jobs.acao_filtro" />
-            <button onClick={excel} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 text-[length:var(--ps-fs-sm)]"><FileSpreadsheet size={14} /> Excel</button>
-            <AjudaCampo chave="pm.painel_jobs.acao_excel" />
-            <button onClick={pdf} disabled={gerandoPdf} data-testid="painel-pdf" className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 text-[length:var(--ps-fs-sm)] disabled:opacity-50"><FileDown size={14} /> {gerandoPdf ? "Gerando…" : "PDF"}</button>
-            <AjudaCampo chave="pm.painel_jobs.acao_pdf" />
-            <button onClick={gerarInsights} disabled={gerando || ind.total === 0} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[var(--ps-estrutura)] px-3 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-contraste)] disabled:opacity-50"><Sparkles size={14} /> {gerando ? "Analisando…" : "Insights com IA"}</button>
-            <AjudaCampo chave="pm.painel_jobs.acao_insights" />
-          </div>
-        </header>
-
+    <PaginaPremium
+      titulo="Painel de Jobs"
+      subtitulo={`${ind.total} jobs no filtro${nLegado > 0 && !filtro.incluir_legado ? ` · ${nLegado} encerrados (legado) fora dos números` : ""}`}
+      acaoPrincipal={(
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
+          <button onClick={() => setFiltroAberto((v) => !v)} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 text-[length:var(--ps-fs-sm)]"><Filter size={14} /> Filtro{nFiltros ? ` (${nFiltros})` : ""}</button>
+          <AjudaCampo chave="pm.painel_jobs.acao_filtro" />
+          <button onClick={excel} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 text-[length:var(--ps-fs-sm)]"><FileSpreadsheet size={14} /> Excel</button>
+          <AjudaCampo chave="pm.painel_jobs.acao_excel" />
+          <button onClick={pdf} disabled={gerandoPdf} data-testid="painel-pdf" className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 text-[length:var(--ps-fs-sm)] disabled:opacity-50"><FileDown size={14} /> {gerandoPdf ? "Gerando…" : "PDF"}</button>
+          <AjudaCampo chave="pm.painel_jobs.acao_pdf" />
+          <button onClick={gerarInsights} disabled={gerando || ind.total === 0} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[var(--ps-estrutura)] px-3 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-contraste)] disabled:opacity-50"><Sparkles size={14} /> {gerando ? "Analisando…" : "Insights com IA"}</button>
+          <AjudaCampo chave="pm.painel_jobs.acao_insights" />
+        </div>
+      )}
+    >
         {erro && <div className="mb-3 rounded-lg border border-[color:var(--ps-vermelho)] bg-[var(--ps-superficie)] p-3 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-vermelho)]">{erro}</div>}
         {/* RD-51 (Pdois 07/10): número zerado nunca calado — diz se a empresa não tem job ou se o filtro esconde todos */}
         {!carregando && !erro && jobs.length === 0 && (
@@ -296,6 +303,104 @@ export default function PainelJobsPage() {
           <>
             {/* RD-106: os 6 indicadores no kit FaixaKpi (tokens --ps-*). Os valores vêm de indicadores() inalterado. */}
             <FaixaKpi itens={cartoes.map((c) => ({ rotulo: c.r, valor: c.v, apoio: c.d, ajudaChave: c.a }))} />
+
+            {/* Portfólio — saúde das entregas abertas, consolidada por cliente e por projeto (e62bc8b6). */}
+            <section className={cartao + " mt-4 mb-4"}>
+              <h2 className="mb-2 flex items-center gap-1 text-[length:var(--ps-fs-sm)] font-semibold">
+                Portfólio — saúde das entregas<AjudaCampo chave="pm.painel_jobs.saude_portfolio" />
+              </h2>
+              {/* Contagem + filtro: cada chip filtra a lista por projeto; "Todas" limpa. */}
+              <div className="mb-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSaudeFiltro(null)}
+                  aria-pressed={saudeFiltro === null}
+                  className="rounded-full border px-3 py-1 text-[length:var(--ps-fs-xs)] font-semibold"
+                  style={{ borderColor: "var(--ps-borda)", background: saudeFiltro === null ? "color-mix(in srgb, var(--ps-texto) 8%, transparent)" : "transparent", color: "var(--ps-texto)" }}
+                >
+                  Todas ({saude.total.total})
+                </button>
+                {SAUDE.map((s) => {
+                  const cor = SAUDE_COR[s.v];
+                  const ativo = saudeFiltro === s.v;
+                  return (
+                    <button
+                      key={s.v}
+                      type="button"
+                      onClick={() => setSaudeFiltro(ativo ? null : s.v)}
+                      aria-pressed={ativo}
+                      className="rounded-full border px-3 py-1 text-[length:var(--ps-fs-xs)] font-semibold"
+                      style={{ borderColor: cor, borderWidth: ativo ? 2 : 1, background: `color-mix(in srgb, ${cor} ${ativo ? 22 : 12}%, transparent)`, color: "var(--ps-texto)" }}
+                    >
+                      {s.l} ({saude.total[s.v]})
+                    </button>
+                  );
+                })}
+                {saude.total.sem_prazo > 0 && (
+                  <span className="rounded-full border px-3 py-1 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]" style={{ borderColor: "var(--ps-borda)" }}>
+                    Sem prazo ({saude.total.sem_prazo})
+                  </span>
+                )}
+              </div>
+
+              {saude.total.total === 0 && saude.total.sem_prazo === 0 ? (
+                <p className="py-6 text-center text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Nenhuma entrega aberta no filtro. Dê um prazo aos jobs para acompanhar a saúde.</p>
+              ) : (
+                <div className="grid gap-4 lg:grid-cols-2">
+                  {/* Por cliente */}
+                  <div className="overflow-x-auto">
+                    <h3 className="mb-1 text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-wider text-[color:var(--ps-texto-suave)]">Por cliente</h3>
+                    <table className="w-full text-[length:var(--ps-fs-sm)]">
+                      <thead>
+                        <tr className="text-left text-[color:var(--ps-texto-suave)]">
+                          <th className="py-1 pr-2 font-semibold">Cliente</th>
+                          <th className="py-1 px-2 text-right font-semibold">No prazo</th>
+                          <th className="py-1 px-2 text-right font-semibold">Em risco</th>
+                          <th className="py-1 px-2 text-right font-semibold">Estourado</th>
+                          <th className="py-1 pl-2 text-right font-semibold">Total</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {saude.porCliente.length === 0 ? (
+                          <tr><td colSpan={5} className="py-3 text-[color:var(--ps-texto-suave)]">Sem entregas com prazo no filtro.</td></tr>
+                        ) : saude.porCliente.map((l) => (
+                          <tr key={l.chave ?? "sem"} className="border-t border-[color:var(--ps-borda)]">
+                            <td className="py-1 pr-2">{l.nome}</td>
+                            <td className="py-1 px-2 text-right tabular-nums">{l.no_prazo || "—"}</td>
+                            <td className="py-1 px-2 text-right tabular-nums" style={{ color: l.em_risco ? SAUDE_COR.em_risco : undefined }}>{l.em_risco || "—"}</td>
+                            <td className="py-1 px-2 text-right tabular-nums" style={{ color: l.estourado ? SAUDE_COR.estourado : undefined }}>{l.estourado || "—"}</td>
+                            <td className="py-1 pl-2 text-right font-semibold tabular-nums">{l.total}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Por projeto (job), narrado pelo chip selecionado */}
+                  <div>
+                    <h3 className="mb-1 text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-wider text-[color:var(--ps-texto-suave)]">
+                      Por projeto{saudeFiltro ? ` · ${SAUDE_ROTULO[saudeFiltro]}` : ""} ({saudeJobs.length})
+                    </h3>
+                    {saudeJobs.length === 0 ? (
+                      <p className="py-3 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Nenhuma entrega nesta situação.</p>
+                    ) : (
+                      <ul className="max-h-72 space-y-1 overflow-y-auto">
+                        {saudeJobs.map(({ j, s }) => (
+                          <li key={j.id} className="flex items-center justify-between gap-2 border-b border-[color:var(--ps-borda)] py-1 text-[length:var(--ps-fs-sm)]">
+                            <span className="min-w-0 flex-1 truncate" title={j.titulo ?? ""}>
+                              <span className="text-[color:var(--ps-texto-suave)]">{j.cliente_id ? nomes.clientes[j.cliente_id] ?? "Sem cliente" : "Sem cliente"} · </span>
+                              {j.titulo ?? "(sem título)"}
+                            </span>
+                            <span className="shrink-0 text-[color:var(--ps-texto-suave)] tabular-nums">{j.data_prazo ? j.data_prazo.slice(8, 10) + "/" + j.data_prazo.slice(5, 7) : "—"}</span>
+                            <span className="shrink-0 rounded-full px-2 py-0.5 text-[length:var(--ps-fs-xs)] font-semibold" style={{ background: `color-mix(in srgb, ${SAUDE_COR[s!]} 16%, transparent)`, color: "var(--ps-texto)" }}>{SAUDE_ROTULO[s!]}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+              )}
+            </section>
 
             {(insights || avisoIA) && (
               <section className={cartao + " mb-4 border-[color:var(--ps-destaque)]"}>
@@ -366,7 +471,6 @@ export default function PainelJobsPage() {
             </section>
           </>
         )}
-      </div>
-    </div>
+    </PaginaPremium>
   );
 }

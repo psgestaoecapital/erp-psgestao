@@ -9,12 +9,17 @@ import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { supabase } from "@/lib/supabase";
 import { registrarSessaoIA } from "@/lib/pm/registrarSessaoIA";
 import { STATUS_POST, dataBR, deInputLocal, paraInputLocal, prazoDoPost, redesInvalidas, type StatusPost } from "@/lib/pm/social";
+// Conferência da peça contra o BRIEFING do job (tela 131 · req 6ba6fc1f · fatia 3): regras PURAS, sem rede nem custo.
+// Já usadas na fila de aprovação; aqui o composer ("conferir peça antes do cliente") ganha a mesma conferência.
+import { conferirPecaContraBriefing, type BriefingPeca } from "@/lib/pm/conferePeca";
 
 export type LegendaRede = { texto: string; hashtags: string };
 export type Post = {
   id: string; planejamento_id: string; cliente_id: string; assunto: string; publicar_em: string | null; redes: string[];
   servico_id: string | null; arte: string | null; texto_arte: string | null; legenda: string | null; hashtags: string | null;
   responsavel_id: string | null; status: StatusPost; job_id: string | null; ordem: number;
+  // Tela 132: link ao vivo da publicação (colado à mão enquanto não há API oficial conectada — RD-42) e quando foi publicado.
+  link_publicado?: string | null; publicado_em?: string | null;
   // legendas por rede geradas pela IA (PRIORIDADE 04/07 · fatia 2): ficam salvas no post para não se perderem ao fechar
   legendas_por_rede?: Record<string, LegendaRede> | null;
 };
@@ -55,12 +60,15 @@ export function PostForm({ inicial, redes, pecas, usuarios, busy, erro, companyI
   const [apontamentos, setApontamentos] = useState<Apontamento[] | null>(null);
   const [conferindo, setConferindo] = useState(false);
   const [avisoConf, setAvisoConf] = useState<string | null>(null);
+  // Aviso do BRIEFING (fatia 3): estado honesto (CEO 01/12 — todo aviso diz POR QUE) quando não há job/briefing para
+  // conferir contra; nesse caso a conferência contra o briefing fica de fora e vale só a do kit da marca.
+  const [avisoBrief, setAvisoBrief] = useState<string | null>(null);
   const textoDaPeca = `${(f.legenda ?? "").trim()} ${(f.hashtags ?? "").trim()}`.trim();
   const podeConferir = !!companyId && !!clienteId && textoDaPeca.length > 0;
 
   async function conferirPeca() {
     if (!companyId || !clienteId || conferindo || !textoDaPeca) return;
-    setConferindo(true); setAvisoConf(null); setApontamentos(null);
+    setConferindo(true); setAvisoConf(null); setAvisoBrief(null); setApontamentos(null);
     const inicio = new Date().toISOString(); // sessão de IA da conferência (a9d6ca83): início → fim vira hora do job
     try {
       const { data: sess } = await supabase.auth.getSession();
@@ -78,6 +86,22 @@ export function PostForm({ inicial, redes, pecas, usuarios, busy, erro, companyI
       const lista: Apontamento[] = [...(det.apontamentos ?? [])];
       if (ort?.ok) lista.push(...(ort.apontamentos ?? []));
       else if (ort?.aviso) setAvisoConf(ort.aviso);
+      // Fatia 3 (req 6ba6fc1f): conferir a peça também contra o BRIEFING do job — determinístico, sem custo. Quando o
+      // post já é um job com briefing, lê o briefing (RLS por empresa) e junta à MESMA lista do que corrigir. Estado
+      // honesto quando não há job/briefing: a conferência contra o briefing fica de fora (vale só o kit da marca).
+      if (f.job_id) {
+        const { data: job } = await supabase.from("agency_jobs").select("briefing_id").eq("id", f.job_id).maybeSingle();
+        const briefId = (job as { briefing_id?: string | null } | null)?.briefing_id ?? null;
+        if (briefId) {
+          const { data: brief } = await supabase.from("agency_briefings").select("titulo, objetivo, publico_alvo, descricao").eq("id", briefId).maybeSingle();
+          if (brief) lista.push(...conferirPecaContraBriefing(textoDaPeca, brief as BriefingPeca));
+          else setAvisoBrief("O briefing do job não pôde ser lido agora — a conferência contra o briefing ficou de fora; vale a do kit da marca.");
+        } else {
+          setAvisoBrief("Este job ainda não tem briefing — a conferência contra o briefing fica de fora; vale só a do kit da marca.");
+        }
+      } else {
+        setAvisoBrief("Gere o job deste post para conferir a peça também contra o briefing; por ora vale só o kit da marca.");
+      }
       setApontamentos(lista);
       // registra o tempo da conferência no job (só quando há job; fire-and-forget, nunca atrapalha)
       if (companyId && f.job_id) void registrarSessaoIA({ companyId, jobId: f.job_id, tipo: "conferencia", inicioEm: inicio, fimEm: new Date().toISOString() });
@@ -256,14 +280,15 @@ export function PostForm({ inicial, redes, pecas, usuarios, busy, erro, companyI
                     <ListChecks size={13} /> {conferindo ? "Conferindo…" : "Conferir peça"}
                   </button>
                 </div>
-                <p className="mt-1 text-[11.5px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_55%,transparent)]">Confere ortografia, termos proibidos/obrigatórios da marca e dado pessoal na legenda. A lista é só um aviso — você decide o que corrigir.</p>
+                <p className="mt-1 text-[11.5px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_55%,transparent)]">Confere ortografia, termos proibidos/obrigatórios da marca, dado pessoal e a aderência ao briefing do job na legenda. A lista é só um aviso — você decide o que corrigir.</p>
                 {avisoConf && <div className="mt-2 rounded-lg border border-[color-mix(in_srgb,var(--ps-destaque,#C8941A)_30%,transparent)] bg-[#FFF8E7] px-2.5 py-1.5 text-[12px] text-[#6B4A0E]" data-testid="post-conferir-aviso">{avisoConf}</div>}
+                {avisoBrief && <div className="mt-2 rounded-lg border border-[color-mix(in_srgb,var(--ps-destaque,#C8941A)_30%,transparent)] bg-[#FFF8E7] px-2.5 py-1.5 text-[12px] text-[#6B4A0E]" data-testid="post-conferir-aviso-briefing">{avisoBrief}</div>}
                 {apontamentos && (apontamentos.length === 0
                   ? <div className="mt-2 rounded-lg border border-[#2F5A1F]/25 bg-[#EDF5E8] px-2.5 py-1.5 text-[12px] text-[#2F5A1F]" data-testid="post-conferir-ok">Nada a corrigir no texto — a peça está pronta para seguir.</div>
                   : <ul className="mt-2 space-y-1.5" data-testid="post-conferir-lista">
                       {apontamentos.map((a, i) => (
                         <li key={i} className="flex items-start gap-2 rounded-lg border border-[#791F1F]/20 bg-[#FBEAEA] px-2.5 py-1.5 text-[12px] text-[#791F1F]" data-testid="post-conferir-item">
-                          <span className="mt-[2px] text-[10px] font-semibold uppercase tracking-[0.08em] text-[#791F1F]/70">{a.tipo === "ortografia" ? "escrita" : a.tipo === "termo_proibido" ? "termo" : a.tipo === "termo_obrigatorio" ? "falta" : a.tipo === "dado_pessoal" ? "dado pessoal" : a.tipo}</span>
+                          <span className="mt-[2px] text-[10px] font-semibold uppercase tracking-[0.08em] text-[#791F1F]/70">{a.tipo === "ortografia" ? "escrita" : a.tipo === "termo_proibido" ? "termo" : a.tipo === "termo_obrigatorio" ? "falta" : a.tipo === "dado_pessoal" ? "dado pessoal" : a.tipo?.startsWith("briefing_") ? "briefing" : a.tipo}</span>
                           <span>{a.mensagem}</span>
                         </li>
                       ))}

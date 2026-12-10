@@ -5,23 +5,27 @@
 // Cliente unificado em erp_clientes (base mestre, regra-mãe b9333675): o picker busca erp_clientes e
 // envia erp_cliente_id; o backend resolve/cria o agency_cliente (fn_agency_cliente_resolver) e grava os
 // dois, coerentes — assim Lead → Proposta → Contrato casam pelo mesmo cliente.
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import AnexosCard, { type AnexosCardHandle } from '@/components/crm/AnexosCard'
 import ClientePickerInline from '@/components/ge/ClientePickerInline'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { StatusBadgePm } from '@/components/pm/StatusBadgePm'
+import { statusPm } from '@/lib/pmStatus'
 import Modal from '@/components/ui/Modal'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
 import { rotuloTempoPadrao, type TempoPadrao } from '@/lib/pm/painel'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
+import { EstadoVazio } from '@/components/comum/EstadosTela'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { parseNumBR } from '@/lib/num'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
-import { Receipt, Clock, ArrowRight, ArrowLeft, Check, X } from 'lucide-react'
+import { Receipt, Clock, ArrowRight, ArrowLeft, Check, X, Link2, FileDown } from 'lucide-react'
+import { exportarPDF, type Coluna } from '@/lib/export/relatorioLista'
 
 // RD-106 (CEO 28/11): paleta do chrome vinda do Padrão de Tela PS no banco (tokens --ps-*, publicados pelo
 // ThemeApplier a partir de fn_ui_padrao_vigente). Fundo branco é o padrão; semáforo (verde/vermelho) é FIXO.
@@ -89,14 +93,9 @@ const APROVAR_ERRO: Record<string, string> = {
 const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
 
-// Fundos dos selos de situação (RD-106): tinta do token do semáforo sobre a superfície — sem cor cravada.
-const STATUS: Record<string, { l: string; cor: string }> = {
-  rascunho: { l: 'Rascunho', cor: 'color-mix(in srgb, var(--ps-texto-suave) 12%, var(--ps-superficie))' },
-  enviada: { l: 'Enviada', cor: 'color-mix(in srgb, var(--ps-amarelo) 14%, var(--ps-superficie))' },
-  aprovada: { l: 'Aprovada', cor: 'color-mix(in srgb, var(--ps-verde) 14%, var(--ps-superficie))' },
-  recusada: { l: 'Recusada', cor: 'color-mix(in srgb, var(--ps-vermelho) 13%, var(--ps-superficie))' },
-}
-const stCfg = (v: string) => STATUS[v] ?? { l: v, cor: OFFWHITE }
+// Situação da proposta (req 4b99c6da · vocabulário único da P&M): o selo e o rótulo saem SEMPRE de
+// statusPm()/StatusBadgePm (espelho 1:1 de fn_pm_status_canonico), para falar o mesmo idioma de Briefings,
+// Jobs e Pauta. 'enviada' → "Aguardando aprovação", 'aprovada' → "Aprovado", 'recusada' → "Recusado".
 // etapa do PEDIDO de contrato (erp_contratos.status) para o botão "Ver pedido de contrato"
 const ETAPA_CONTRATO: Record<string, string> = {
   solicitado: 'solicitado', em_elaboracao: 'em elaboração', aguardando_info: 'aguardando info',
@@ -112,17 +111,25 @@ type Proposta = {
   titulo: string; descricao: string | null; itens: Item[] | null; valor_total: number | null
   desconto: number | null; valor_final: number | null; condicao_pagamento: string | null; status: string
   data_envio: string | null; data_aprovacao: string | null; contrato_id: string | null; created_at: string
+  validade_proposta: string | null   // tela 4 · req b12a82b1 · usado no PDF da proposta (select '*' já traz)
   erp_cliente_id: string | null; observacoes: string | null   // PM-QW #15 · usados na edição (select '*' já traz)
   lead_id: string | null   // PM-2 · proposta criada a partir do lead (CRM)
+  // Tela 4 · aceite formal do cliente por link (#7286; select '*' já traz). Quem/quando/IP têm valor legal.
+  aceite_token: string | null; aceite_por: string | null; aceite_em: string | null; aceite_ip: string | null
 }
 type ClienteOpt = { id: string; nome: string; nome_fantasia: string | null; telefone: string | null }
+// tela 4 · req ff96f033 (quote-to-cash) · MODELOS DE ORÇAMENTO — templates reutilizáveis de itens + condição +
+// observações, por empresa. Fonte: fn_pm_proposta_modelo_listar/salvar/excluir (#7313, já em produção). Aplicar um
+// modelo só preenche o formulário da proposta nova (o usuário ainda edita antes de criar).
+type ModeloOrc = { id: string; nome: string; descricao: string | null; itens: Item[] | null; condicao_pagamento: string | null; observacoes: string | null; validade_dias: number | null; atualizado_em: string | null }
 
 const itemVazio = (): Item => ({ tipo_servico: '', descricao: '', quantidade: 1, unidade: 'un', valor_unitario: 0, valor_total: 0, servico_id: null })
 
 export default function PropostasPage() {
   const router = useRouter()
-  const { selInfo, companyIds } = useCompanyIds()
+  const { selInfo, companyIds, companies } = useCompanyIds()
   const empresa = selInfo.tipo === 'empresa' && companyIds.length === 1 ? companyIds[0] : (companyIds[0] ?? null)
+  const [gerandoPdf, setGerandoPdf] = useState(false)
 
   const [propostas, setPropostas] = useState<Proposta[]>([])
   const [clientes, setClientes] = useState<ClienteOpt[]>([])
@@ -141,12 +148,19 @@ export default function PropostasPage() {
   const [editId, setEditId] = useState<string | null>(null)   // PM-QW #15 · id em edição (modal reusada)
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
+  const [linkAceite, setLinkAceite] = useState<string | null>(null)   // tela 4 · link de aceite gerado (p/ copiar)
+  const [gerandoLink, setGerandoLink] = useState(false)
+  // tela 4 · req ff96f033 (quote-to-cash) · ORÇADO × REALIZADO: realizado dos jobs ligados à proposta
+  // (agency_jobs.proposta_id → fn_pm_job_custos). Só leitura; carregado ao abrir a proposta em edição.
+  const [realizado, setRealizado] = useState<{ nJobs: number; horas: number; custo: number; nSemCusto: number } | null>(null)
   // RD-106: exclusão por MODAL com motivo (sem window.confirm/prompt).
   const [excluirAlvo, setExcluirAlvo] = useState<Proposta | null>(null)
   const [motivoExcl, setMotivoExcl] = useState('')
   const prefill = useRef<{ cliente_id?: string; briefing_id?: string; titulo?: string }>({})
   // Hand-off de "Preço sugerido" (ia-preco): abre a proposta já com 1 item do serviço e o valor sugerido (?preco&?servico_id)
   const precoPrefill = useRef<{ preco: number; servico_id?: string } | null>(null)
+  // tela 124 · req 2f0014b0 · id do Modelo pronto (catálogo) a aplicar na proposta nova vinda da Cobrança.
+  const modeloProntoPrefill = useRef<string | null>(null)
   const anexosRef = useRef<AnexosCardHandle>(null)   // ANEXO-2 · confirmar/limpar o staging da proposta nova
 
   // formulário da nova proposta (com editor de itens)
@@ -159,11 +173,23 @@ export default function PropostasPage() {
   const [fDesconto, setFDesconto] = useState('')
   const [fObs, setFObs] = useState('')
   const [itens, setItens] = useState<Item[]>([itemVazio()])
+  // tela 4 · req ff96f033 · modelos de orçamento (templates). Carregados por empresa; aplicar preenche o form.
+  const [modelos, setModelos] = useState<ModeloOrc[]>([])
+  const [salvarModeloAberto, setSalvarModeloAberto] = useState(false)
+  const [nomeModelo, setNomeModelo] = useState('')
+  const [salvandoModelo, setSalvandoModelo] = useState(false)
 
   // destaque de uma proposta vinda do card do lead (?proposta=<id>)
   const [destaque, setDestaque] = useState<string | null>(null)
   // CEO 14/10 (Pdois) · pedido de contrato por proposta (criado na aprovação). O botão vira "Ver pedido de contrato".
   const [feeMap, setFeeMap] = useState<Record<string, { id: string; numero: string | null; status: string | null; paradoDias: number | null }>>({})
+  // req 3b85b6cb · follow-up da proposta (fatia 2b): estado honesto de "enviada e ainda não aceita" parada
+  // há mais de N dias, lido de fn_pm_proposta_lembrete_followup (só leitura; não envia nada — RD-42).
+  const [followupMap, setFollowupMap] = useState<Record<string, { diasParada: number; precisaFollowup: boolean; validadeVencida: boolean }>>({})
+  // req 3b85b6cb · follow-up (fatia 2b · UI): "lembrar agora" registra que o gestor cobrou a resposta (sem
+  // envio pago — RD-42) e o HISTÓRICO desses registros, lidos/gravados por fn_pm_proposta_lembrete_*.
+  const [lembretes, setLembretes] = useState<{ id: string; criado_em: string; canal: string; observacao: string | null }[]>([])
+  const [regLembrete, setRegLembrete] = useState(false)
   // PM-2 · veio do CRM (?from=leads): abre a proposta DIRETO no editor e, ao salvar, volta ao kanban
   const [voltarCrm, setVoltarCrm] = useState(false)
   const abriuDestaque = useRef(false)
@@ -185,12 +211,15 @@ export default function PropostasPage() {
   const carregar = async () => {
     if (!empresa) { setPropostas([]); setLoading(false); return }
     setLoading(true)
-    const [p, c, cat, tp] = await Promise.all([
+    const [p, c, cat, tp, md] = await Promise.all([
       supabase.from('agency_propostas').select('*').eq('company_id', empresa).is('deleted_at', null).order('created_at', { ascending: false }),
       supabase.from('agency_clientes').select('id, nome, nome_fantasia, telefone').eq('company_id', empresa).order('nome'),
       supabase.rpc('fn_agency_servico_listar_proposta', { p_company_id: empresa }),
       supabase.rpc('fn_pm_tempo_padrao_entrega', { p_company_id: empresa }),
+      supabase.rpc('fn_pm_proposta_modelo_listar', { p_company_id: empresa }),
     ])
+    const mdj = md.data as { ok?: boolean; modelos?: ModeloOrc[] } | null
+    setModelos(mdj?.ok ? (mdj.modelos ?? []) : [])
     const propRows = (p.data ?? []) as Proposta[]
     setPropostas(propRows)
     // #59 PDOIS · contrato de fee ligado à proposta (erp_contratos.proposta_id). Se existe, o botão vira
@@ -215,6 +244,16 @@ export default function PropostasPage() {
       }
     }
     setFeeMap(fm)
+    // req 3b85b6cb (a) · follow-up AUTOMÁTICO: ao abrir a tela, a rotina grava (idempotente, 1 por ciclo de envio)
+    // um lembrete canal='automatico' para toda proposta enviada e ainda sem aceite parada além de N dias (padrão 5).
+    // Sem envio pago (RD-42) — é só o rastro honesto; aparece no mesmo histórico de follow-ups.
+    await supabase.rpc('fn_pm_proposta_lembrete_followup_registrar', { p_company_id: empresa })
+    // req 3b85b6cb · follow-up: propostas enviadas e ainda não aceitas, paradas há mais de N dias (padrão 5).
+    const { data: fu } = await supabase.rpc('fn_pm_proposta_lembrete_followup', { p_company_id: empresa })
+    const fuj = fu as { ok?: boolean; propostas?: { proposta_id: string; dias_parada: number; precisa_followup: boolean; validade_vencida: boolean }[] } | null
+    const fmap: Record<string, { diasParada: number; precisaFollowup: boolean; validadeVencida: boolean }> = {}
+    if (fuj?.ok) for (const r of (fuj.propostas ?? [])) fmap[r.proposta_id] = { diasParada: r.dias_parada, precisaFollowup: r.precisa_followup, validadeVencida: r.validade_vencida }
+    setFollowupMap(fmap)
     setClientes((c.data ?? []) as ClienteOpt[])
     setCatalogo(((cat.data as { servicos?: ServicoOpt[] } | null)?.servicos ?? []) as ServicoOpt[])
     setTempos(new Map(((tp.data ?? []) as TempoPadrao[]).filter((t) => t.servico_id && t.suficiente).map((t) => [t.servico_id as string, t])))
@@ -226,8 +265,61 @@ export default function PropostasPage() {
   useEffect(() => { void carregar() }, [empresa]) // eslint-disable-line react-hooks/exhaustive-deps, react-hooks/set-state-in-effect
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 3000); return () => clearTimeout(t) }, [toast])
 
+  // tela 4 · req ff96f033 · REALIZADO dos jobs ligados à proposta: horas apontadas e custo real.
+  // Jobs por proposta_id (RLS por empresa) × fn_pm_job_custos (custo/horas reais por job da empresa).
+  // Só leitura/comparativo; a P&M não grava financeiro — o custo vem do apontamento do próprio job.
+  async function carregarRealizado(propostaId: string) {
+    setRealizado(null)
+    if (!empresa) return
+    const [jr, cr] = await Promise.all([
+      supabase.from('agency_jobs').select('id').eq('company_id', empresa).eq('proposta_id', propostaId),
+      supabase.rpc('fn_pm_job_custos', { p_company_id: empresa }),
+    ])
+    const jobIds = new Set(((jr.data ?? []) as { id: string }[]).map((j) => j.id))
+    const custos = (cr.data ?? []) as { job_id: string; horas: number; tem_custo: boolean; custo_total: number }[]
+    let horas = 0, custo = 0, nSemCusto = 0
+    for (const c of custos) {
+      if (!jobIds.has(c.job_id)) continue
+      horas += num(c.horas)
+      if (c.tem_custo) custo += num(c.custo_total)
+      else nSemCusto++
+    }
+    setRealizado({ nJobs: jobIds.size, horas, custo, nSemCusto })
+  }
+
+  // req 3b85b6cb · follow-up (fatia 2b): histórico dos follow-ups manuais feitos nesta proposta (só leitura).
+  async function carregarLembretes(propostaId: string) {
+    setLembretes([])
+    if (!empresa) return
+    const { data } = await supabase.rpc('fn_pm_proposta_lembrete_historico', { p_company_id: empresa, p_proposta_id: propostaId })
+    const j = data as { ok?: boolean; lembretes?: { id: string; criado_em: string; canal: string; observacao: string | null }[] } | null
+    if (j?.ok) setLembretes(j.lembretes ?? [])
+  }
+
+  // "Lembrar agora": registra que o gestor cobrou a resposta do cliente. Sem envio automático (RD-42).
+  // Em erro, o aviso diz POR QUE não registrou (CEO 01/12) — nunca "erro" cru.
+  async function registrarLembrete(prop: Proposta) {
+    if (!empresa || regLembrete) return
+    setRegLembrete(true)
+    const { data, error } = await supabase.rpc('fn_pm_proposta_lembrete_registrar', { p_company_id: empresa, p_proposta_id: prop.id })
+    setRegLembrete(false)
+    const j = data as { ok?: boolean; erro?: string } | null
+    if (error || !j?.ok) {
+      const motivos: Record<string, string> = {
+        proposta_invalida_ou_nao_pendente: 'Só dá para registrar follow-up de proposta enviada e ainda sem resposta do cliente.',
+        parametros_obrigatorios: 'Faltam dados da proposta para registrar o follow-up.',
+      }
+      setToast(error ? erroAmigavel(error, 'Não foi possível registrar o follow-up.') : (motivos[j?.erro ?? ''] ?? codigoAmigavel(j?.erro, 'Não foi possível registrar o follow-up.')))
+      return
+    }
+    setToast('Follow-up registrado.')
+    void carregarLembretes(prop.id)
+    void carregar()
+  }
+
   function abrirNovo(cliId?: string, tit?: string) {
     setEditId(null)
+    setRealizado(null)   // proposta nova ainda não tem job ligado
     setFCliente(cliId ?? '')
     setFLeadNome('')
     setFTitulo(tit ?? '')
@@ -252,6 +344,9 @@ export default function PropostasPage() {
     setFDesconto(p.desconto ? String(p.desconto) : '')
     setFObs(p.observacoes ?? '')
     setNovo(true)
+    void carregarRealizado(p.id)
+    // follow-up (fatia 2b): carrega o histórico só para proposta enviada e ainda sem aceite (onde o botão aparece)
+    if (p.status === 'enviada' && !p.aceite_em) void carregarLembretes(p.id); else setLembretes([])
     // PM-1 PR-D · itens vêm da TABELA (a fonte), com id estável — é o que permite editar/soft-delete
     const { data: its } = await supabase.from('agency_proposta_itens')
       .select('id, servico_id, descricao, tipo_servico, unidade, periodicidade, quantidade, valor_unitario, valor_total, horas_estimadas, entregaveis')
@@ -342,11 +437,55 @@ export default function PropostasPage() {
     const pre = num(q.get('preco'))
     const sid = q.get('servico_id') || undefined
     if (pre > 0) precoPrefill.current = { preco: pre, servico_id: sid }
-    if (!(cli || brf || tit || pre > 0)) return
+    // tela 124 · req 2f0014b0 · Modelo pronto do catálogo → abre a proposta nova já pré-preenchida (o dado carrega).
+    const mp = q.get('modelo_pronto') || undefined
+    if (mp) modeloProntoPrefill.current = mp
+    if (!(cli || brf || tit || pre > 0 || mp)) return
     prefill.current = { cliente_id: cli, briefing_id: brf, titulo: tit }
     const t = setTimeout(() => abrirNovo(cli, tit), 0) // fora do ciclo do effect (evita setState síncrono)
     return () => clearTimeout(t)
   }, [])
+
+  // Aplica o Modelo pronto (catálogo do sistema) assim que o modal da proposta nova estiver aberto e os dados carregados.
+  // Mapeia conteudo.itens → linhas da proposta; secoes/clausulas (escopo/contrato) viram um esboço nas observações.
+  useEffect(() => {
+    if (!novo || loading || !modeloProntoPrefill.current) return
+    const id = modeloProntoPrefill.current
+    modeloProntoPrefill.current = null
+    let cancelado = false
+    void (async () => {
+      const { data } = await supabase.rpc('fn_pm_modelo_pronto_listar', {})
+      const j = (data ?? {}) as { ok?: boolean; modelos?: Array<{ id: string; tipo: string; nome: string; conteudo?: Record<string, unknown> }> }
+      const m = (j.modelos ?? []).find((x) => x.id === id)
+      if (!m || cancelado) return
+      const c = (m.conteudo ?? {}) as Record<string, unknown>
+      setFTitulo((t) => t || m.nome)
+      const its = Array.isArray((c as { itens?: unknown }).itens) ? (c as { itens: Array<Record<string, unknown>> }).itens : null
+      if (its && its.length) {
+        setItens(its.map((it) => {
+          const qtd = num(it.quantidade) || 1
+          const vu = num(it.valor_unitario)
+          return {
+            ...itemVazio(),
+            tipo_servico: String(it.tipo_servico ?? ''),
+            descricao: String(it.descricao ?? ''),
+            unidade: String(it.unidade ?? 'un'),
+            quantidade: qtd,
+            valor_unitario: vu,
+            valor_total: num(it.valor_total) || qtd * vu,
+          }
+        }))
+      } else {
+        const secoes = Array.isArray((c as { secoes?: unknown }).secoes) ? (c as { secoes: Array<{ titulo?: string }> }).secoes : null
+        const clausulas = Array.isArray((c as { clausulas?: unknown }).clausulas) ? (c as { clausulas: Array<{ titulo?: string }> }).clausulas : null
+        const linhas = (secoes ?? clausulas ?? []).map((s) => String(s?.titulo ?? '').trim()).filter(Boolean)
+        if (linhas.length) setFObs((o) => o || linhas.map((l) => `• ${l}`).join('\n'))
+      }
+      setToast(`Modelo "${m.nome}" aplicado. Ajuste o que precisar antes de criar.`)
+    })()
+    return () => { cancelado = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [novo, loading])
 
   // Aplica o item do Preço sugerido assim que o catálogo terminar de carregar (resolve serviço → item; senão, item avulso)
   useEffect(() => {
@@ -386,6 +525,20 @@ export default function PropostasPage() {
   const somaItens = useMemo(() => itens.reduce((s, it) => s + num(it.valor_total), 0), [itens])
   const descNum = moedaParaNumero(fDesconto) ?? 0
   const valorFinal = Math.max(somaItens - descNum, 0)
+  // tela 4 · req ff96f033 (quote-to-cash) · matriz de estimativa: horas estimadas × valor por item → R$/hora implícito.
+  // Só leitura, derivada dos itens em edição (horas_estimadas já persistidas por fn_agency_proposta_itens_sync); sem banco novo.
+  const matriz = useMemo(() => {
+    const linhas = itens
+      .map((it) => {
+        const horas = num(it.horas_estimadas)
+        const valor = num(it.valor_total)
+        return { nome: (it.tipo_servico || it.descricao || 'Item').trim(), horas, valor, rhora: horas > 0 ? valor / horas : null }
+      })
+      .filter((l) => l.horas > 0)
+    const totalHoras = linhas.reduce((s, l) => s + l.horas, 0)
+    const totalValor = linhas.reduce((s, l) => s + l.valor, 0)
+    return { linhas, totalHoras, totalValor, rhoraMedia: totalHoras > 0 ? totalValor / totalHoras : null }
+  }, [itens])
   const propEdit = editId ? (propostas.find((x) => x.id === editId) ?? null) : null   // PM-QW #15 · proposta em edição
 
   function setItem(i: number, patch: Partial<Item>) {
@@ -418,6 +571,58 @@ export default function PropostasPage() {
     { id: 'fixo', label: 'Avulsos / pontuais' },
     { id: 'outros', label: 'Outros' },
   ]
+
+  // tela 4 · req ff96f033 · modelos de orçamento ───────────────────────────────────────────────
+  async function recarregarModelos() {
+    if (!empresa) return
+    const { data } = await supabase.rpc('fn_pm_proposta_modelo_listar', { p_company_id: empresa })
+    const j = data as { ok?: boolean; modelos?: ModeloOrc[] } | null
+    setModelos(j?.ok ? (j.modelos ?? []) : [])
+  }
+  // Aplicar: preenche itens + condição + observações do modelo no formulário (o usuário ainda edita antes de criar).
+  function aplicarModelo(id: string) {
+    const m = modelos.find((x) => x.id === id)
+    if (!m) return
+    const its = Array.isArray(m.itens) ? m.itens : []
+    const linhas: Item[] = its.map((it) => ({
+      ...itemVazio(), ...it,
+      valor_total: num(it.valor_total) || num(it.quantidade) * num(it.valor_unitario),
+    }))
+    setItens(linhas.length ? linhas : [itemVazio()])
+    if (m.condicao_pagamento) setFCondicao(m.condicao_pagamento)
+    if (m.observacoes != null) setFObs(m.observacoes)
+    setToast(`Modelo "${m.nome}" aplicado. Ajuste o que precisar antes de criar.`)
+  }
+  async function salvarModelo() {
+    if (!empresa) return
+    const nome = nomeModelo.trim()
+    if (!nome) { setToast('Dê um nome ao modelo para salvar.'); return }
+    const itensLimpos = itens.filter((it) => it.descricao.trim() || it.tipo_servico.trim() || it.servico_id)
+    if (itensLimpos.length === 0) { setToast('Adicione ao menos um item antes de salvar como modelo.'); return }
+    setSalvandoModelo(true)
+    try {
+      const { data, error } = await supabase.rpc('fn_pm_proposta_modelo_salvar', {
+        p_company_id: empresa, p_nome: nome, p_itens: itensLimpos,
+        p_condicao_pagamento: fCondicao || null, p_observacoes: fObs.trim() || null,
+      })
+      const j = data as { ok?: boolean; erro?: string } | null
+      if (error) { setToast(erroAmigavel(error)); return }
+      if (!j?.ok) { setToast(j?.erro ?? 'Não foi possível salvar o modelo.'); return }
+      setSalvarModeloAberto(false); setNomeModelo('')
+      await recarregarModelos()
+      setToast(`Modelo "${nome}" salvo. Use-o em uma próxima proposta.`)
+    } finally { setSalvandoModelo(false) }
+  }
+  async function excluirModelo(id: string) {
+    if (!empresa) return
+    const m = modelos.find((x) => x.id === id)
+    const { data, error } = await supabase.rpc('fn_pm_proposta_modelo_excluir', { p_company_id: empresa, p_modelo_id: id })
+    const j = data as { ok?: boolean; erro?: string } | null
+    if (error) { setToast(erroAmigavel(error)); return }
+    if (!j?.ok) { setToast(j?.erro ?? 'Não foi possível excluir o modelo.'); return }
+    await recarregarModelos()
+    setToast(`Modelo "${m?.nome ?? ''}" excluído.`)
+  }
 
   async function criar() {
     if (!empresa) return
@@ -467,7 +672,7 @@ export default function PropostasPage() {
     const patch: Record<string, unknown> = { status, updated_at: new Date().toISOString() }
     if (status === 'enviada') patch.data_envio = new Date().toISOString()
     await supabase.from('agency_propostas').update(patch).eq('id', p.id)
-    setToast(`Proposta ALTERADA para ${stCfg(status).l}.`); void carregar()
+    setToast(`Proposta ALTERADA para ${statusPm(status).rotulo}.`); void carregar()
   }
 
   function compartilhar(p: Proposta) {
@@ -476,6 +681,60 @@ export default function PropostasPage() {
     const txt = encodeURIComponent(`*${p.titulo}*\nProposta ${nomeCliente(p.cliente_id)}\nValor: ${brl(num(p.valor_final ?? p.valor_total))}\nCondição: ${p.condicao_pagamento ?? '—'}`)
     const url = tel ? `https://wa.me/55${tel}?text=${txt}` : `https://wa.me/?text=${txt}`
     window.open(url, '_blank', 'noopener')
+  }
+
+  // Tela 4 · gera (ou reaproveita) o link de aceite do cliente (#7286, idempotente por proposta) e copia.
+  // O cliente aceita pelo link em /p/proposta/[token], sem login; quem/quando/IP ficam registrados.
+  async function gerarLinkAceite(p: Proposta) {
+    if (gerandoLink) return
+    setGerandoLink(true); setLinkAceite(null)
+    const { data, error } = await supabase.rpc('fn_pm_proposta_gerar_link_aceite', { p_proposta_id: p.id })
+    const j = data as { ok?: boolean; erro?: string; token?: string } | null
+    setGerandoLink(false)
+    if (error || !j?.ok || !j.token) { setToast(error ? erroAmigavel(error, 'Não foi possível gerar o link de aceite.') : codigoAmigavel(j?.erro, 'Não foi possível gerar o link de aceite.')); return }
+    const url = `${window.location.origin}/p/proposta/${j.token}`
+    setLinkAceite(url)
+    try { await navigator.clipboard.writeText(url); setToast('Link de aceite copiado — envie ao cliente por WhatsApp ou e-mail.') }
+    catch { setToast('Link de aceite gerado — copie abaixo e envie ao cliente.') }
+  }
+
+  // Tela 4 · req b12a82b1 (enviar ao cliente: PDF): gera o PDF da proposta (itens + condição/validade) para enviar
+  // ou arquivar — arquivo pdf-lib (reusa exportarPDF), nunca window.print (que trava a aba). Só leitura: busca os
+  // itens na fonte (agency_proposta_itens, guarda por empresa) e não grava nada.
+  async function baixarPdfProposta(p: Proposta) {
+    if (gerandoPdf || !empresa) return
+    setGerandoPdf(true)
+    try {
+      const { data, error } = await supabase.from('agency_proposta_itens')
+        .select('descricao, tipo_servico, unidade, quantidade, valor_unitario, valor_total')
+        .eq('proposta_id', p.id).eq('company_id', empresa).order('ordem', { ascending: true })
+      if (error) { setToast(erroAmigavel(error, 'Não foi possível gerar o PDF agora. Tente de novo.')); return }
+      const itens = (data as Item[] | null) ?? (p.itens ?? [])
+      const emp = (companies as { id: string; nome_fantasia?: string | null; razao_social?: string | null; nome?: string | null }[]).find((x) => x.id === empresa)
+      const cols: Coluna<Item>[] = [
+        { header: 'Serviço / descrição', get: (i) => i.descricao || i.tipo_servico || '—' },
+        { header: 'Qtd.', get: (i) => num(i.quantidade), tipo: 'numero', align: 'right' },
+        { header: 'Unid.', get: (i) => i.unidade || '—' },
+        { header: 'Valor unit.', get: (i) => num(i.valor_unitario), tipo: 'moeda', align: 'right' },
+        { header: 'Valor total', get: (i) => num(i.valor_total), tipo: 'moeda', align: 'right' },
+      ]
+      const val = (d: string | null) => { const s = (d ?? '').slice(0, 10); return s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` : '—' }
+      const resumo = [
+        `Cliente: ${nomeCliente(p.cliente_id)}`,
+        `Valor: ${brl(num(p.valor_total))}`,
+        p.desconto ? `Desconto: ${brl(num(p.desconto))}` : null,
+        `Total: ${brl(num(p.valor_final ?? p.valor_total))}`,
+        p.condicao_pagamento ? `Condição: ${p.condicao_pagamento}` : null,
+        `Validade: ${val(p.validade_proposta)}`,
+      ].filter(Boolean).join(' · ')
+      await exportarPDF({
+        titulo: `Proposta ${p.numero || ''} — ${p.titulo}`.trim(),
+        empresa: emp?.nome_fantasia || emp?.razao_social || emp?.nome || 'Empresa',
+        filtros: resumo,
+        emitidoEmISO: new Date().toISOString(),
+      }, cols, itens)
+    } catch { setToast('Não foi possível gerar o PDF agora. Tente de novo.') }
+    finally { setGerandoPdf(false) }
   }
 
   function abrirAprovar(p: Proposta) {
@@ -553,11 +812,35 @@ export default function PropostasPage() {
           ]}
         />
 
+        {/* tela 101 · req 0a84bf80 — a proposta não mistura produção e faturamento: aqui é o orçamento
+            de produção da P&M; o que vira dinheiro (contrato, faturamento, comissão e repasse) dispara
+            evento para a GE na aprovação. Só texto — nenhuma regra nova, nenhum movimento de dinheiro. */}
+        <div style={{ margin: '0 0 12px', border: `1px solid ${BORDA}`, borderLeft: `3px solid ${DOURADO}`, borderRadius: 10, background: GOLD_PANEL, padding: '8px 12px' }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: ESPRESSO }}>
+            A proposta é o orçamento de produção<AjudaCampo chave="pm.propostas.fronteira_ge" />
+          </div>
+          <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>
+            Monte aqui o <strong>orçamento dos jobs</strong> (produção da P&M). Na <strong>aprovação</strong>, o que vira dinheiro segue para a GE: <strong>contrato, faturamento, comissão e repasse</strong> ficam lá.
+          </div>
+        </div>
+
         {loading ? <div style={{ padding: 40, textAlign: 'center', color: TEXTM }}>Carregando…</div>
           : propostas.length === 0 ? (
-            <div style={{ padding: 40, textAlign: 'center', color: TEXTM, background: 'var(--ps-superficie)', border: `1px dashed ${BORDA}`, borderRadius: 12 }}>
-              Crie a primeira proposta a partir de um lead.
-            </div>
+            // req 4968ba7f (tela 4 · auditoria 09/12) — estado vazio do kit (RD-106/RD-95 d):
+            // diz o que fazer E traz o botão para fazer, em vez do texto sem ação.
+            <EstadoVazio
+              icone={<Receipt size={28} strokeWidth={1.5} aria-hidden />}
+              titulo="Nenhuma proposta ainda"
+              descricao="A proposta é o orçamento de produção do job. Monte a primeira agora — ou gere a partir de um lead ganho no funil comercial."
+              acao={
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
+                  <button onClick={() => abrirNovo()} style={btnPri}>+ Criar primeira proposta</button>
+                  <a href="/dashboard/pm/leads" style={{ ...btnSec, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <ArrowRight size={14} strokeWidth={1.75} aria-hidden />Ir para o funil
+                  </a>
+                </span>
+              }
+            />
           ) : (
             <div style={{ display: 'grid', gap: 8 }}>
               <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, display: 'flex', alignItems: 'center', gap: 4, padding: '0 2px' }}>
@@ -565,7 +848,6 @@ export default function PropostasPage() {
                 <AjudaCampo chave="pm.propostas.lista" />
               </div>
               {propostas.map((p) => {
-                const cfg = stCfg(p.status)
                 const nItens = Array.isArray(p.itens) ? p.itens.length : 0
                 return (
                   <div key={p.id} id={`prop-${p.id}`} style={{ background: p.id === destaque ? DEST_SOFT : 'var(--ps-superficie)', border: `${p.id === destaque ? 2 : 1}px solid ${p.id === destaque ? DOURADO : BORDA}`, borderRadius: 12, padding: '12px 14px', display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -577,7 +859,25 @@ export default function PropostasPage() {
                         {num(p.desconto) > 0 ? ` · desc. ${brl(num(p.desconto))}` : ''}
                       </div>
                     </div>
-                    <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: ESPRESSO, background: cfg.cor, padding: '3px 10px', borderRadius: 999 }}>{cfg.l}</span>
+                    <StatusBadgePm status={p.status} />
+                    {p.aceite_em && (
+                      <span title={`Aceita pelo cliente${p.aceite_por ? ` por ${p.aceite_por}` : ''} em ${new Date(p.aceite_em).toLocaleString('pt-BR')}${p.aceite_ip ? ` · IP ${p.aceite_ip}` : ''}`}
+                        style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: GREEN, background: 'color-mix(in srgb, var(--ps-verde) 12%, var(--ps-superficie))', padding: '3px 10px', borderRadius: 999, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <Check size={13} strokeWidth={2} aria-hidden />aceita pelo cliente
+                      </span>
+                    )}
+                    {/* req 3b85b6cb · follow-up: proposta enviada e ainda não aceita, parada há mais de N dias.
+                        Estado honesto de leitura (sem envio automático pago — RD-42); o gestor cobra a resposta. */}
+                    {p.status === 'enviada' && !p.aceite_em && followupMap[p.id]?.precisaFollowup && (
+                      <span style={{ alignSelf: 'center', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <span title="Proposta enviada e ainda sem resposta do cliente — faça o follow-up (cobre uma decisão)."
+                          style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: AMBER, background: AMBER_SOFT, border: `1px solid ${AMBER_BD}`, borderRadius: 999, padding: '3px 10px', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <Clock size={13} strokeWidth={1.75} aria-hidden />aguardando o cliente há {followupMap[p.id]!.diasParada} dias
+                          {followupMap[p.id]!.validadeVencida ? ' · validade vencida' : ''}
+                        </span>
+                        <AjudaCampo chave="pm.propostas.lembrete_followup" />
+                      </span>
+                    )}
                     {/* PM-QW #15 · pedido do Luzardo: card só com Editar + Excluir. As demais ações
                         (Enviar/WhatsApp/Aprovar/Recusar) ficam no detalhe = a modal de edição. */}
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -617,12 +917,63 @@ export default function PropostasPage() {
             {/* PM-QW #15 · "detalhe": ações de status ficam aqui (fora do card). Só na edição. */}
             {propEdit && (
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', background: GOLD_PANEL, border: `1px solid ${BORDA}`, borderRadius: 10, padding: '8px 10px', marginBottom: 12 }}>
-                <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: ESPRESSO, background: stCfg(propEdit.status).cor, padding: '3px 10px', borderRadius: 999 }}>{stCfg(propEdit.status).l}</span>
+                <StatusBadgePm status={propEdit.status} />
                 {propEdit.status === 'rascunho' && <button onClick={() => { void mudarStatus(propEdit, 'enviada'); setNovo(false) }} style={btnSec}>Enviar</button>}
                 {['rascunho', 'enviada'].includes(propEdit.status) && <button onClick={() => compartilhar(propEdit)} style={btnSec}>WhatsApp</button>}
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                  <button disabled={gerandoPdf} onClick={() => void baixarPdfProposta(propEdit)} style={{ ...btnSec, display: 'inline-flex', alignItems: 'center', gap: 4 }}><FileDown size={14} strokeWidth={1.75} aria-hidden />{gerandoPdf ? 'Gerando…' : 'PDF'}</button>
+                  <AjudaCampo chave="pm.propostas.acao_pdf" />
+                </span>
+                {propEdit.status === 'enviada' && !propEdit.aceite_em && (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                    <button disabled={gerandoLink} onClick={() => void gerarLinkAceite(propEdit)} style={{ ...btnSec, display: 'inline-flex', alignItems: 'center', gap: 4 }}><Link2 size={14} strokeWidth={1.75} aria-hidden />{gerandoLink ? 'Gerando…' : 'Link de aceite do cliente'}</button>
+                    <AjudaCampo chave="pm.propostas.link_aceite_cliente" />
+                  </span>
+                )}
+                {/* req 3b85b6cb · follow-up (fatia 2b): registra que o gestor cobrou a resposta (sem envio pago — RD-42). */}
+                {propEdit.status === 'enviada' && !propEdit.aceite_em && (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                    <button disabled={regLembrete} onClick={() => void registrarLembrete(propEdit)} style={{ ...btnSec, display: 'inline-flex', alignItems: 'center', gap: 4 }}><Clock size={14} strokeWidth={1.75} aria-hidden />{regLembrete ? 'Registrando…' : 'Lembrar agora'}</button>
+                    <AjudaCampo chave="pm.propostas.lembrar_agora" />
+                  </span>
+                )}
                 {['rascunho', 'enviada'].includes(propEdit.status) && <button disabled={busy} onClick={() => { setNovo(false); abrirAprovar(propEdit) }} style={{ ...btnGanhar, display: 'inline-flex', alignItems: 'center', gap: 4 }}><Check size={14} strokeWidth={2} aria-hidden />Aprovar</button>}
                 {['rascunho', 'enviada'].includes(propEdit.status) && <button onClick={() => { void mudarStatus(propEdit, 'recusada'); setNovo(false) }} style={{ ...btnPerder, display: 'inline-flex', alignItems: 'center', gap: 4 }}><X size={14} strokeWidth={2} aria-hidden />Recusar</button>}
                 {propEdit.status === 'aprovada' && propEdit.contrato_id && <a href="/dashboard/pm/contratos" style={{ ...btnGanhar, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}><ArrowRight size={14} strokeWidth={1.75} aria-hidden />Ver pedido de contrato</a>}
+              </div>
+            )}
+
+            {/* req 3b85b6cb · follow-up (fatia 2b): histórico dos follow-ups manuais já feitos nesta proposta. */}
+            {propEdit && propEdit.status === 'enviada' && !propEdit.aceite_em && lembretes.length > 0 && (
+              <div style={{ background: GOLD_PANEL, border: `1px solid ${BORDA}`, borderRadius: 10, padding: '8px 10px', marginBottom: 12, fontSize: 'var(--ps-fs-xs)' }}>
+                <div style={{ fontWeight: 700, color: ESPRESSO, marginBottom: 4, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <Clock size={13} strokeWidth={1.75} aria-hidden />Follow-ups feitos ({lembretes.length})
+                  <AjudaCampo chave="pm.propostas.lembrete_automatico" />
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  {lembretes.slice(0, 8).map((l) => (
+                    <div key={l.id} style={{ color: TEXTM }}>
+                      {new Date(l.criado_em).toLocaleString('pt-BR')} · {l.canal === 'automatico' ? 'automático' : 'manual'}{l.observacao ? ` · ${l.observacao}` : ''}
+                    </div>
+                  ))}
+                  {lembretes.length > 8 && <div style={{ color: TEXTM }}>… e mais {lembretes.length - 8}</div>}
+                </div>
+              </div>
+            )}
+
+            {/* Tela 4 · aceite formal: quando o cliente já aceitou pelo link, mostra QUEM, QUANDO e o IP (valor legal). */}
+            {propEdit?.aceite_em && (
+              <div style={{ background: 'color-mix(in srgb, var(--ps-verde) 8%, var(--ps-superficie))', border: `1px solid ${BORDA}`, borderRadius: 10, padding: '8px 10px', marginBottom: 12, fontSize: 'var(--ps-fs-xs)', color: ESPRESSO, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <Check size={14} strokeWidth={2} color={GREEN} aria-hidden />
+                <span>Aceita pelo cliente{propEdit.aceite_por ? ` por ${propEdit.aceite_por}` : ''} em {new Date(propEdit.aceite_em).toLocaleString('pt-BR')}{propEdit.aceite_ip ? ` · IP ${propEdit.aceite_ip}` : ''}.</span>
+              </div>
+            )}
+
+            {/* Link de aceite recém-gerado: mostra para copiar e enviar (quando o navegador bloqueia a cópia automática). */}
+            {linkAceite && propEdit && !propEdit.aceite_em && (
+              <div style={{ background: GOLD_PANEL, border: `1px solid ${BORDA}`, borderRadius: 10, padding: '8px 10px', marginBottom: 12, display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                <code style={{ flex: 1, minWidth: 180, border: `1px solid ${BORDA}`, borderRadius: 8, padding: '6px 8px', fontSize: 'var(--ps-fs-xs)', color: ESPRESSO, background: 'var(--ps-superficie)', wordBreak: 'break-all', fontFamily: 'ui-monospace, monospace' }}>{linkAceite}</code>
+                <button onClick={() => { void navigator.clipboard?.writeText(linkAceite)?.then(() => setToast('Link copiado.')) }} style={{ ...btnSec, display: 'inline-flex', alignItems: 'center', gap: 4 }}><Link2 size={14} strokeWidth={1.75} aria-hidden />Copiar link</button>
               </div>
             )}
 
@@ -640,6 +991,48 @@ export default function PropostasPage() {
             </div>
 
             <label style={lbl}><span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>Título *<AjudaCampo chave="pm.propostas.titulo" /></span><input style={inp} value={fTitulo} onChange={(e) => setFTitulo(e.target.value)} placeholder="Ex.: Gestão de redes + tráfego" /></label>
+
+            {/* tela 4 · req ff96f033 (quote-to-cash) · MODELOS DE ORÇAMENTO — aplicar um template salvo preenche itens +
+                condição + observações; "Salvar como modelo" guarda o orçamento atual para reusar. RPCs #7313 (banco já em
+                produção). Só na proposta NOVA (modelos não se aplicam a uma proposta em edição). */}
+            {!editId && (
+              <div style={{ border: `1px solid ${BORDA}`, borderRadius: 10, padding: '10px 12px', marginTop: 12, background: GOLD_FAINT }}>
+                <div style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: DOURADO, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>Modelos de orçamento<AjudaCampo chave="pm.propostas.modelos" /></span>
+                </div>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+                  <label style={{ ...lbl, marginTop: 0, flex: 1, minWidth: 180 }}>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>Usar modelo<AjudaCampo chave="pm.propostas.usar_modelo" /></span>
+                    <select style={inp} value="" disabled={modelos.length === 0} onChange={(e) => { if (e.target.value) aplicarModelo(e.target.value) }}>
+                      <option value="">{modelos.length ? 'Escolha um modelo salvo…' : 'Nenhum modelo salvo ainda'}</option>
+                      {modelos.map((m) => <option key={m.id} value={m.id}>{m.nome}{Array.isArray(m.itens) ? ` · ${m.itens.length} ${m.itens.length === 1 ? 'item' : 'itens'}` : ''}</option>)}
+                    </select>
+                  </label>
+                  <button type="button" onClick={() => { setSalvarModeloAberto((v) => !v); setNomeModelo(fTitulo.trim()) }} style={btnSec}>Salvar como modelo</button>
+                </div>
+                {salvarModeloAberto && (
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', marginTop: 8, flexWrap: 'wrap' }}>
+                    <label style={{ ...lbl, marginTop: 0, flex: 1, minWidth: 180 }}>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>Nome do modelo<AjudaCampo chave="pm.propostas.modelo_nome" /></span>
+                      <input style={inp} value={nomeModelo} onChange={(e) => setNomeModelo(e.target.value)} placeholder="Ex.: Pacote social completo" />
+                    </label>
+                    <button type="button" disabled={salvandoModelo} onClick={() => void salvarModelo()} style={btnGanhar}>{salvandoModelo ? 'Salvando…' : 'Salvar modelo'}</button>
+                    <button type="button" onClick={() => { setSalvarModeloAberto(false); setNomeModelo('') }} style={btnGhost}>Cancelar</button>
+                  </div>
+                )}
+                {modelos.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                    {modelos.map((m) => (
+                      <span key={m.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs)', color: ESPRESSO, background: 'var(--ps-superficie)', border: `1px solid ${BORDA}`, borderRadius: 999, padding: '2px 4px 2px 10px' }}>
+                        {m.nome}
+                        <button type="button" onClick={() => void excluirModelo(m.id)} title={`Excluir modelo ${m.nome}`} aria-label={`Excluir modelo ${m.nome}`} style={{ border: 'none', background: 'transparent', color: RED, padding: 2, cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}><X size={13} strokeWidth={2} aria-hidden /></button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 6 }}>Aplicar um modelo preenche os itens, a condição e as observações — você ainda edita tudo antes de criar a proposta.</div>
+              </div>
+            )}
 
             <div style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: DOURADO, textTransform: 'uppercase', letterSpacing: 0.5, margin: '14px 0 6px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>Itens do orçamento<AjudaCampo chave="pm.propostas.itens" /></span>
@@ -710,6 +1103,84 @@ export default function PropostasPage() {
                 </div>
               ))}
             </div>
+
+            {/* tela 4 · req ff96f033 (quote-to-cash) · MATRIZ DE ESTIMATIVA — horas estimadas × R$/hora por item.
+                Só leitura, derivada dos itens acima; aparece quando pelo menos 1 item tem horas estimadas. */}
+            {matriz.linhas.length > 0 && (
+              <div style={{ background: GOLD_PANEL, border: `1px solid ${BORDA}`, borderRadius: 10, padding: '10px 12px', marginTop: 12 }}>
+                <div style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: DOURADO, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>Matriz de estimativa<AjudaCampo chave="pm.servico.horas" /></span>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto auto', gap: '2px 12px', alignItems: 'center' }}>
+                  <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>Item</div>
+                  <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, textAlign: 'right' }}>Horas</div>
+                  <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, textAlign: 'right' }}>Valor</div>
+                  <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, textAlign: 'right' }}>R$/hora</div>
+                  {matriz.linhas.map((l, i) => (
+                    <Fragment key={i}>
+                      <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESPRESSO, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{l.nome}</div>
+                      <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESPRESSO, textAlign: 'right' }}>{l.horas.toLocaleString('pt-BR')} h</div>
+                      <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESPRESSO, textAlign: 'right' }}>{brl(l.valor)}</div>
+                      <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESPRESSO, textAlign: 'right' }}>{l.rhora != null ? brl(l.rhora) : '—'}</div>
+                    </Fragment>
+                  ))}
+                  <div style={{ gridColumn: '1 / -1', height: 1, background: BORDA, margin: '4px 0' }} />
+                  <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: ESPRESSO }}>Total estimado</div>
+                  <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: ESPRESSO, textAlign: 'right' }}>{matriz.totalHoras.toLocaleString('pt-BR')} h</div>
+                  <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: ESPRESSO, textAlign: 'right' }}>{brl(matriz.totalValor)}</div>
+                  <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: GREEN, textAlign: 'right' }}>{matriz.rhoraMedia != null ? brl(matriz.rhoraMedia) : '—'}</div>
+                </div>
+                <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 6 }}>R$/hora = valor do item ÷ horas estimadas. Itens sem horas não entram na média.</div>
+              </div>
+            )}
+
+            {/* tela 4 · req ff96f033 (quote-to-cash) · ORÇADO × REALIZADO — só leitura.
+                Orçado = valor final e horas estimadas da proposta; Realizado = horas apontadas e custo real
+                dos jobs ligados a esta proposta (agency_jobs.proposta_id → fn_pm_job_custos). */}
+            {editId && realizado && (() => {
+              const margem = valorFinal - realizado.custo
+              const margemPct = valorFinal > 0 ? Math.round((margem / valorFinal) * 100) : null
+              return (
+                <div style={{ background: GOLD_PANEL, border: `1px solid ${BORDA}`, borderRadius: 10, padding: '10px 12px', marginTop: 12 }}>
+                  <div style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: DOURADO, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>Orçado × Realizado<AjudaCampo chave="pm.propostas.orcado_realizado" /></span>
+                  </div>
+                  {realizado.nJobs === 0 ? (
+                    <div style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM }}>
+                      Orçado: <strong style={{ color: ESPRESSO }}>{brl(valorFinal)}</strong>
+                      {matriz.totalHoras > 0 && <> · <strong style={{ color: ESPRESSO }}>{matriz.totalHoras.toLocaleString('pt-BR')} h</strong> estimadas</>}.
+                      <div style={{ marginTop: 4 }}>Nenhum job ligado a esta proposta ainda — o realizado aparece quando um job herdar desta proposta.</div>
+                    </div>
+                  ) : (
+                    <>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: '2px 12px', alignItems: 'center' }}>
+                        <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }} />
+                        <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, textAlign: 'right' }}>Orçado</div>
+                        <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, textAlign: 'right' }}>Realizado</div>
+
+                        <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESPRESSO }}>Valor / custo</div>
+                        <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESPRESSO, textAlign: 'right' }}>{brl(valorFinal)}</div>
+                        <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESPRESSO, textAlign: 'right' }}>{brl(realizado.custo)}</div>
+
+                        <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESPRESSO }}>Horas</div>
+                        <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESPRESSO, textAlign: 'right' }}>{matriz.totalHoras > 0 ? `${matriz.totalHoras.toLocaleString('pt-BR')} h` : '—'}</div>
+                        <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESPRESSO, textAlign: 'right' }}>{realizado.horas.toLocaleString('pt-BR')} h</div>
+
+                        <div style={{ gridColumn: '1 / -1', height: 1, background: BORDA, margin: '4px 0' }} />
+                        <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: ESPRESSO }}>Margem realizada</div>
+                        <div style={{ gridColumn: '2 / -1', fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: margem >= 0 ? GREEN : RED, textAlign: 'right' }}>
+                          {brl(margem)}{margemPct != null && ` (${margemPct}%)`}
+                        </div>
+                      </div>
+                      <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 6 }}>
+                        Realizado de {realizado.nJobs.toLocaleString('pt-BR')} job(s) ligado(s). Margem = valor orçado − custo realizado.
+                        {realizado.nSemCusto > 0 && ` ${realizado.nSemCusto} job(s) ainda sem custo lançado não entram no custo realizado.`}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )
+            })()}
 
             {/* PM-1 PR-D · seletor múltiplo do catálogo (checkbox + busca + agrupado por modelo_preco) */}
             {catOpen && (() => {
@@ -840,6 +1311,57 @@ export default function PropostasPage() {
                 </select>
               </label>
             </div>
+
+            {/* tela 101 · req c984224f — antes de aprovar, a tela diz o que acontece na GE (título? quando? quanto?).
+                Lido das regras que JÁ existem (fn_agency_proposta_aprovar): nasce um pedido de contrato de
+                receita (status "solicitado"); o financeiro da GE confirma e gera os títulos a receber.
+                Sem fee → nenhum lançamento recorrente. Nenhuma regra nova, nenhum movimento de dinheiro aqui. */}
+            {(() => {
+              const feeNum = moedaParaNumero(aprForm.fee) ?? 0
+              const valorProposta = num(apr.valor_final ?? apr.valor_total)
+              const pctNum = Number(String(aprForm.comPct).replace(',', '.')) || 0
+              const baseComissao = aprForm.comBase === 'fee' ? feeNum : valorProposta
+              const comissaoPrev = Math.round(baseComissao * pctNum) / 100
+              const periodicidadeLabel: Record<string, string> = { mensal: 'mensal', trimestral: 'trimestral', anual: 'anual' }
+              const fmtData = (s: string) => { const [y, m, d] = (s || '').split('-'); return d && m && y ? `${d}/${m}/${y}` : '' }
+              const linha = (k: string, v: string) => (
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '2px 0' }}>
+                  <span style={{ color: TEXTM }}>{k}</span>
+                  <span style={{ fontWeight: 600, color: ESPRESSO, textAlign: 'right' }}>{v}</span>
+                </div>
+              )
+              const venc1 = fmtData(aprForm.primeiroVenc)
+              return (
+                <div style={{ background: GOLD_PANEL, border: `1px solid ${BORDA}`, borderRadius: 8, padding: '10px 12px', marginTop: 14, fontSize: 'var(--ps-fs-xs)', color: ESPRESSO }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontWeight: 700, color: DOURADO, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>
+                    O que acontece ao aprovar<AjudaCampo chave="pm.propostas.previa_ge" />
+                  </div>
+                  {feeNum > 0 ? (
+                    <>
+                      <div style={{ marginBottom: 6 }}>
+                        Nasce na GE um <strong>pedido de contrato de receita</strong> (a receber). O financeiro confirma e gera os títulos a receber.
+                      </div>
+                      {linha('Título', `A receber · fee ${brl(feeNum)} (${periodicidadeLabel[aprForm.periodicidade] ?? aprForm.periodicidade})`)}
+                      {linha('Vencimento', `todo dia ${aprForm.dia || '—'}${venc1 ? ` · 1º em ${venc1}` : ' · defina o 1º vencimento'}`)}
+                      {linha('Parcelas', aprForm.nParcelas ? `${aprForm.nParcelas}x` : '—')}
+                      {linha('Vigência até', fmtData(aprForm.dataFim) || '—')}
+                      {linha('Comissão prevista', comissaoPrev > 0 ? `${brl(comissaoPrev)} (${pctNum}% sobre ${aprForm.comBase === 'fee' ? 'o fee' : 'o valor da proposta'})` : 'nenhuma')}
+                      <div style={{ color: TEXTM, marginTop: 6 }}>A conta e o boleto são definidos pela GE no cadastro do contrato.</div>
+                    </>
+                  ) : (
+                    <>
+                      <div><strong>Nenhum título a receber será gerado na GE</strong> (fee R$ 0 = sem contrato recorrente).</div>
+                      <div style={{ color: TEXTM, marginTop: 6 }}>
+                        {comissaoPrev > 0
+                          ? `Só a comissão prevista de ${brl(comissaoPrev)} é registrada.`
+                          : 'Nenhum lançamento será gerado.'}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )
+            })()}
+
             {(() => {
               const faltando = aprovarObrigatoriosFaltando(aprForm)
               return (

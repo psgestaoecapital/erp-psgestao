@@ -5,7 +5,7 @@
 // com o cliente e o job de origem e o link de nuvem como fonte. Busca por texto e marcação por IA vêm na fatia 09.
 // RD-106: casco PaginaPremium + kit (TabelaPremium, EstadoVazio, Esqueleto) + tokens --ps-*. RD-95: "?" nos campos.
 import { useEffect, useMemo, useState } from 'react'
-import { Images, ExternalLink } from 'lucide-react'
+import { Images, ExternalLink, CheckCircle2 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
@@ -45,7 +45,10 @@ function normaliza(s: string): string {
 }
 
 export default function BibliotecaPage() {
-  const { sel } = useCompanyIds()
+  // Escopo por empresa SELECIONADA (F1 02/12): a RPC exige p_company_id e valida a empresa,
+  // para a Biblioteca nunca somar peças de outras empresas do usuário (vazava clientes reais na DEMO).
+  const { companyIds } = useCompanyIds()
+  const empresa = companyIds[0] ?? null
   const [pecas, setPecas] = useState<Peca[]>([])
   const [clientes, setClientes] = useState<Cliente[]>([])
   const [clienteSel, setClienteSel] = useState<string>('')
@@ -57,8 +60,9 @@ export default function BibliotecaPage() {
     let vivo = true
     setCarregando(true)
     setErro(false)
+    if (!empresa) { setPecas([]); setClientes([]); setCarregando(false); return }
     supabase
-      .rpc('fn_agency_biblioteca_pecas_listar', { p_cliente_id: null })
+      .rpc('fn_agency_biblioteca_pecas_listar', { p_company_id: empresa, p_cliente_id: null })
       .then(({ data, error }) => {
         if (!vivo) return
         if (error || !data || (data as { ok?: boolean }).ok === false) {
@@ -75,7 +79,7 @@ export default function BibliotecaPage() {
     return () => {
       vivo = false
     }
-  }, [sel])
+  }, [empresa])
 
   const visiveis = useMemo(() => {
     const porCliente = clienteSel ? pecas.filter((p) => p.cliente_id === clienteSel) : pecas
@@ -231,6 +235,25 @@ export default function BibliotecaPage() {
             busca.trim()
               ? 'Tente outras palavras ou limpe a busca. A busca olha peça, cliente, job e descrição.'
               : 'Quando um job tiver uma peça aprovada marcada como final, ela aparece aqui — com todas as versões — para reaproveitar.'
+          }
+          /* req 4968ba7f · estado vazio diz o que fazer E tem o botão para fazer: o acervo é alimentado
+             pelas peças aprovadas, então o próximo passo é a Aprovação de peças (só quando não é busca). */
+          acao={
+            !busca.trim() ? (
+              <a
+                href="/dashboard/pm/aprovacao"
+                data-testid="biblioteca-vazio-ir-aprovacao"
+                style={{
+                  display: 'inline-flex', alignItems: 'center', gap: 'var(--ps-space-2, 8px)',
+                  padding: 'var(--ps-space-2, 8px) var(--ps-space-4, 16px)',
+                  borderRadius: 'var(--ps-raio-botao, 8px)', textDecoration: 'none',
+                  background: 'var(--ps-destaque)', color: 'var(--ps-destaque-contraste)',
+                  fontSize: 'var(--ps-fs-sm)', fontWeight: 600,
+                }}
+              >
+                <CheckCircle2 size={16} strokeWidth={2} aria-hidden /> Ir para Aprovação de peças
+              </a>
+            ) : undefined
           }
         />
       ) : (

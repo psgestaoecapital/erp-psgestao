@@ -5,7 +5,7 @@
 // Regra do CEO (05/10, blueprint): entram os jobs dos últimos 180 dias + os em aberto; os "em aprovação" antigos
 // (parados há mais de 180 dias) ficam de fora. Nada é gravado sem a prévia — e o banco confere de novo (cliente, responsável, número repetido).
 
-export type CampoSiga = 'numero' | 'titulo' | 'cliente' | 'responsavel' | 'situacao' | 'prazo' | 'criacao' | 'peca' | 'briefing'
+export type CampoSiga = 'numero' | 'titulo' | 'cliente' | 'responsavel' | 'situacao' | 'prazo' | 'criacao' | 'peca' | 'briefing' | 'fornecedor' | 'terceiros'
 export const CAMPOS: { id: CampoSiga; rotulo: string; obrigatorio?: boolean }[] = [
   { id: 'numero', rotulo: 'Número do job', obrigatorio: true },
   { id: 'titulo', rotulo: 'Título', obrigatorio: true },
@@ -16,6 +16,8 @@ export const CAMPOS: { id: CampoSiga; rotulo: string; obrigatorio?: boolean }[] 
   { id: 'criacao', rotulo: 'Data de criação' },
   { id: 'peca', rotulo: 'Peça / tipo' },
   { id: 'briefing', rotulo: 'Briefing / descrição' },
+  { id: 'fornecedor', rotulo: 'Fornecedor' },
+  { id: 'terceiros', rotulo: 'Terceiros' },
 ]
 
 const SINONIMOS: Record<CampoSiga, string[]> = {
@@ -27,7 +29,15 @@ const SINONIMOS: Record<CampoSiga, string[]> = {
   prazo: ['prazo', 'data prazo', 'data de entrega', 'entrega', 'vencimento', 'deadline'],
   criacao: ['data', 'data de criacao', 'criado em', 'abertura', 'data de abertura', 'data cadastro', 'cadastro'],
   peca: ['peca', 'tipo', 'tipo de peca', 'servico', 'tipo de servico', 'formato'],
-  briefing: ['briefing', 'descricao', 'observacao', 'observacoes', 'detalhes'],
+  // chamado #14617 (agência piloto): a exportação do sistema anterior chama o briefing de várias formas ("Briefing do
+  // drop", "Texto", "Conteúdo", "Pedido", "Orientação"…). Ampliados os sinônimos; a prévia mostra qual coluna virou o
+  // briefing (colunaBriefing) e avisa quando nenhuma virou. Ordem importa: o mais específico primeiro.
+  briefing: ['briefing', 'briefing do drop', 'briefing do job', 'descricao do job', 'descricao', 'descritivo', 'texto', 'texto do job',
+    'conteudo', 'pauta', 'pedido', 'orientacao', 'orientacoes', 'instrucoes', 'drop', 'observacao', 'observacoes', 'detalhes'],
+  // PM-Q · regra 00.3 (doc V32): quem fornece/produz a peça e quem são os terceiros envolvidos vêm em colunas próprias
+  // no sistema anterior. Sinônimos já normalizados (sem acento, minúsculo) — igual aos demais campos.
+  fornecedor: ['fornecedor', 'fornecedores', 'grafica', 'produtora', 'parceiro'],
+  terceiros: ['terceiros', 'terceiro', 'freelancer', 'freela', 'subcontratado'],
 }
 export const normalizar = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 
@@ -99,6 +109,7 @@ export function numeroSiga(v: unknown): { numero: string; rodada: number } | nul
 export type LinhaSiga = {
   linha: number; numero: string; rodada: number; titulo: string; cliente: string | null; responsavel: string | null
   situacao: Situacao; situacao_original: string | null; prazo: string | null; criacao: string | null; peca: string | null; briefing: string | null
+  fornecedor: string | null; terceiros: string | null
 }
 export type Motivo = 'sem_numero' | 'sem_titulo' | 'fora_da_janela' | 'em_aprovacao_antigo' | 'cancelado' | 'repetido_na_planilha'
 export type Resultado = { entra: LinhaSiga[]; fora: { linha: number; numero: string | null; motivo: Motivo }[] }
@@ -129,7 +140,8 @@ export function selecionar(linhas: unknown[][], mapa: Partial<Record<CampoSiga, 
     vistos.add(num.numero)
     const tituloLimpo = (tituloSemData(titulo) || titulo.replace(/\s+/g, ' ').trim()).slice(0, 300)
     entra.push({ linha, numero: num.numero, rodada: num.rodada, titulo: tituloLimpo, cliente: txt(col(r, 'cliente')),
-      responsavel: txt(col(r, 'responsavel')), situacao, situacao_original, prazo, criacao, peca: txt(col(r, 'peca')), briefing: txt(col(r, 'briefing')) })
+      responsavel: txt(col(r, 'responsavel')), situacao, situacao_original, prazo, criacao, peca: txt(col(r, 'peca')), briefing: txt(col(r, 'briefing')),
+      fornecedor: txt(col(r, 'fornecedor')), terceiros: txt(col(r, 'terceiros')) })
   })
   return { entra, fora }
 }
@@ -150,3 +162,33 @@ export function textoCsv(bytes: Uint8Array): string {
   return t.replace(/^﻿/, '')
 }
 export const ehCsv = (nome: string, tipo = '') => /\.csv$/i.test(nome) || /csv/i.test(tipo)
+
+// chamado #14617 · qual coluna da planilha virou o "Briefing / descrição" (para a prévia mostrar à pessoa). null = nenhuma.
+export function colunaBriefing(cabecalho: string[], mapa: Partial<Record<CampoSiga, number>>): string | null {
+  const i = mapa.briefing
+  if (i == null) return null
+  const nome = String(cabecalho[i] ?? '').trim()
+  return nome || `coluna ${i + 1}`
+}
+
+// chamado #14617 · modo "Completar jobs já importados": da planilha reimportada, tira só número + briefing (sem a janela
+// de 180 dias — o job já existe; quem decide se ganha o briefing é o banco, que só preenche o que está VAZIO). Número
+// repetido vale a primeira linha com briefing. Nunca devolve briefing vazio.
+export type LinhaBriefing = { numero: string; briefing: string }
+export function linhasCompletarBriefing(linhas: unknown[][], mapa: Partial<Record<CampoSiga, number>>): { linhas: LinhaBriefing[]; semBriefing: number; semNumero: number } {
+  const out: LinhaBriefing[] = []
+  const vistos = new Set<string>()
+  let semBriefing = 0; let semNumero = 0
+  if (mapa.numero == null || mapa.briefing == null) return { linhas: out, semBriefing, semNumero }
+  for (const r of linhas) {
+    if (!r.some((x) => String(x ?? '').trim())) continue
+    const num = numeroSiga(r[mapa.numero])
+    if (!num) { semNumero++; continue }
+    const briefing = String(r[mapa.briefing] ?? '').replace(/\r\n?/g, '\n').trim()
+    if (!briefing) { semBriefing++; continue }
+    if (vistos.has(num.numero)) continue
+    vistos.add(num.numero)
+    out.push({ numero: num.numero, briefing: briefing.slice(0, 20000) })
+  }
+  return { linhas: out, semBriefing, semNumero }
+}

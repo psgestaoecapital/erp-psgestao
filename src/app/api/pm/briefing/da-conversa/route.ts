@@ -50,6 +50,7 @@ Responda SOMENTE com JSON (sem markdown), em português, com as chaves:
  "pecas": [string],            // peças/entregáveis citados (ex.: "3 posts para Instagram", "1 vídeo")
  "prazo_desejado": string,     // "aaaa-mm-dd" se houver data clara, senão ""
  "referencias": string,        // links/exemplos citados
+ "planejamento": [string],     // etapas sugeridas, NA ORDEM, do briefing à entrega (ex.: "Aprovar conceito com o cliente", "Produzir as 3 peças", "Revisar e ajustar", "Publicar e medir") — baseadas nas peças/prazos citados, sem inventar datas
  "faltando": [string]}         // perguntas que ainda faltam fazer ao cliente para completar o briefing`
 
   let guarded
@@ -60,7 +61,7 @@ Responda SOMENTE com JSON (sem markdown), em português, com as chaves:
         const res = await fetch('https://api.anthropic.com/v1/messages', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
-          body: JSON.stringify({ model: MODELO, max_tokens: 900, messages: [{ role: 'user', content: prompt }] }),
+          body: JSON.stringify({ model: MODELO, max_tokens: 1100, messages: [{ role: 'user', content: prompt }] }),
         })
         if (!res.ok) throw new Error(`Claude ${res.status}`)
         const data = await res.json()
@@ -87,5 +88,5 @@ Responda SOMENTE com JSON (sem markdown), em português, com as chaves:
     prazo_desejado: /^\d{4}-\d{2}-\d{2}$/.test(asStr(b.prazo_desejado)) ? asStr(b.prazo_desejado) : '',
     referencias: asStr(b.referencias).slice(0, 1000),
   }
-  return NextResponse.json({ ok: true, briefing, faltando: asList(b.faltando) })
+  return NextResponse.json({ ok: true, briefing, planejamento: asList(b.planejamento), faltando: asList(b.faltando) })
 }

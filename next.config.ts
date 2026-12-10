@@ -21,6 +21,8 @@ const nextConfig: NextConfig = {
     '/api/gold/auditar-rota': ['./node_modules/playwright-core/**/*'],
     // o .wasm é lido em runtime (fs), o nft não enxerga sozinho
     '/api/consultor-ia': ['./node_modules/libpg-query/wasm/**/*'],
+    // manuais (.md) lidos por fs na rota — só edita o .md para atualizar o manual
+    '/api/manuais/[slug]': ['./src/content/manuais/**/*'],
   },
   async headers() {
     return [{

@@ -15,9 +15,13 @@ export type UiPadraoTokens = {
     texto: string
     texto_suave: string
     estrutura: string
+    estrutura_texto: string // texto sobre a estrutura (sidebar/lateral) — --ps-estrutura-texto
+    estrutura_hover: string // hover dos itens da estrutura — --ps-estrutura-hover
     destaque: string
     icone: string
     graficos: string[] // 8 séries
+    azul: string // informativo/neutro (--ps-azul)
+    serie: string[] // 6 cores categóricas (--ps-serie-1..6), identidade PS
   }
   semaforo: { verde: string; amarelo: string; vermelho: string }
   fontes: { titulo: string; texto: string; tamanhos: Record<string, number> }
@@ -38,10 +42,19 @@ export const UI_PADRAO_DEFAULT: UiPadraoTokens = {
     borda: '#ECE7E1',
     texto: '#2A1E16',
     texto_suave: '#6B5D50',
-    estrutura: '#3D2314',
+    estrutura: '#14532D',
+    estrutura_texto: '#F0FDF4',
+    estrutura_hover: '#166534',
     destaque: '#C8941A',
     icone: '#C8941A',
-    graficos: ['#5A3A24', '#C8941A', '#8B6914', '#A8865A', '#6B5D50', '#3D2314', '#B0916A', '#9A8F80'],
+    // UP-A1 (CEO 07/12): paleta default premium com o VERDE PS na 1ª série (antes era marrom). 8 cores de marca,
+    // todas com contraste AA sobre #FFFFFF e diferença visível entre vizinhas (hues alternados). Semáforo NÃO entra aqui.
+    graficos: ['#14532D', '#C8941A', '#4A6FA5', '#A65A3C', '#4F7A68', '#6B5B73', '#8B6914', '#5A3A24'],
+    // RD-106 (Eng. Chefe 30/11): azul informativo + 6 séries categóricas. Valores CLAROS, contraste AA sobre #FFFFFF
+    // (a superfície real do --ps). Paleta escura fica registrada na migration (cores.serie_escuro) para quando a
+    // superfície --ps trocar com o modo. Espelha o seed v2 (migration 20261203130045).
+    azul: '#2F5AA8',
+    serie: ['#5A3A24', '#8B6914', '#4F7A68', '#4A6FA5', '#A65A3C', '#6B5B73'],
   },
   semaforo: { verde: '#34D399', amarelo: '#FBBF24', vermelho: '#F87171' },
   fontes: { titulo: 'Plus Jakarta Sans', texto: 'Plus Jakarta Sans', tamanhos: { xs: 12, sm: 14, base: 16, lg: 20, xl: 28 } },
@@ -109,9 +122,16 @@ export function aplicarPadraoUi(parcial?: UiPadraoOverride | null): void {
   s('--ps-texto', t.cores.texto)
   s('--ps-texto-suave', t.cores.texto_suave)
   s('--ps-estrutura', t.cores.estrutura)
+  s('--ps-estrutura-texto', t.cores.estrutura_texto)
+  s('--ps-estrutura-hover', t.cores.estrutura_hover)
   s('--ps-destaque', t.cores.destaque)
   s('--ps-icone', t.cores.icone)
   t.cores.graficos.forEach((cor, i) => s(`--ps-grafico-${i + 1}`, cor))
+
+  // RD-106 (Eng. Chefe 30/11): azul informativo/neutro + 6 séries categóricas (identidade PS). Valores claros com
+  // contraste AA sobre a superfície real (--ps-superficie = #FFFFFF). Publicados como as demais cores de marca.
+  s('--ps-azul', t.cores.azul)
+  t.cores.serie.forEach((cor, i) => s(`--ps-serie-${i + 1}`, cor))
 
   // Semáforo FIXO (RD-106): não muda com a preferência do usuário
   s('--ps-verde', t.semaforo.verde)
@@ -159,7 +179,7 @@ export function sanitizarCoresUsuario(raw: unknown): Partial<UiPadraoTokens['cor
   if (!raw || typeof raw !== 'object') return null
   const src = raw as Record<string, unknown>
   const out: Partial<UiPadraoTokens['cores']> = {}
-  for (const k of ['fundo', 'superficie', 'icone', 'destaque', 'texto', 'texto_suave', 'borda', 'estrutura'] as const) {
+  for (const k of ['fundo', 'superficie', 'icone', 'destaque', 'texto', 'texto_suave', 'borda', 'estrutura', 'estrutura_texto', 'estrutura_hover'] as const) {
     if (ehHex(src[k])) out[k] = (src[k] as string).trim()
   }
   if (Array.isArray(src.graficos)) {

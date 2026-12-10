@@ -2,6 +2,12 @@ import { FiscalError } from '../errors'
 import { resolverOpcaoSimplesNacional } from '../types'
 import { dataBrasil, isoBrasilia, dhEmiNfseNacional } from '../dataBrasil'
 import { resolverCstClassifIbsCbs } from '../retencoesFederaisNfse'   // Troian · classificação IBS/CBS nunca sem CST
+import { camposValorLiquidoFocus } from '../rtcValorLiquido'   // RD-107 · NT 2026.008 (valor líquido)
+import { camposIndOpFocus } from '../rtcIndOp'   // RD-107 · NT 2025.002 v1.60 B25d cIndOp + retirada (só NF-e 55)
+import { campoAtividadeSimplesFocus } from '../rtcAtividadeSimples'   // RD-107 · NT 2026.005 (cAtivSN)
+import { campoTpRegimeIbsCbsFocus } from '../rtcTpRegimeIbsCbs'   // RD-107 · NT 2026.005 (tpRegimeIBSCBS)
+import { camposAntecipacaoFocus } from '../rtcAntecipacao'   // RD-107 · grupo VD (NT 2025.002 v1.60)
+import { montarCorpoInutilizacao, caminhoInutilizacao, caminhoConsultaInutilizacoes, MSG_CONFERIR_PAINEL_NFCE, type ModeloInutilizacao, type PedidoInutilizacao } from '../inutilizacao'   // RD-107 · SC-PR item 1
 import type {
   FiscalProvider,
   NFSeRequest,
@@ -22,6 +28,20 @@ import type {
   FocusNFeNFeResponse,
   FocusNFeAPIError,
 } from './focusnfe.types'
+
+// CST do IBS/CBS SEM grupo de valores (NT da Reforma Tributária). Família de DESONERAÇÃO TOTAL: o item leva
+// apenas CST + cClassTrib (ibs_cbs_situacao_tributaria + ibs_cbs_classificacao_tributaria), e o subgrupo de
+// valores (base de cálculo, alíquotas e valores de IBS/CBS) é PROIBIDO — enviá-lo gera a rejeição da SEFAZ
+// "Grupo IBS/CBS informado indevidamente". PROVADO: CST 410 (imunidade/não incidência) foi rejeitado com os
+// valores (entrada de compra de veículo usado de PF); a venda tributada (CST 000) leva os valores e AUTORIZA —
+// ou seja, a presença dos valores é definida pelo CST. Lista conservadora (RD-38, núcleo compartilhado): só a
+// família de desoneração total 4xx — 400 (isenção) e 410 (imunidade/não incidência). Diferimento (510),
+// suspensão (550) e monofásica (620) têm subgrupos próprios e NÃO entram aqui sem prova; o revisor/NT estende
+// a lista conforme a nota técnica se necessário.
+const IBS_CBS_CST_SEM_VALORES = new Set(['400', '410'])
+function cstIbsCbsSemValores(cst: string | null | undefined): boolean {
+  return cst != null && IBS_CBS_CST_SEM_VALORES.has(String(cst).trim())
+}
 
 interface FocusNFeClientOptions {
   apiKey: string
@@ -209,6 +229,23 @@ export function buildNacionalNFSePayload(req: NFSeRequest): Record<string, unkno
       if (par.cst != null && par.cst !== '') p.ibs_cbs_situacao_tributaria = par.cst
       if (par.classif != null && par.classif !== '') p.ibs_cbs_classificacao_tributaria = par.classif }
     if (rt.codigoIndicadorOperacao != null && String(rt.codigoIndicadorOperacao).trim() !== '') p.codigo_indicador_operacao = String(rt.codigoIndicadorOperacao).trim()
+  }
+  // #7595 · tpOper (E0903). A Sefin Nacional EXIGE o "Tipo de Operação" para a compra governamental e para os
+  // serviços da LC 116/2003 25.05, 15.09, 17.12 e 10.05 (agenciamento/corretagem/intermediação). Sem ele a DPS
+  // é recusada com E0903 (provado na NFS-e 6eed2ce5 da Alliance, 10.05 com CPF válido). Campo Focus:
+  // tipo_operacao_governamental → tag XML tpOper (campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html).
+  // Valor 1 = "Fornecimento com pagamento posterior": o serviço é prestado e a nota emitida; o pagamento (p.ex. o
+  // acerto da comissão com o consignante) vem depois — é o caso do faturamento de serviço. NÃO usamos 2/3, que
+  // exigiriam o grupo de NFS-e/documentos referenciados (chaves_nfse_referenciadas/documentos_referenciados) e
+  // cairiam em E0905. Match pelo SUBITEM da LC 116 (4 primeiros dígitos do código nacional de tributação),
+  // independente do desdobro nacional (ex.: 100501 → "1005"). Só esses serviços recebem o campo; os demais ficam
+  // idênticos a antes (diff zero). Este é o único ponto de montagem da NFS-e nacional; não toca NF-e.
+  {
+    const servPrefixoLC116 = String(req.codigoServico ?? '').replace(/\D/g, '').slice(0, 4)
+    const SERVICOS_EXIGEM_TPOPER = new Set(['1005', '2505', '1509', '1712'])
+    if (SERVICOS_EXIGEM_TPOPER.has(servPrefixoLC116)) {
+      p.tipo_operacao_governamental = 1
+    }
   }
   // #286 · tributos federais (grupo tribFed da DPS). Campos PLANOS na raiz, nomes da Focus conferidos com o
   // leiaute oficial (Anexo I v1.01, linhas 314–323). Só entram quando há o que informar:
@@ -629,6 +666,10 @@ export class FocusNFeProvider implements FiscalProvider {
       cnpj_emitente: req.emitente.cnpj,
       nome_emitente: req.emitente.razaoSocial,
       inscricao_estadual_emitente: req.emitente.inscricaoEstadual,
+      // RD-107 · NT 2026.005 · tpRegimeIBSCBS (C21a). Só sai quando a empresa declarou uma situação da NT.
+      ...campoTpRegimeIbsCbsFocus(req.regimeApuracaoIbsCbs),
+      // RD-107 · NT 2025.002 v1.60 grupo VD: chaves das notas de antecipação (raiz: único lugar que o provedor aceita hoje).
+      ...camposAntecipacaoFocus({ modelo: 55, chaves: req.chavesAntecipacao }),
       cnpj_destinatario: req.destinatario.cnpj,
       cpf_destinatario: req.destinatario.cpf,
       nome_destinatario: req.destinatario.razaoSocial,
@@ -648,8 +689,13 @@ export class FocusNFeProvider implements FiscalProvider {
       // DANFE imprime, e onde vai o "valor aproximado dos tributos" da Lei 12.741 (composto no route,
       // gated por consumidor final). Campo único de até 5000 — o route já concatenou eventuais observações.
       ...(req.observacoes ? { informacoes_adicionais_contribuinte: sanitizeTextoFiscal(req.observacoes).slice(0, 5000) } : {}),
+      // RD-107 · cIndOp (B25d) + local de retirada (F01): só quando o usuário escolheu 010104/010105 na emissão.
+      ...camposIndOpFocus(req.operacaoFornecimento, 55),
       // #5684 · totais IBS/CBS (raiz do payload; só quando a nota traz IBS/CBS por item)
-      ...(req.ibsCbsTotais ? {
+      // Coerente com o item (NT da Reforma): se NENHUM item carrega valores (todos de CST não-tributado, ex.:
+      // entrada de veículo com CST 410), os totais de IBS/CBS também NÃO vão — senão a raiz alega valores que
+      // nenhum item tem. Com ao menos um item tributado (venda CST 000), os totais seguem como hoje.
+      ...(req.ibsCbsTotais && req.itens.some((it) => it.ibsCbs && !cstIbsCbsSemValores(it.ibsCbs.cst)) ? {
         ibs_cbs_base_calculo: req.ibsCbsTotais.baseCalculo,
         cbs_valor_total: req.ibsCbsTotais.cbsValor,
         ibs_uf_valor_total: req.ibsCbsTotais.ibsUfValor,
@@ -696,7 +742,13 @@ export class FocusNFeProvider implements FiscalProvider {
         ...(item.icms?.reducaoBase != null ? { icms_reducao_base_calculo: item.icms.reducaoBase } : {}),
         ...(item.icms?.cBenef ? { codigo_beneficio_fiscal: item.icms.cBenef } : {}),
         // #5684 · IBS/CBS por item (nomes Focus: guia da reforma tributária). Só sai quando o item traz o grupo.
-        ...(item.ibsCbs ? {
+        // CIENTE DO CST (NT da Reforma): CST da família não-tributada (desoneração total: 400/410) leva SÓ
+        // CST + cClassTrib, SEM o subgrupo de valores — mandar valores aí gera "Grupo IBS/CBS informado
+        // indevidamente". CST tributado (000 etc.) mantém base/alíquotas/valores como hoje (venda intacta).
+        ...(item.ibsCbs ? (cstIbsCbsSemValores(item.ibsCbs.cst) ? {
+          ibs_cbs_situacao_tributaria: item.ibsCbs.cst,
+          ibs_cbs_classificacao_tributaria: item.ibsCbs.cClassTrib,
+        } : {
           ibs_cbs_situacao_tributaria: item.ibsCbs.cst,
           ibs_cbs_classificacao_tributaria: item.ibsCbs.cClassTrib,
           ibs_cbs_base_calculo: item.ibsCbs.baseCalculo,
@@ -704,7 +756,7 @@ export class FocusNFeProvider implements FiscalProvider {
           ibs_uf_aliquota: item.ibsCbs.ibsUfAliquota, ibs_uf_valor: item.ibsCbs.ibsUfValor,
           ibs_mun_aliquota: item.ibsCbs.ibsMunAliquota, ibs_mun_valor: item.ibsCbs.ibsMunValor,
           ibs_valor_total: item.ibsCbs.ibsValorTotal,
-        } : {}),
+        }) : {}),
         // #5684 · bloco do veículo (veicProd). NÃO existe campo RENAVAM aqui (vai nas Informações Complementares).
         ...(item.veiculo ? {
           veiculo_tipo_operacao: item.veiculo.tipoOperacao, veiculo_chassi: item.veiculo.chassi,
@@ -729,6 +781,10 @@ export class FocusNFeProvider implements FiscalProvider {
         ...(item.comb?.cProdANP != null ? { combustivel_codigo_anp: item.comb.cProdANP } : {}),
         ...(item.comb?.descANP ? { combustivel_descricao_anp: item.comb.descANP } : {}),
         ...(item.comb?.ufCons ? { combustivel_sigla_uf: item.comb.ufCons } : {}),
+        // RD-107 · NT 2026.008 · valor líquido (vUnComLiq/vProdLiq). Só sai quando o item traz o valor.
+        ...camposValorLiquidoFocus(item),
+        // RD-107 · NT 2026.005 · cAtivSN (código de atividade do Simples). Só sai quando o item traz o código.
+        ...campoAtividadeSimplesFocus(item),
         // FIX-NFE-FRETE-RATEIO-v1 · frete/seguro/outras rateados por item (soma = total da nota)
         ...(freteItem ? { valor_frete: freteItem[idx] } : {}),
         ...(seguroItem ? { valor_seguro: seguroItem[idx] } : {}),
@@ -782,6 +838,8 @@ export class FocusNFeProvider implements FiscalProvider {
       cnpj_emitente: req.emitente.cnpj,
       nome_emitente: req.emitente.razaoSocial,
       inscricao_estadual_emitente: req.emitente.inscricaoEstadual,
+      // RD-107 · NT 2026.005 · tpRegimeIBSCBS (C21a). Só sai quando a empresa declarou uma situação da NT.
+      ...campoTpRegimeIbsCbsFocus(req.regimeApuracaoIbsCbs),
       // consumidor final: CPF opcional, sem endereço/IE
       cpf_destinatario: req.destinatario.cpf,
       nome_destinatario: req.destinatario.cpf ? req.destinatario.razaoSocial : undefined,
@@ -810,6 +868,10 @@ export class FocusNFeProvider implements FiscalProvider {
         ...(item.comb?.cProdANP != null ? { combustivel_codigo_anp: item.comb.cProdANP } : {}),
         ...(item.comb?.descANP ? { combustivel_descricao_anp: item.comb.descANP } : {}),
         ...(item.comb?.ufCons ? { combustivel_sigla_uf: item.comb.ufCons } : {}),
+        // RD-107 · NT 2026.008 · valor líquido (vUnComLiq/vProdLiq). Só sai quando o item traz o valor.
+        ...camposValorLiquidoFocus(item),
+        // RD-107 · NT 2026.005 · cAtivSN (código de atividade do Simples). Só sai quando o item traz o código.
+        ...campoAtividadeSimplesFocus(item),
       })),
       formas_pagamento: [{ forma_pagamento: formaPag, valor_pagamento: req.pagamento?.valor ?? totalNota }],
     }
@@ -913,6 +975,34 @@ export class FocusNFeProvider implements FiscalProvider {
       motivoRejeicao: (data?.mensagem_sefaz as string) ?? (data?.mensagem as string) ?? undefined,
       providerRaw: data,
     }
+  }
+
+  // RD-107 · dossiê SC-PR item 1 · INUTILIZAÇÃO de faixa (Ajuste SINIEF 07/2005). Doc oficial do emissor conferida pelo
+  // Eng. Chefe (inutilizar_numeracao / inutilizar_numeracao_nfce): POST {base}/v2/nfe/inutilizacao ou /v2/nfce/inutilizacao,
+  // síncrono, corpo {cnpj, serie, numero_inicial, numero_final, justificativa}. Mesma base e mesmo token da emissão.
+  // Devolve o JSON BRUTO (a doc não publica o esquema): quem interpreta é interpretarRetornoInutilizacao (nunca presume
+  // sucesso). Erro HTTP sobe como FiscalError com status/corpo (classificarFalhaInutilizacao separa recusa de sem-resposta).
+  async inutilizarNumeracao(modelo: ModeloInutilizacao, pedido: PedidoInutilizacao): Promise<Record<string, unknown>> {
+    const m = montarCorpoInutilizacao(this.opts.cnpjEmpresa, pedido)
+    if (!m.ok) throw new FiscalError('PAYLOAD_INVALIDO', m.motivo)
+    const data = await this.request<Record<string, unknown> | null>('POST', caminhoInutilizacao(modelo), m.corpo)
+    return data ?? {}
+  }
+
+  // Consulta das inutilizações no emissor (GET {base}/v2/nfe/inutilizacoes?cnpj=…). Só leitura. A da NFC-e não tem
+  // documentação explícita do emissor: não se chama endpoint incerto (caminhoConsultaInutilizacoes devolve null).
+  async consultarInutilizacoes(
+    modelo: ModeloInutilizacao,
+    filtro: { numeroInicial?: number; numeroFinal?: number; dataRecebimentoInicial?: string; dataRecebimentoFinal?: string } = {},
+  ): Promise<unknown> {
+    const caminho = caminhoConsultaInutilizacoes(modelo)
+    if (!caminho) throw new FiscalError('PAYLOAD_INVALIDO', MSG_CONFERIR_PAINEL_NFCE)
+    const qs = new URLSearchParams({ cnpj: String(this.opts.cnpjEmpresa).replace(/[^0-9A-Za-z]/g, '') })
+    if (filtro.numeroInicial != null) qs.set('numero_inicial', String(filtro.numeroInicial))
+    if (filtro.numeroFinal != null) qs.set('numero_final', String(filtro.numeroFinal))
+    if (filtro.dataRecebimentoInicial) qs.set('data_recebimento_inicial', filtro.dataRecebimentoInicial)
+    if (filtro.dataRecebimentoFinal) qs.set('data_recebimento_final', filtro.dataRecebimentoFinal)
+    return this.request<unknown>('GET', `${caminho}?${qs.toString()}`)
   }
 
   private mapFocusNFeResponse(referencia: string, data: FocusNFeNFeResponse): NFeResponse {
