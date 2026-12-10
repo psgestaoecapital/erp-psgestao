@@ -313,33 +313,33 @@ function Pesagem({ companyId, propriedadeId, onDone }: { companyId: string; prop
   return (
     <div className="space-y-3">
       <section className="rounded-2xl p-4 grid grid-cols-2 sm:grid-cols-4 gap-3" style={{ background: '#fff', border: `1px solid ${LINE}` }}>
-        <div>
-          <label className="block text-[11px] uppercase tracking-wider mb-1 font-semibold" style={{ color: ESP60 }}>Data</label>
+        <label className="block">
+          <span className="flex items-center gap-1 text-[11px] uppercase tracking-wider mb-1 font-semibold" style={{ color: ESP60 }}>Data <AjudaCampo chave="agro.manejo.pesagem.data" rota="/dashboard/agro/manejo" /></span>
           <input type="date" className={inp} value={data} onChange={(e) => setData(e.target.value)} />
-        </div>
-        <div>
-          <label className="block text-[11px] uppercase tracking-wider mb-1 font-semibold" style={{ color: ESP60 }}>Método</label>
+        </label>
+        <label className="block">
+          <span className="flex items-center gap-1 text-[11px] uppercase tracking-wider mb-1 font-semibold" style={{ color: ESP60 }}>Método <AjudaCampo chave="agro.manejo.pesagem.metodo" rota="/dashboard/agro/manejo" /></span>
           <select className={inp} value={metodo} onChange={(e) => setMetodo(e.target.value as typeof metodo)}>
             <option value="balanca">Balança</option>
             <option value="fita">Fita</option>
             <option value="visual">Visual</option>
             <option value="estimado">Estimado</option>
           </select>
-        </div>
-        <div>
-          <label className="block text-[11px] uppercase tracking-wider mb-1 font-semibold" style={{ color: ESP60 }}>Lote</label>
+        </label>
+        <label className="block">
+          <span className="flex items-center gap-1 text-[11px] uppercase tracking-wider mb-1 font-semibold" style={{ color: ESP60 }}>Lote <AjudaCampo chave="agro.manejo.pesagem.lote" rota="/dashboard/agro/manejo" /></span>
           <select className={inp} value={filtroLote} onChange={(e) => { setFiltroLote(e.target.value); if (e.target.value) setFiltroArea('') }}>
             <option value="">—</option>
             {lotes.map((l) => <option key={l.id} value={l.id}>{l.codigo}</option>)}
           </select>
-        </div>
-        <div>
-          <label className="block text-[11px] uppercase tracking-wider mb-1 font-semibold" style={{ color: ESP60 }}>Piquete</label>
+        </label>
+        <label className="block">
+          <span className="flex items-center gap-1 text-[11px] uppercase tracking-wider mb-1 font-semibold" style={{ color: ESP60 }}>Piquete <AjudaCampo chave="agro.manejo.pesagem.piquete" rota="/dashboard/agro/manejo" /></span>
           <select className={inp} value={filtroArea} onChange={(e) => { setFiltroArea(e.target.value); if (e.target.value) setFiltroLote('') }}>
             <option value="">—</option>
             {areas.map((a) => <option key={a.id} value={a.id}>{a.nome}</option>)}
           </select>
-        </div>
+        </label>
       </section>
 
       {animais.length === 0 ? (
