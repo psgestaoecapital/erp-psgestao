@@ -199,6 +199,6 @@ VALUES ('acessos.corrigir_email', '/dashboard/admin/acessos', 'pessoa', 'Corrigi
   'Quando o e-mail foi digitado errado: no convite pendente, cancela o antigo e cria um novo já com o e-mail certo (copiando áreas, função, plantas, horário e código). Em quem tem conta e nunca entrou, troca o e-mail de login.',
   'maria.silva@empresa.com.br',
   'Trocar por um e-mail que já é de outra conta — nesse caso o sistema avisa e oferece vincular a conta existente.',
-  NULL, 14, 1, 'ativo', now(), now())
+  NULL, 14, 1, 'publicado', now(), now())
 ON CONFLICT (chave) DO UPDATE SET rotulo=EXCLUDED.rotulo, o_que_preencher=EXCLUDED.o_que_preencher,
   para_que_serve=EXCLUDED.para_que_serve, exemplo=EXCLUDED.exemplo, erro_comum=EXCLUDED.erro_comum, atualizado_em=now();
