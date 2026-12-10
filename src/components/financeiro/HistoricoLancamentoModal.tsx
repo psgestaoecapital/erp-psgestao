@@ -92,6 +92,7 @@ const ORIGEM_BAIXA_LABEL: Record<string, string> = {
   dinheiro: 'Dinheiro',
   boleto: 'Boleto liquidado',
   importacao: 'Importação',
+  mutuo: 'Empréstimo entre empresas do grupo (transferência registrada)',
 }
 const origemBaixaLabel = (o: string | null | undefined): string =>
   o ? (ORIGEM_BAIXA_LABEL[o] ?? o) : 'origem não registrada (baixa anterior a set/2026)'

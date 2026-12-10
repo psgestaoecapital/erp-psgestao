@@ -65,6 +65,9 @@ export default function PosVendaPage() {
   const [salvandoJanela, setSalvandoJanela] = useState(false)
   const [chamandoPlaca, setChamandoPlaca] = useState<string | null>(null)
   const [desfechoDe, setDesfechoDe] = useState<{ placa: string; contatoId: string } | null>(null)
+  // RD-106: a data do retorno agendado é escolhida num modal do kit — nunca window.prompt do navegador.
+  const [agendarDe, setAgendarDe] = useState<string | null>(null)
+  const [agendarData, setAgendarData] = useState('')
 
   const carregar = useCallback(async () => {
     if (!companyId) return
@@ -112,18 +115,19 @@ export default function PosVendaPage() {
     if (r?.ok && r.contato_id) setDesfechoDe({ placa: l.placa, contatoId: r.contato_id })
   }
 
-  const marcarDesfecho = async (contatoId: string, resultado: string) => {
+  const aplicarDesfecho = async (contatoId: string, resultado: string, agendado: string | null) => {
     if (!companyId) return
-    let agendado: string | null = null
-    if (resultado === 'agendou') {
-      const d = typeof window !== 'undefined' ? window.prompt('Data do retorno agendado (AAAA-MM-DD):') : null
-      if (!d) return
-      agendado = d
-    }
     const { data } = await supabase.rpc('fn_oficina_contato_desfecho', { p_company_id: companyId, p_contato_id: contatoId, p_resultado: resultado, p_agendado_para: agendado })
     const r = data as { ok?: boolean } | null
     if (r?.ok) { setDesfechoDe(null); setMsg('Contato registrado.'); void carregar() }
     else setMsg('Não consegui registrar o desfecho.')
+  }
+
+  // "Agendou retorno" pede a data num modal do kit (RD-106); os demais desfechos gravam direto.
+  const marcarDesfecho = (contatoId: string, resultado: string) => {
+    if (!companyId || !contatoId) return
+    if (resultado === 'agendou') { setAgendarData(''); setAgendarDe(contatoId); return }
+    void aplicarDesfecho(contatoId, resultado, null)
   }
 
   if (!companyId) return <div style={{ padding: 24, color: ESP60, background: BG, minHeight: '100vh' }}>Selecione uma empresa específica no topo para abrir o Pós-venda.</div>
@@ -185,6 +189,26 @@ export default function PosVendaPage() {
       </div>
 
       {msg && <div style={{ position: 'fixed', bottom: 24, left: '50%', transform: 'translateX(-50%)', background: ESP, color: '#fff', padding: '10px 16px', borderRadius: 999, fontSize: 13, zIndex: 70, maxWidth: '92%', textAlign: 'center' }}>{msg}</div>}
+
+      {/* RD-106: data do retorno agendado em modal do kit (sem window.prompt do navegador) */}
+      {agendarDe && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.35)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 80, padding: 16 }}>
+          <div onClick={(e) => e.stopPropagation()} style={{ background: '#fff', width: '100%', maxWidth: 380, borderRadius: 14, padding: 18, boxShadow: '0 20px 60px rgba(0,0,0,0.25)', color: ESP }}>
+            <div style={{ fontSize: 17, fontWeight: 700, marginBottom: 4 }}>Agendar retorno</div>
+            <div style={{ fontSize: 13, color: ESP60, marginBottom: 12 }}>Escolha a data combinada com o cliente para o retorno.</div>
+            <label style={{ display: 'block', fontSize: 12, color: ESP60, marginBottom: 14 }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center' }}>Data do retorno<AjudaCampo chave="oficina.pos_venda.retorno_data" rota={ROTA} /></span>
+              <input type="date" value={agendarData} onChange={(e) => setAgendarData(e.target.value)} autoFocus
+                style={{ display: 'block', width: '100%', boxSizing: 'border-box', marginTop: 6, padding: '8px 10px', border: `1px solid ${LINE}`, borderRadius: 8, fontSize: 14, color: ESP, background: '#fff' }} />
+            </label>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button onClick={() => { setAgendarDe(null); setAgendarData('') }} style={{ background: '#fff', border: `1px solid ${LINE}`, color: ESP, borderRadius: 8, padding: '8px 12px', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>Voltar</button>
+              <button disabled={!agendarData} onClick={() => { const c = agendarDe; const d = agendarData; setAgendarDe(null); setAgendarData(''); void aplicarDesfecho(c, 'agendou', d) }}
+                style={{ background: agendarData ? ESP : LINE, border: 'none', color: '#fff', borderRadius: 8, padding: '8px 14px', fontSize: 13, fontWeight: 700, cursor: agendarData ? 'pointer' : 'not-allowed' }}>Agendar retorno</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

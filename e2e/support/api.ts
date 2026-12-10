@@ -126,6 +126,34 @@ export async function pegarTravaDemo(dono: string, esperaMaxMs = ESPERA_TRAVA_MS
     await new Promise((res) => setTimeout(res, 10_000))
   }
 }
+// @pos EM PARALELO POR DEMO (Eng. Chefe 09/12, decisão c; atrás de POS_PARALELO_ATIVO): cada RAIA (processo Playwright
+// próprio) segura também a trava `demo:<id>` de CADA DEMO dela — duas raias nunca usam a mesma DEMO ao mesmo tempo, nem
+// se o particionamento errar. Mesmo RPC da trava da suíte (fn_e2e_trava_pegar/soltar, lease com validade), sem migration.
+// Dono = dono da suíte + "#raia-<n>" (a trava global da suíte é reentrante pelo dono — todas as raias do run a dividem).
+export const DEMOS_CONHECIDAS = ['01', '02', '03', '04', '05', '06', '07', '08', '09'].map((n) => `b0700000-0000-4000-a000-0000000000${n}`)
+export const travaDaDemo = (id: string) => `demo:${id}`
+export async function pegarTravasDaRaia(demos: string[], dono: string, esperaMaxMs = ESPERA_TRAVA_MS): Promise<void> {
+  for (const id of [...demos].sort()) {   // ordem fixa: sem impasse entre raias
+    const inicio = Date.now()
+    for (let i = 1; ; i++) {
+      const r = await rpc<{ ok: boolean; dono: string; expira_em: string }>('fn_e2e_trava_pegar', { p_nome: travaDaDemo(id), p_dono: dono, p_ttl_s: 1500 })
+      if (r.ok) { console.log(`[trava-demo] ${travaDaDemo(id)} pega por ${dono}`); break }
+      console.log(`[trava-demo] ${travaDaDemo(id)} tentativa ${i}: em uso por ${r.dono} — esperando…`)
+      if (Date.now() - inicio > esperaMaxMs) throw new Error(`[trava-demo] ${travaDaDemo(id)} ocupada há mais de ${Math.round(esperaMaxMs / 60000)} min`)
+      await new Promise((res) => setTimeout(res, 5_000))
+    }
+  }
+}
+export async function soltarTravasDaRaia(demos: string[], dono: string): Promise<void> {
+  for (const id of demos) {
+    try { await rpc('fn_e2e_trava_soltar', { p_nome: travaDaDemo(id), p_dono: dono }) }
+    catch (e) { console.warn(`[trava-demo] ${travaDaDemo(id)} não soltou (expira sozinha):`, e instanceof Error ? e.message : String(e)) }
+  }
+}
+export const raiaAtual = (): string => process.env.POS_RAIA || ''
+export const demosDaRaia = (): string[] => (process.env.POS_RAIA_DEMOS || '').split(/[\s,]+/).filter(Boolean)
+export const donoDaRaia = (): string => `${donoTrava()}#raia-${raiaAtual()}`
+
 export async function soltarTravaDemo(dono: string): Promise<void> {
   try { await rpc('fn_e2e_trava_soltar', { p_nome: TRAVA_DEMO, p_dono: dono }) }
   catch (e) { console.warn('[trava-demo] não soltou (expira sozinha):', e instanceof Error ? e.message : String(e)) }

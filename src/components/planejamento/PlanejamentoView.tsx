@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import {
   Target, CheckCircle2, Circle, Clock, Compass, LineChart, ListChecks,
-  Map as MapIcon, Users, CalendarDays, FileText, Presentation, X, Plus, Trash2,
+  Map as MapIcon, Sparkles, Users, CalendarDays, FileText, Presentation, X, Plus, Trash2,
   Lock, RefreshCw, TrendingUp, TrendingDown, Minus, ArrowUpRight, ExternalLink, BarChart3,
   BookOpen, ArrowRight, Save, ClipboardList,
 } from 'lucide-react'
@@ -84,6 +84,12 @@ const PERSPECTIVAS: { id: Perspectiva; rotulo: string }[] = [
   { id: 'processos', rotulo: 'Processos' }, { id: 'pessoas', rotulo: 'Pessoas' },
 ]
 const DIMENSOES = ['politico', 'economico', 'social', 'tecnologico', 'ambiental', 'legal', 'mercado', 'concorrencia', 'fornecedores']
+// As três fases da jornada (RD-96): Estratégia (onde estamos / aonde ir), Operação (como produzir) e Finanças (quanto custa / aprovar).
+const FASES: { id: 1 | 2 | 3; rotulo: string; descricao: string }[] = [
+  { id: 1, rotulo: 'Estratégia', descricao: 'Onde estamos e aonde queremos chegar' },
+  { id: 2, rotulo: 'Operação', descricao: 'Como vamos produzir e entregar' },
+  { id: 3, rotulo: 'Finanças', descricao: 'Quanto custa, quanto rende e aprovar' },
+]
 const PAPEL_ROTULO: Record<string, string> = { decide: 'Decide', preenche: 'Preenche', facilita: 'Facilita', consulta: 'Consulta' }
 
 // ---- estilos (tokens --ps-*, sem hex cravado) ----
@@ -255,6 +261,19 @@ export default function PlanejamentoView() {
     await rpc('fn_pe_etapa_anotar', { p_ciclo_id: cicloId, p_etapa: etapa, p_texto: texto }, 'Anotações da reunião salvas.')
   }
 
+  // Marca a etapa como concluída. O mínimo de cada etapa é conferido no banco (fn_pe_etapa_concluir);
+  // o detalhe do que falta volta em pt-BR e aparece como aviso.
+  async function concluirEtapa(etapa: number) {
+    if (!cicloId) return
+    setSalvando(true); setErro(null); setMsg(null)
+    const { data, error } = await supabase.rpc('fn_pe_etapa_concluir', { p_ciclo_id: cicloId, p_etapa: etapa })
+    setSalvando(false)
+    const r = data as { ok?: boolean; erro?: string; detalhe?: string } | null
+    if (error) { setErro(error.message); return }
+    if (r && r.ok === false) { setErro(r.detalhe ?? (r.erro === 'sem_permissao' ? 'Você não pode concluir etapas deste ciclo.' : (r.erro ?? 'Não foi possível concluir a etapa.'))); return }
+    setMsg('Etapa concluída.'); await carregar()
+  }
+
   async function criarCiclo() {
     if (!empresa) return
     setSalvando(true); setErro(null)
@@ -303,28 +322,40 @@ export default function PlanejamentoView() {
       {erro && <div role="alert" style={{ ...cartao, borderColor: 'var(--ps-semaforo-vermelho, #C0392B)', marginBottom: 12 }}>{erro}</div>}
       {msg && <div style={{ ...cartao, borderColor: 'var(--ps-semaforo-verde, #2E7D32)', marginBottom: 12, ...suave }}>{msg}</div>}
 
+      <CicloResumo />
       <ProximoPasso />
 
-      {/* Stepper das 12 etapas */}
-      <nav aria-label="Etapas do planejamento" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 'var(--ps-space-4, 20px)' }}>
-        {JORNADA.map((j) => {
-          const st = statusEtapa(j.n)
-          const ativo = j.n === etapaAtiva
-          const Icone = st === 'concluida' ? CheckCircle2 : st === 'em_andamento' ? Clock : Circle
-          return (
-            <button key={j.n} type="button" onClick={() => setEtapaAtiva(j.n)}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, borderRadius: 'var(--ps-raio-pilula, 999px)', padding: '6px 12px', fontSize: 'var(--ps-fs-xs, 13px)', cursor: 'pointer',
-                border: `1px solid ${ativo ? 'var(--ps-destaque, #C8941A)' : 'var(--ps-borda, #ECE7E1)'}`,
-                background: ativo ? 'var(--ps-destaque, #C8941A)' : 'var(--ps-superficie, #fff)',
-                color: ativo ? '#fff' : j.pronta ? 'var(--ps-texto, #2A1E16)' : 'var(--ps-texto-suave, #6B5D50)' }}>
-              <Icone size={14} />{j.n}. {j.titulo}{!j.pronta && <span style={{ fontSize: 'var(--ps-fs-xs, 13px)', opacity: 0.8 }}> · roteiro</span>}
-            </button>
-          )
-        })}
+      {/* Jornada em 3 fases (Estratégia · Operação · Finanças) */}
+      <nav aria-label="Etapas do planejamento" style={{ display: 'grid', gap: 'var(--ps-space-3, 16px)', marginBottom: 'var(--ps-space-4, 20px)' }}>
+        {FASES.map((fase) => (
+          <div key={fase.id}>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 6 }}>
+              <span style={{ fontWeight: 700, color: 'var(--ps-texto, #2A1E16)', fontSize: 'var(--ps-fs-sm, 14px)' }}>{fase.rotulo}</span>
+              <span style={{ ...suave, fontSize: 'var(--ps-fs-xs, 13px)' }}>{fase.descricao}</span>
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              {JORNADA.filter((j) => j.fase === fase.id).map((j) => {
+                const st = statusEtapa(j.n)
+                const ativo = j.n === etapaAtiva
+                const Icone = st === 'concluida' ? CheckCircle2 : st === 'em_andamento' ? Clock : Circle
+                return (
+                  <button key={j.n} type="button" onClick={() => setEtapaAtiva(j.n)}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, borderRadius: 'var(--ps-raio-pilula, 999px)', padding: '6px 12px', fontSize: 'var(--ps-fs-xs, 13px)', cursor: 'pointer',
+                      border: `1px solid ${ativo ? 'var(--ps-destaque, #C8941A)' : st === 'concluida' ? 'var(--ps-semaforo-verde, #2E7D32)' : 'var(--ps-borda, #ECE7E1)'}`,
+                      background: ativo ? 'var(--ps-destaque, #C8941A)' : 'var(--ps-superficie, #fff)',
+                      color: ativo ? '#fff' : st === 'concluida' ? 'var(--ps-semaforo-verde, #2E7D32)' : j.pronta ? 'var(--ps-texto, #2A1E16)' : 'var(--ps-texto-suave, #6B5D50)' }}>
+                    <Icone size={14} />{j.n}. {j.titulo}{!j.pronta && <span style={{ fontSize: 'var(--ps-fs-xs, 13px)', opacity: 0.8 }}> · roteiro</span>}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        ))}
       </nav>
 
       <section style={cartao}>
         <Painel n={etapaAtiva} />
+        <ConcluirEtapa n={etapaAtiva} />
       </section>
 
       {reuniao && (
@@ -802,6 +833,54 @@ export default function PlanejamentoView() {
     )
   }
 
+  // Cabeçalho do ciclo: progresso, quem decide e o próximo encontro.
+  function CicloResumo() {
+    const total = JORNADA.length
+    const concl = (dados!.etapas ?? []).filter((e) => e.status === 'concluida').length
+    const pct = Math.round((concl / total) * 100)
+    const decide = dados!.participantes.filter((p) => p.papel === 'decide').map((p) => p.nome ?? 'Decisor').join(', ') || '—'
+    const concluidas = (dados!.etapas ?? []).filter((e) => e.status === 'concluida').map((e) => e.etapa)
+    const prox = proximaEtapa(concluidas)
+    const enc = ENCONTROS.find((e) => e.etapas.includes(prox.n))
+    return (
+      <div style={{ ...cartao, marginBottom: 12, display: 'grid', gap: 10 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, justifyContent: 'space-between', alignItems: 'center' }}>
+          <div style={{ fontWeight: 700, color: 'var(--ps-texto, #2A1E16)' }}>{c.nome} <span style={{ fontWeight: 400, ...suave }}>· {c.status} · v{c.versao}</span></div>
+          <div style={{ ...suave, fontSize: 'var(--ps-fs-sm, 14px)' }}>{concl} de {total} etapas concluídas · {pct}%</div>
+        </div>
+        <div role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} style={{ height: 8, borderRadius: 999, background: 'var(--ps-borda, #ECE7E1)', overflow: 'hidden' }}>
+          <div style={{ width: `${pct}%`, height: '100%', background: 'var(--ps-semaforo-verde, #2E7D32)', transition: 'width .3s' }} />
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, ...suave, fontSize: 'var(--ps-fs-sm, 14px)' }}>
+          <span><b style={{ color: 'var(--ps-texto, #2A1E16)' }}>Quem decide:</b> {decide}</span>
+          {enc && <span><b style={{ color: 'var(--ps-texto, #2A1E16)' }}>Próximo encontro:</b> {enc.codigo} · {enc.titulo}</span>}
+        </div>
+      </div>
+    )
+  }
+
+  // Rodapé da etapa: concluir (o mínimo é conferido no banco) ou, se já concluída, atalho para a próxima.
+  function ConcluirEtapa({ n }: { n: number }) {
+    const st = statusEtapa(n)
+    const r = roteiroDa(n)
+    const borda = { marginTop: 'var(--ps-space-4, 20px)', paddingTop: 'var(--ps-space-3, 16px)', borderTop: '1px solid var(--ps-borda, #ECE7E1)' }
+    if (st === 'concluida') {
+      return (
+        <div style={{ ...borda, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--ps-semaforo-verde, #2E7D32)', fontWeight: 600 }}><CheckCircle2 size={16} />Etapa concluída.</span>
+          {n < JORNADA.length - 1 && <button style={{ ...botaoSec, border: 'none', color: 'var(--ps-texto-suave, #6B5D50)' }} onClick={() => setEtapaAtiva(n + 1)}>Ir para a próxima<ArrowRight size={14} /></button>}
+        </div>
+      )
+    }
+    if (!podeEditar) return null
+    return (
+      <div style={{ ...borda, display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
+        {r && <span style={{ ...suave, fontSize: 'var(--ps-fs-sm, 14px)' }}>Pronto para avançar quando: {r.prontoQuando}</span>}
+        <button style={botaoPrim} onClick={() => void concluirEtapa(n)} disabled={salvando}><CheckCircle2 size={16} />Concluir etapa</button>
+      </div>
+    )
+  }
+
   // Card "Próximo passo": a primeira etapa ainda não concluída, com atalho para o roteiro e para a etapa.
   function ProximoPasso() {
     const concluidas = (dados!.etapas ?? []).filter((e) => e.status === 'concluida').map((e) => e.etapa)
@@ -915,13 +994,26 @@ export default function PlanejamentoView() {
     const li = (arr: string[]) => arr.map((x) => `<li>${x}</li>`).join('')
     const fofa = QUADRANTES.map((q) => `<h3>${q.rotulo}</h3><ul>${li(dados!.swot.filter((s) => s.quadrante === q.id).map((s) => esc(s.texto)))}</ul>`).join('')
     const mapa = PERSPECTIVAS.map((p) => `<h3>${p.rotulo}</h3><ul>${li(dados!.objetivos.filter((o) => o.perspectiva === p.id).map((o) => `${esc(o.codigo)} ${esc(o.titulo)}`))}</ul>`).join('')
+    // Onde estamos — resumo do diagnóstico de 12 meses (blocos visíveis a quem gera o caderno).
+    const blocos = (diag?.blocos ?? []).filter((b) => b.status !== 'restrito')
+    const diagHtml = blocos.length
+      ? `<table style="border-collapse:collapse;width:100%"><tr><th style="text-align:left;border-bottom:1px solid #ccc;padding:4px">Bloco</th><th style="text-align:right;border-bottom:1px solid #ccc;padding:4px">12 meses</th><th style="text-align:right;border-bottom:1px solid #ccc;padding:4px">Variação</th><th style="text-align:left;border-bottom:1px solid #ccc;padding:4px">Leitura</th></tr>${
+          blocos.map((b) => { const h = headline(b); return `<tr><td style="padding:4px">${esc(b.titulo)}</td><td style="text-align:right;padding:4px">${esc(b.status === 'sem_dado' ? '—' : fmtNum(h.valor, b.unidade))}</td><td style="text-align:right;padding:4px">${b.variacao != null ? esc((b.variacao > 0 ? '+' : '') + fmtNum(b.variacao, 'pct')) : '—'}</td><td style="padding:4px">${esc(b.leitura)}</td></tr>` }).join('')
+        }</table><p style="color:#6B5D50">Período: ${esc(fmtData(diag?.periodo_de))} a ${esc(fmtData(diag?.periodo_ate))}. Blocos restritos à direção não entram no caderno.</p>`
+      : '<p style="color:#6B5D50">Diagnóstico ainda não gerado. Use "Atualizar números" na etapa Diagnóstico.</p>'
+    // Anotações da reunião por etapa.
+    const anot = (dados!.etapas ?? []).filter((e) => (e.observacao ?? '').trim() !== '')
+      .sort((a, b) => a.etapa - b.etapa)
+      .map((e) => { const j = JORNADA.find((x) => x.n === e.etapa); return `<h3>${esc(e.etapa)}. ${esc(j?.titulo ?? '')}</h3><p>${esc(e.observacao)}</p>` }).join('')
     w.document.write(`<html><head><title>Caderno do planejamento — ${esc(c.nome)}</title>
-      <style>body{font:14px system-ui,sans-serif;padding:32px;color:#2A1E16}h1{font-size:22px}h2{margin-top:24px;border-bottom:1px solid #ccc;padding-bottom:4px}h3{margin:12px 0 4px}ul{margin:0 0 8px 18px}</style>
+      <style>body{font:14px system-ui,sans-serif;padding:32px;color:#2A1E16}h1{font-size:22px}h2{margin-top:24px;border-bottom:1px solid #ccc;padding-bottom:4px}h3{margin:12px 0 4px}ul{margin:0 0 8px 18px}td,th{font-size:13px}</style>
       </head><body>
       <h1>${esc(c.nome)}</h1><p>Status: ${esc(c.status)} · versão ${esc(c.versao)}</p>
       <h2>Identidade</h2><p><b>Missão:</b> ${esc(i?.missao)}</p><p><b>Visão:</b> ${esc(i?.visao)} (${esc(i?.visao_prazo)})</p><p><b>Valores:</b> ${esc((i?.valores ?? []).join(', '))}</p>
+      <h2>Onde estamos — últimos 12 meses</h2>${diagHtml}
       <h2>FOFA</h2>${fofa}
       <h2>Mapa estratégico</h2>${mapa}
+      ${anot ? `<h2>Anotações da reunião</h2>${anot}` : ''}
       <p style="margin-top:48px">Assinaturas: ____________________________</p>
       </body></html>`)
     w.document.close(); w.print()

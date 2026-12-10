@@ -11,6 +11,9 @@ import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { parseNumBR } from '@/lib/num'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+
+const ROTA = '/dashboard/industrial/indicadores/editor'
 
 // RD-106: cores do design system (tokens --ps-*), sem hex cravado. Mapa igual ao padrão-referência
 // src/app/dashboard/produtividade/page.tsx (paleta C). Nada muda visualmente além do tema do kit.
@@ -336,16 +339,23 @@ export default function IndicadoresEditorPage() {
                               <div style={{ display: 'grid', gap: 8 }}>
                                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                                   <input value={rascunho.nome ?? ''} onChange={(e) => setRascunho((r) => ({ ...r, nome: e.target.value }))} placeholder="Nome" style={{ ...inp, flex: 2, minWidth: 200 }} />
+                                  <AjudaCampo chave="industrial.indicadores.editor.nome" rota={ROTA} testid="ajuda-edit-nome" />
                                   <input value={rascunho.unidade_medida ?? ''} onChange={(e) => setRascunho((r) => ({ ...r, unidade_medida: e.target.value }))} placeholder="Unidade" style={{ ...inp, width: 110 }} />
+                                  <AjudaCampo chave="industrial.indicadores.editor.unidade" rota={ROTA} testid="ajuda-edit-unidade" />
                                   <select value={rascunho.regra_agregacao ?? ''} onChange={(e) => setRascunho((r) => ({ ...r, regra_agregacao: e.target.value }))} style={inp}>
                                     {Object.entries(REGRAS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                                   </select>
+                                  <AjudaCampo chave="industrial.indicadores.editor.regra" rota={ROTA} testid="ajuda-edit-regra" />
                                   <select value={rascunho.direcao_boa ?? ''} onChange={(e) => setRascunho((r) => ({ ...r, direcao_boa: e.target.value }))} style={inp}>
                                     <option value="">— direção —</option>
                                     {Object.entries(DIRECOES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                                   </select>
+                                  <AjudaCampo chave="industrial.indicadores.editor.direcao" rota={ROTA} testid="ajuda-edit-direcao" />
                                 </div>
-                                <input value={rascunho.o_que_mede ?? ''} onChange={(e) => setRascunho((r) => ({ ...r, o_que_mede: e.target.value }))} placeholder="O que mede" style={inp} />
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                  <input value={rascunho.o_que_mede ?? ''} onChange={(e) => setRascunho((r) => ({ ...r, o_que_mede: e.target.value }))} placeholder="O que mede" style={{ ...inp, flex: 1 }} />
+                                  <AjudaCampo chave="industrial.indicadores.editor.o_que_mede" rota={ROTA} testid="ajuda-edit-oquemede" />
+                                </div>
                                 <div style={{ display: 'flex', gap: 8 }}>
                                   <button onClick={() => salvarEdicao(f.id)} disabled={salvando} style={btnPrimary}>Salvar</button>
                                   <button onClick={() => setEditId(null)} style={btnGhost}>Cancelar</button>
@@ -361,6 +371,7 @@ export default function IndicadoresEditorPage() {
                                   {unidades.length > 0 && <option value="unidade">Unidade</option>}
                                   {setores.length > 0 && <option value="setor">Setor</option>}
                                 </select>
+                                <AjudaCampo chave="industrial.indicadores.editor.meta_recorte" rota={ROTA} testid="ajuda-meta-recorte" />
                                 {novoMeta.tipo === 'unidade' && (
                                   <select value={novoMeta.ref} onChange={(e) => setNovoMeta((m) => ({ ...m, ref: e.target.value }))} style={inp}>
                                     <option value="">— unidade —</option>
@@ -374,8 +385,11 @@ export default function IndicadoresEditorPage() {
                                   </select>
                                 )}
                                 <input value={novoMeta.ano} onChange={(e) => setNovoMeta((m) => ({ ...m, ano: e.target.value }))} placeholder="Ano" style={{ ...inp, width: 70 }} />
+                                <AjudaCampo chave="industrial.indicadores.editor.meta_ano" rota={ROTA} testid="ajuda-meta-ano" />
                                 <input value={novoMeta.mes} onChange={(e) => setNovoMeta((m) => ({ ...m, mes: e.target.value }))} placeholder="Mês (opc)" style={{ ...inp, width: 90 }} />
+                                <AjudaCampo chave="industrial.indicadores.editor.meta_mes" rota={ROTA} testid="ajuda-meta-mes" />
                                 <input value={novoMeta.valor} onChange={(e) => setNovoMeta((m) => ({ ...m, valor: e.target.value }))} placeholder={'Valor' + (f.unidade_medida ? ' (' + f.unidade_medida + ')' : '')} style={{ ...inp, width: 130 }} />
+                                <AjudaCampo chave="industrial.indicadores.editor.meta_valor" rota={ROTA} testid="ajuda-meta-valor" />
                                 <button onClick={() => salvarMeta(f)} disabled={salvando} style={btnPrimary}>Gravar meta</button>
                               </div>
                             )}
@@ -388,11 +402,15 @@ export default function IndicadoresEditorPage() {
                           {novoSob === area.codigo ? (
                             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                               <input value={novo.sigla} onChange={(e) => setNovo((n) => ({ ...n, sigla: e.target.value }))} placeholder="Sigla" style={{ ...inp, width: 80 }} />
+                              <AjudaCampo chave="industrial.indicadores.editor.novo_sigla" rota={ROTA} testid="ajuda-novo-sigla" />
                               <input value={novo.nome} onChange={(e) => setNovo((n) => ({ ...n, nome: e.target.value }))} placeholder="Nome do indicador" style={{ ...inp, flex: 1, minWidth: 180 }} />
+                              <AjudaCampo chave="industrial.indicadores.editor.novo_nome" rota={ROTA} testid="ajuda-novo-nome" />
                               <input value={novo.unidade} onChange={(e) => setNovo((n) => ({ ...n, unidade: e.target.value }))} placeholder="Unidade" style={{ ...inp, width: 100 }} />
+                              <AjudaCampo chave="industrial.indicadores.editor.novo_unidade" rota={ROTA} testid="ajuda-novo-unidade" />
                               <select value={novo.regra} onChange={(e) => setNovo((n) => ({ ...n, regra: e.target.value }))} style={inp}>
                                 {Object.entries(REGRAS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                               </select>
+                              <AjudaCampo chave="industrial.indicadores.editor.novo_regra" rota={ROTA} testid="ajuda-novo-regra" />
                               <button onClick={() => adicionar(area)} disabled={salvando} style={btnPrimary}>Adicionar</button>
                               <button onClick={() => setNovoSob(null)} style={btnGhost}>Cancelar</button>
                             </div>

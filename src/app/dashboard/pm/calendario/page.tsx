@@ -17,6 +17,7 @@ import { useCompanyIds } from "@/lib/useCompanyIds";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { SocialNav } from "@/components/pm/social/SocialNav";
 import { PaginaPremium } from "@/components/comum/PaginaPremium";
+import { EstadoVazio } from "@/components/comum/EstadosTela";
 import {
   DIAS_SEMANA, STATUS_POST, dataBR, diaSP, diasDaSemana, gradeDoMes, hojeSP, inicioDoMes, intervaloISO, partesSP, rotuloMes,
   siglaRede, somarDias, somarMeses, statusPost, type StatusPost,
@@ -314,8 +315,22 @@ export default function CalendarioPage() {
         )}
 
         {!loading && !posts.length && (
-          <div className="mt-4 rounded-2xl border border-dashed border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-6 text-center text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]" data-testid="calendario-vazio">
-            Nenhum post neste período. <Link href="/dashboard/pm/planejamento" className="font-medium text-[color:var(--ps-destaque)] underline">Abrir o planejamento</Link>
+          // req 4968ba7f (auditoria 09/12) — estado vazio do kit (RD-106/RD-95 d): diz o que fazer E traz o botão.
+          <div className="mt-4" data-testid="calendario-vazio">
+            <EstadoVazio
+              icone={<Briefcase size={28} strokeWidth={1.5} aria-hidden />}
+              titulo="Nenhum post neste período"
+              descricao="O calendário mostra os posts planejados do mês. Monte o planejamento com peça e data de publicação para eles aparecerem aqui."
+              acao={
+                <Link
+                  href="/dashboard/pm/planejamento"
+                  className="inline-flex items-center gap-1.5 rounded-[var(--ps-raio-botao)] bg-[var(--ps-destaque)] px-4 py-2.5 text-[length:var(--ps-fs-sm)] font-bold text-[color:var(--ps-contraste,var(--ps-fundo))] no-underline"
+                  data-testid="calendario-vazio-planejar"
+                >
+                  <ExternalLink size={14} strokeWidth={1.75} aria-hidden /> Abrir o planejamento
+                </Link>
+              }
+            />
           </div>
         )}
       </div>

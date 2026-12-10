@@ -29,6 +29,11 @@ const val = (s: string): number => { const n = Number(toNum(s)); return Number.i
 type Plant = { id: string; nome_planta: string }
 type Posto = { id: string; numero: string; atividade: string | null; setor_nome: string | null }
 type Lanc = { id: string; vigencia_inicio: string; vigencia_fim: string | null; atual: boolean; dados: Record<string, number | null> }
+// Visão da empresa (req 9dd0e72e): custo do mês vigente por posto, para o total da empresa e o filtro por período.
+type PostoCusto = { posto_id: string; numero: string; atividade: string | null; setor_nome: string | null; vigencia_inicio: string | null; total_mes: number | null; horas_operacao_mes: number | null; custo_hora: number | null }
+const mesAtual = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` }
+// último dia do mês 'YYYY-MM' — a vigência que valia ao fim do mês escolhido
+const ultimoDiaMes = (mes: string): string => { const [y, m] = mes.split('-').map(Number); const d = new Date(y, m, 0).getDate(); return `${mes}-${String(d).padStart(2, '0')}` }
 type Modo = 'reais' | 'kwh'
 type Form = {
   vigencia: string; mao_obra: string; encargos: string; energia_modo: Modo; energia_mes: string; energia_kwh: string
@@ -65,6 +70,10 @@ export default function CustosPostoPage() {
   // Exclusão de lançamento via modal do kit — nunca window.confirm (RD-106).
   const [excluirId, setExcluirId] = useState<string | null>(null)
   const [excluindo, setExcluindo] = useState(false)
+  // Visão da empresa: total + lista por posto no mês escolhido
+  const [mesRef, setMesRef] = useState<string>(mesAtual())
+  const [visao, setVisao] = useState<PostoCusto[]>([])
+  const [visaoLoad, setVisaoLoad] = useState(false)
 
   const flash = (m: string) => { setMsg(m); setErro(null); window.setTimeout(() => setMsg(null), 3500) }
   const flashErr = (m: string) => { setErro(m); window.setTimeout(() => setErro(null), 6000) }
@@ -98,6 +107,17 @@ export default function CustosPostoPage() {
     setPostos(list)
   }, [empresa, plantId])
   useEffect(() => { void carregarPostos() }, [carregarPostos])
+
+  // visão da empresa: custo vigente de cada posto no fim do mês escolhido (fonte: fn_prod_posto_custo_empresa)
+  const carregarVisao = useCallback(async () => {
+    if (!empresa || !plantId) { setVisao([]); return }
+    setVisaoLoad(true)
+    const { data, error } = await supabase.rpc('fn_prod_posto_custo_empresa', { p_company_id: empresa, p_plant_id: plantId, p_data_ref: ultimoDiaMes(mesRef) })
+    setVisaoLoad(false)
+    if (error) { setVisao([]); return }
+    setVisao(((data ?? []) as PostoCusto[]))
+  }, [empresa, plantId, mesRef])
+  useEffect(() => { void carregarVisao() }, [carregarVisao])
 
   // custos do posto selecionado
   const carregarLancs = useCallback(async (postoId: string) => {
@@ -145,7 +165,7 @@ export default function CustosPostoPage() {
       const map: Record<string, string> = { posto_nao_encontrado: 'Posto não encontrado.', sem_acesso: 'Sem acesso a esta empresa.' }
       flashErr(map[r?.erro ?? ''] || erroAmigavel(error, 'Não consegui salvar os custos.')); return
     }
-    flash('Custos salvos.'); void carregarLancs(postoSel)
+    flash('Custos salvos.'); void carregarLancs(postoSel); void carregarVisao()
   }
 
   async function confirmarExclusao() {
@@ -160,7 +180,7 @@ export default function CustosPostoPage() {
       flashErr(map[r?.erro ?? ''] || erroAmigavel(error, 'Não consegui excluir.')); return
     }
     setExcluirId(null)
-    flash('Lançamento excluído.'); if (postoSel) void carregarLancs(postoSel)
+    flash('Lançamento excluído.'); if (postoSel) void carregarLancs(postoSel); void carregarVisao()
   }
 
   const postosFiltrados = useMemo(() => {
@@ -175,6 +195,8 @@ export default function CustosPostoPage() {
     return mo + energia + val(form.agua) + val(form.vapor) + val(form.frio) + val(form.ar) + val(form.gas) + val(form.manutencao) + val(form.depreciacao) + val(form.outros)
   }, [form])
   const custoHora = val(form.horas) > 0 ? totalMes / val(form.horas) : null
+  const visaoComCusto = useMemo(() => visao.filter((v) => v.total_mes != null), [visao])
+  const totalEmpresa = useMemo(() => visaoComCusto.reduce((s, v) => s + (v.total_mes ?? 0), 0), [visaoComCusto])
   const postoAtual = postos.find((p) => p.id === postoSel)
   const lancAtual = lancs.find((l) => l.atual)
 
@@ -196,6 +218,48 @@ export default function CustosPostoPage() {
           </label>
         </div>
       )}
+
+      {/* Visão da empresa: total + custo por posto no mês escolhido (req 9dd0e72e) */}
+      <div style={card}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 14, flexWrap: 'wrap' }}>
+          <div>
+            <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 800, color: ESP }}>Visão da empresa</div>
+            <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, marginTop: 2 }}>O custo que estava valendo em cada posto da planta, somado pela empresa.</div>
+          </div>
+          <label style={{ ...lab, maxWidth: 200 }}>Mês de referência <AjudaCampo chave="prod.custos_posto.empresa_mes" rota={ROTA} />
+            <input type="month" style={inp} value={mesRef} max={mesAtual()} onChange={(e) => setMesRef(e.target.value || mesAtual())} data-testid="cp-emp-mes" />
+          </label>
+        </div>
+        <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', marginTop: 12 }}>
+          <div>
+            <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT }}>Custo total da empresa no mês <AjudaCampo chave="prod.custos_posto.empresa_total" rota={ROTA} /></div>
+            <div data-testid="cp-emp-total" style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 800, color: GOLD, fontVariantNumeric: 'tabular-nums' }}>{brl(totalEmpresa)}</div>
+            <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT }}>{visaoComCusto.length} de {visao.length} postos com custo informado{visaoLoad ? ' · atualizando…' : ''}</div>
+          </div>
+        </div>
+        <div style={{ marginTop: 12, overflowX: 'auto', border: `0.5px solid ${LINE}`, borderRadius: 10 }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 460 }}>
+            <thead style={{ background: BG }}>
+              <tr>
+                <th style={th}>Posto <AjudaCampo chave="prod.custos_posto.empresa_tabela" rota={ROTA} /></th>
+                <th style={{ ...th, textAlign: 'right' }}>Custo no mês</th>
+                <th style={{ ...th, textAlign: 'right' }}>Custo por hora</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visao.length === 0 ? (
+                <tr><td style={{ ...td, color: MUT }} colSpan={3}>{visaoLoad ? 'Carregando…' : 'Nenhum posto nesta planta neste mês. Informe os custos abaixo.'}</td></tr>
+              ) : visao.map((v) => (
+                <tr key={v.posto_id} data-testid={`cp-emp-posto-${v.numero}`} onClick={() => selecionar(v.posto_id)} style={{ cursor: 'pointer', background: postoSel === v.posto_id ? 'color-mix(in srgb, var(--ps-destaque) 6%, var(--ps-superficie))' : undefined }}>
+                  <td style={td}><span style={{ fontWeight: 700 }}>{v.numero}</span>{v.atividade ? ` · ${v.atividade}` : ''}{v.setor_nome ? <span style={{ color: MUT }}> · {v.setor_nome}</span> : null}</td>
+                  <td style={{ ...td, textAlign: 'right' }}>{v.total_mes == null ? <span style={{ color: MUT }}>a informar</span> : brl(v.total_mes)}</td>
+                  <td style={{ ...td, textAlign: 'right' }}>{v.custo_hora == null ? <span style={{ color: MUT }}>—</span> : `${brl(v.custo_hora)}/h`}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(220px, 300px) 1fr', gap: 14, alignItems: 'start' }} className="cp-grid">
         {/* lista de postos (só os da empresa) */}

@@ -4,12 +4,13 @@
 // Job parado há mais de 180 dias e não concluído = "Encerrado (legado)", fora dos números (decisão CEO 05/10).
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { BarChart3, Filter, Save, Trash2, FileDown, FileSpreadsheet, Sparkles } from "lucide-react";
+import { Filter, Save, Trash2, FileDown, FileSpreadsheet, Sparkles } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis } from "recharts";
 import { supabase } from "@/lib/supabase";
 import { useCompanyIds } from "@/lib/useCompanyIds";
 import EmpresaNaoResolvida from "@/components/pm/EmpresaNaoResolvida";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
+import { PaginaPremium } from "@/components/comum/PaginaPremium"; // kit RD-106 — casco único da tela (largura/fundo/cabeçalho)
 import { FaixaKpi } from "@/components/comum/FaixaKpi"; // kit RD-106 — faixa de indicadores (tokens --ps-*)
 import { CardGrafico } from "@/components/comum/CardGrafico"; // kit RD-106 — casco de gráfico (título + "?" + altura + vazio)
 import { corSerie } from "@/theme/grafico-tema"; // cores das séries pelos tokens --ps-grafico-1..8 (nunca hex solto)
@@ -221,26 +222,22 @@ export default function PainelJobsPage() {
   ];
 
   return (
-    <div className="min-h-screen bg-[var(--ps-fundo)] px-4 py-6 text-[color:var(--ps-estrutura)] print:bg-white">
-      <div className="mx-auto" style={{ maxWidth: 'var(--ps-pagina-max, 1440px)' }}>
-        <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <div className="text-[length:var(--ps-fs-xs)] font-bold uppercase tracking-widest text-[color:var(--ps-destaque)]">P&amp;M · Relatórios</div>
-            <h1 className="flex items-center gap-2 text-[length:var(--ps-fs-xl)] font-bold"><BarChart3 size={24} /> Painel de Jobs</h1>
-            <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">{ind.total} jobs no filtro{nLegado > 0 && !filtro.incluir_legado ? ` · ${nLegado} encerrados (legado) fora dos números` : ""}</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 print:hidden">
-            <button onClick={() => setFiltroAberto((v) => !v)} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 text-[length:var(--ps-fs-sm)]"><Filter size={14} /> Filtro{nFiltros ? ` (${nFiltros})` : ""}</button>
-            <AjudaCampo chave="pm.painel_jobs.acao_filtro" />
-            <button onClick={excel} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 text-[length:var(--ps-fs-sm)]"><FileSpreadsheet size={14} /> Excel</button>
-            <AjudaCampo chave="pm.painel_jobs.acao_excel" />
-            <button onClick={pdf} disabled={gerandoPdf} data-testid="painel-pdf" className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 text-[length:var(--ps-fs-sm)] disabled:opacity-50"><FileDown size={14} /> {gerandoPdf ? "Gerando…" : "PDF"}</button>
-            <AjudaCampo chave="pm.painel_jobs.acao_pdf" />
-            <button onClick={gerarInsights} disabled={gerando || ind.total === 0} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[var(--ps-estrutura)] px-3 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-contraste)] disabled:opacity-50"><Sparkles size={14} /> {gerando ? "Analisando…" : "Insights com IA"}</button>
-            <AjudaCampo chave="pm.painel_jobs.acao_insights" />
-          </div>
-        </header>
-
+    <PaginaPremium
+      titulo="Painel de Jobs"
+      subtitulo={`${ind.total} jobs no filtro${nLegado > 0 && !filtro.incluir_legado ? ` · ${nLegado} encerrados (legado) fora dos números` : ""}`}
+      acaoPrincipal={(
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
+          <button onClick={() => setFiltroAberto((v) => !v)} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 text-[length:var(--ps-fs-sm)]"><Filter size={14} /> Filtro{nFiltros ? ` (${nFiltros})` : ""}</button>
+          <AjudaCampo chave="pm.painel_jobs.acao_filtro" />
+          <button onClick={excel} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 text-[length:var(--ps-fs-sm)]"><FileSpreadsheet size={14} /> Excel</button>
+          <AjudaCampo chave="pm.painel_jobs.acao_excel" />
+          <button onClick={pdf} disabled={gerandoPdf} data-testid="painel-pdf" className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 text-[length:var(--ps-fs-sm)] disabled:opacity-50"><FileDown size={14} /> {gerandoPdf ? "Gerando…" : "PDF"}</button>
+          <AjudaCampo chave="pm.painel_jobs.acao_pdf" />
+          <button onClick={gerarInsights} disabled={gerando || ind.total === 0} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[var(--ps-estrutura)] px-3 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-contraste)] disabled:opacity-50"><Sparkles size={14} /> {gerando ? "Analisando…" : "Insights com IA"}</button>
+          <AjudaCampo chave="pm.painel_jobs.acao_insights" />
+        </div>
+      )}
+    >
         {erro && <div className="mb-3 rounded-lg border border-[color:var(--ps-vermelho)] bg-[var(--ps-superficie)] p-3 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-vermelho)]">{erro}</div>}
         {/* RD-51 (Pdois 07/10): número zerado nunca calado — diz se a empresa não tem job ou se o filtro esconde todos */}
         {!carregando && !erro && jobs.length === 0 && (
@@ -474,7 +471,6 @@ export default function PainelJobsPage() {
             </section>
           </>
         )}
-      </div>
-    </div>
+    </PaginaPremium>
   );
 }

@@ -24,7 +24,8 @@ import { EstadoVazio } from '@/components/comum/EstadosTela'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { parseNumBR } from '@/lib/num'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
-import { Receipt, Clock, ArrowRight, ArrowLeft, Check, X, Link2 } from 'lucide-react'
+import { Receipt, Clock, ArrowRight, ArrowLeft, Check, X, Link2, FileDown } from 'lucide-react'
+import { exportarPDF, type Coluna } from '@/lib/export/relatorioLista'
 
 // RD-106 (CEO 28/11): paleta do chrome vinda do Padrão de Tela PS no banco (tokens --ps-*, publicados pelo
 // ThemeApplier a partir de fn_ui_padrao_vigente). Fundo branco é o padrão; semáforo (verde/vermelho) é FIXO.
@@ -110,6 +111,7 @@ type Proposta = {
   titulo: string; descricao: string | null; itens: Item[] | null; valor_total: number | null
   desconto: number | null; valor_final: number | null; condicao_pagamento: string | null; status: string
   data_envio: string | null; data_aprovacao: string | null; contrato_id: string | null; created_at: string
+  validade_proposta: string | null   // tela 4 · req b12a82b1 · usado no PDF da proposta (select '*' já traz)
   erp_cliente_id: string | null; observacoes: string | null   // PM-QW #15 · usados na edição (select '*' já traz)
   lead_id: string | null   // PM-2 · proposta criada a partir do lead (CRM)
   // Tela 4 · aceite formal do cliente por link (#7286; select '*' já traz). Quem/quando/IP têm valor legal.
@@ -125,8 +127,9 @@ const itemVazio = (): Item => ({ tipo_servico: '', descricao: '', quantidade: 1,
 
 export default function PropostasPage() {
   const router = useRouter()
-  const { selInfo, companyIds } = useCompanyIds()
+  const { selInfo, companyIds, companies } = useCompanyIds()
   const empresa = selInfo.tipo === 'empresa' && companyIds.length === 1 ? companyIds[0] : (companyIds[0] ?? null)
+  const [gerandoPdf, setGerandoPdf] = useState(false)
 
   const [propostas, setPropostas] = useState<Proposta[]>([])
   const [clientes, setClientes] = useState<ClienteOpt[]>([])
@@ -695,6 +698,45 @@ export default function PropostasPage() {
     catch { setToast('Link de aceite gerado — copie abaixo e envie ao cliente.') }
   }
 
+  // Tela 4 · req b12a82b1 (enviar ao cliente: PDF): gera o PDF da proposta (itens + condição/validade) para enviar
+  // ou arquivar — arquivo pdf-lib (reusa exportarPDF), nunca window.print (que trava a aba). Só leitura: busca os
+  // itens na fonte (agency_proposta_itens, guarda por empresa) e não grava nada.
+  async function baixarPdfProposta(p: Proposta) {
+    if (gerandoPdf || !empresa) return
+    setGerandoPdf(true)
+    try {
+      const { data, error } = await supabase.from('agency_proposta_itens')
+        .select('descricao, tipo_servico, unidade, quantidade, valor_unitario, valor_total')
+        .eq('proposta_id', p.id).eq('company_id', empresa).order('ordem', { ascending: true })
+      if (error) { setToast(erroAmigavel(error, 'Não foi possível gerar o PDF agora. Tente de novo.')); return }
+      const itens = (data as Item[] | null) ?? (p.itens ?? [])
+      const emp = (companies as { id: string; nome_fantasia?: string | null; razao_social?: string | null; nome?: string | null }[]).find((x) => x.id === empresa)
+      const cols: Coluna<Item>[] = [
+        { header: 'Serviço / descrição', get: (i) => i.descricao || i.tipo_servico || '—' },
+        { header: 'Qtd.', get: (i) => num(i.quantidade), tipo: 'numero', align: 'right' },
+        { header: 'Unid.', get: (i) => i.unidade || '—' },
+        { header: 'Valor unit.', get: (i) => num(i.valor_unitario), tipo: 'moeda', align: 'right' },
+        { header: 'Valor total', get: (i) => num(i.valor_total), tipo: 'moeda', align: 'right' },
+      ]
+      const val = (d: string | null) => { const s = (d ?? '').slice(0, 10); return s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` : '—' }
+      const resumo = [
+        `Cliente: ${nomeCliente(p.cliente_id)}`,
+        `Valor: ${brl(num(p.valor_total))}`,
+        p.desconto ? `Desconto: ${brl(num(p.desconto))}` : null,
+        `Total: ${brl(num(p.valor_final ?? p.valor_total))}`,
+        p.condicao_pagamento ? `Condição: ${p.condicao_pagamento}` : null,
+        `Validade: ${val(p.validade_proposta)}`,
+      ].filter(Boolean).join(' · ')
+      await exportarPDF({
+        titulo: `Proposta ${p.numero || ''} — ${p.titulo}`.trim(),
+        empresa: emp?.nome_fantasia || emp?.razao_social || emp?.nome || 'Empresa',
+        filtros: resumo,
+        emitidoEmISO: new Date().toISOString(),
+      }, cols, itens)
+    } catch { setToast('Não foi possível gerar o PDF agora. Tente de novo.') }
+    finally { setGerandoPdf(false) }
+  }
+
   function abrirAprovar(p: Proposta) {
     setAprForm({ fee: numeroParaMoeda(p.valor_final ?? p.valor_total), dia: '10', periodicidade: 'mensal', comPct: comPadrao, comBase: 'fee', comTipo: 'unica', nParcelas: '', dataFim: '', primeiroVenc: proximoVenc(10), clienteEmail: '', clienteTelefone: '', clienteCnpj: '' })
     setApr(p)
@@ -878,6 +920,10 @@ export default function PropostasPage() {
                 <StatusBadgePm status={propEdit.status} />
                 {propEdit.status === 'rascunho' && <button onClick={() => { void mudarStatus(propEdit, 'enviada'); setNovo(false) }} style={btnSec}>Enviar</button>}
                 {['rascunho', 'enviada'].includes(propEdit.status) && <button onClick={() => compartilhar(propEdit)} style={btnSec}>WhatsApp</button>}
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                  <button disabled={gerandoPdf} onClick={() => void baixarPdfProposta(propEdit)} style={{ ...btnSec, display: 'inline-flex', alignItems: 'center', gap: 4 }}><FileDown size={14} strokeWidth={1.75} aria-hidden />{gerandoPdf ? 'Gerando…' : 'PDF'}</button>
+                  <AjudaCampo chave="pm.propostas.acao_pdf" />
+                </span>
                 {propEdit.status === 'enviada' && !propEdit.aceite_em && (
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
                     <button disabled={gerandoLink} onClick={() => void gerarLinkAceite(propEdit)} style={{ ...btnSec, display: 'inline-flex', alignItems: 'center', gap: 4 }}><Link2 size={14} strokeWidth={1.75} aria-hidden />{gerandoLink ? 'Gerando…' : 'Link de aceite do cliente'}</button>

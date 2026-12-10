@@ -10,6 +10,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { FreqGravidadePainel } from './FreqGravidadePainel'
+import { NotaMaturidadePainel } from './NotaMaturidadePainel'
+import { IndicadoresAntecedentesPainel } from './IndicadoresAntecedentesPainel'
 
 const C = {
   espresso: '#3D2314', offwhite: '#FAF7F2', gold: '#C8941A', beigeLt: '#f5f0e8',
@@ -260,6 +263,11 @@ export default function CockpitSstPage() {
             </div>
           </>
         )}
+        {alvo ? <FreqGravidadePainel empresaId={alvo} /> : null}
+
+        {alvo && <NotaMaturidadePainel empresaId={alvo} />}
+
+        <IndicadoresAntecedentesPainel empresaId={alvo} />
       </div>
     </div>
   )

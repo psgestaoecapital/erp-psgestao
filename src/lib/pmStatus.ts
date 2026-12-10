@@ -108,3 +108,78 @@ export function statusPmTodos(): StatusPm[] {
     .map((canonico) => ({ canonico, ...META[canonico] }))
     .sort((a, b) => a.ordem - b.ordem)
 }
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// ETAPAS DO JOB (chamado #14616, agência piloto) — vocabulário PRÓPRIO do job de produção, com os nomes que a agência
+// usa no dia a dia: Não iniciado · Em produção · Em aprovação · Concluído · Publicado. O vocabulário GERAL da P&M
+// (statusPm, acima) continua igual para briefings, propostas e aprovações; o job usa etapaJobPm em TODO lugar onde
+// aparece (pauta, job aberto, kanban e filtros). Espelha fn_pm_etapa_job_rotulo(text) do banco — mantenha os dois em
+// sincronia. "Aguardando" (job parado à espera de alguém) não é etapa: é uma pausa, com rótulo próprio.
+
+export type EtapaJob = 'nao_iniciado' | 'em_producao' | 'em_aprovacao' | 'concluido' | 'publicado' | 'aguardando' | 'cancelado' | 'sem_etapa'
+
+export type EtapaJobPm = {
+  etapa: EtapaJob
+  rotulo: string
+  /** ordem da jornada do job (para colunas e filtros); pausa/cancelado/sem etapa ficam no fim. */
+  ordem: number
+  tom: TomStatus
+  /** status gravado no banco para esta etapa (o que o botão manda para fn_pm_job_etapa_mudar). */
+  status: string | null
+}
+
+const ETAPA_META: Record<EtapaJob, Omit<EtapaJobPm, 'etapa'>> = {
+  nao_iniciado: { rotulo: 'Não iniciado', ordem: 1, tom: 'neutro', status: 'nao_iniciada' },
+  em_producao:  { rotulo: 'Em produção',  ordem: 2, tom: 'info', status: 'em_producao' },
+  em_aprovacao: { rotulo: 'Em aprovação', ordem: 3, tom: 'atencao', status: 'em_aprovacao' },
+  concluido:    { rotulo: 'Concluído',    ordem: 4, tom: 'sucesso', status: 'concluida' },
+  publicado:    { rotulo: 'Publicado',    ordem: 5, tom: 'sucesso', status: 'publicado' },
+  aguardando:   { rotulo: 'Aguardando',   ordem: 6, tom: 'atencao', status: 'aguardando' },
+  cancelado:    { rotulo: 'Cancelado',    ordem: 7, tom: 'neutro', status: 'cancelado' },
+  sem_etapa:    { rotulo: 'Sem etapa',    ordem: 99, tom: 'neutro', status: null },
+}
+
+// status reais do job → etapa (mesmo mapa de fn_pm_etapa_job_rotulo)
+const ETAPA_SINONIMOS: Record<string, EtapaJob> = {
+  nao_iniciada: 'nao_iniciado', nao_iniciado: 'nao_iniciado', novo: 'nao_iniciado',
+  em_producao: 'em_producao', em_andamento: 'em_producao',
+  em_aprovacao: 'em_aprovacao', aguardando_aprovacao: 'em_aprovacao', enviada: 'em_aprovacao',
+  concluida: 'concluido', concluido: 'concluido', aprovado: 'concluido',
+  publicado: 'publicado', publicada: 'publicado',
+  aguardando: 'aguardando',
+  cancelado: 'cancelado', cancelada: 'cancelado',
+}
+
+/** Etapa do JOB a partir do status cru (ex.: 'nao_iniciada' → "Não iniciado"; 'em_aprovacao' → "Em aprovação"). */
+export function etapaJobPm(bruto: string | null | undefined): EtapaJobPm {
+  const etapa = ETAPA_SINONIMOS[normalizar(bruto ?? '')] ?? 'sem_etapa'
+  return { etapa, ...ETAPA_META[etapa] }
+}
+
+/** As 5 etapas do job, na ordem da jornada (colunas do kanban, filtros e abas). */
+export function etapasJobPm(): EtapaJobPm[] {
+  return (['nao_iniciado', 'em_producao', 'em_aprovacao', 'concluido', 'publicado'] as EtapaJob[])
+    .map((etapa) => ({ etapa, ...ETAPA_META[etapa] }))
+}
+
+/** Ações diretas de cada etapa (chamado #14618): o botão que leva o job adiante, sem escolher em lista. */
+export type AcaoEtapaJob = { rotulo: string; para: string; principal?: boolean }
+export function acoesEtapaJob(bruto: string | null | undefined): AcaoEtapaJob[] {
+  switch (etapaJobPm(bruto).etapa) {
+    case 'nao_iniciado': return [{ rotulo: 'Iniciar produção', para: 'em_producao', principal: true }]
+    case 'em_producao': return [{ rotulo: 'Enviar para aprovação', para: 'em_aprovacao', principal: true }]
+    case 'em_aprovacao': return [
+      { rotulo: 'Aprovado · Concluir', para: 'concluida', principal: true },
+      { rotulo: 'Marcar como publicado', para: 'publicado' },
+    ]
+    case 'concluido': return [{ rotulo: 'Marcar como publicado', para: 'publicado', principal: true }]
+    default: return []
+  }
+}
+
+/** Etapas para onde o job pode VOLTAR (exige motivo). Job "Aguardando" conta como "Em produção". */
+export function etapasAnteriores(bruto: string | null | undefined): EtapaJobPm[] {
+  const atual = etapaJobPm(bruto)
+  const ordemAtual = atual.etapa === 'aguardando' ? 2 : atual.etapa === 'cancelado' || atual.etapa === 'sem_etapa' ? 0 : atual.ordem
+  return etapasJobPm().filter((e) => e.ordem < ordemAtual)
+}

@@ -132,6 +132,7 @@ export default function DocumentosRecebidosPage() {
   // #11a · manifestacao individual (ciencia/confirmar/recusar) por card
   const [manifestando, setManifestando] = useState<Record<string, boolean>>({})
   const [puxando, setPuxando] = useState<Record<string, boolean>>({})   // NFE-4 · "Puxar XML" por nota
+  const [abrindoDanfe, setAbrindoDanfe] = useState<Record<string, boolean>>({})   // PART A · DANFE autenticado abrindo
   // NFE-F0 · E1 · conclusão da nota (selo + filtro "a concluir")
   const [concluidas, setConcluidas] = useState<Record<string, string | null>>({})
   // PART B · buscar nota pela CHAVE DE ACESSO (44 dígitos) — cria a nota e dispara ciência (reusa nfe-manifestar)
@@ -194,6 +195,42 @@ export default function DocumentosRecebidosPage() {
     window.open('https://www.nfe.fazenda.gov.br/portal/consultaRecaptcha.aspx', '_blank', 'noopener')
     setToast('O XML ainda não chegou — chave copiada. Cole na consulta da SEFAZ para ver a DANFE.')
     setTimeout(() => setToast(null), 5000)
+  }
+
+  // PART A · abrir o DANFE em PDF — a rota /api/fiscal/nfe-recebida/danfe/[id] é protegida por withAuth (exige
+  // Authorization: Bearer <access_token>). Uma navegação de <a target="_blank"> NÃO envia esse header → voltava 401
+  // com o JSON de erro na aba. Buscamos o PDF com o token da sessão (mesmo padrão autenticado do puxarPorChave) e
+  // abrimos o blob numa aba aberta de forma SÍNCRONA no clique (sem bloqueio de popup).
+  async function verDanfe(n: Linha) {
+    const w = window.open('', '_blank')
+    setAbrindoDanfe((s) => ({ ...s, [n.id]: true }))
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      const res = await fetch(`/api/fiscal/nfe-recebida/danfe/${n.id}`, {
+        headers: { Authorization: `Bearer ${session?.access_token ?? ''}` },
+      })
+      if (!res.ok) {
+        // withAuth devolve { error }; a rota devolve { mensagem }. Mostra a mensagem real quando houver, senão o aviso amigável.
+        let msg = 'Não consegui abrir a DANFE agora. Tente de novo ou baixe o XML.'
+        try {
+          const j = (await res.json()) as { mensagem?: string; error?: string }
+          const s = j?.mensagem ?? j?.error
+          if (s) msg = s
+        } catch { /* corpo não-JSON (ex.: PDF/vazio): mantém o aviso amigável */ }
+        if (w) w.close()
+        setErro(msg)
+        return
+      }
+      const blob = await res.blob()
+      const url = URL.createObjectURL(blob)
+      if (w) w.location.href = url
+      else window.open(url, '_blank', 'noopener') // popup foi bloqueado: tenta abrir já com o blob pronto
+    } catch {
+      if (w) w.close()
+      setErro('Não consegui abrir a DANFE agora. Tente de novo ou baixe o XML.')
+    } finally {
+      setAbrindoDanfe((s) => ({ ...s, [n.id]: false }))
+    }
   }
 
   // PART B · puxar a nota pela CHAVE: cria (idempotente) a linha-resumo via RPC e, em cima dela, dispara a
@@ -878,15 +915,16 @@ export default function DocumentosRecebidosPage() {
                         {/* PART A · com XML baixado, o DANFE abre DIRETO em PDF (nova aba); sem XML, cai na consulta da SEFAZ. */}
                         <span className="inline-flex items-center gap-1">
                           {temDanfe(n) ? (
-                            <a
-                              href={`/api/fiscal/nfe-recebida/danfe/${n.id}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
+                            <button
+                              type="button"
+                              onClick={() => void verDanfe(n)}
+                              disabled={!!abrindoDanfe[n.id]}
                               title="Abrir o DANFE desta nota em PDF (nova aba)"
-                              className="inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-md border border-[#3D2314]/15 text-[#3D2314]/70 hover:bg-[#3D2314]/5"
+                              className="inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-md border border-[#3D2314]/15 text-[#3D2314]/70 hover:bg-[#3D2314]/5 disabled:opacity-60"
                             >
-                              <FileText size={11} /> DANFE
-                            </a>
+                              {abrindoDanfe[n.id] ? <Loader2 className="animate-spin" size={11} /> : <FileText size={11} />}
+                              {abrindoDanfe[n.id] ? 'Abrindo…' : 'DANFE'}
+                            </button>
                           ) : (
                             <button
                               type="button"
