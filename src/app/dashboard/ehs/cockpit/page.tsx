@@ -11,6 +11,7 @@ import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { FreqGravidadePainel } from './FreqGravidadePainel'
+import { NotaMaturidadePainel } from './NotaMaturidadePainel'
 import { IndicadoresAntecedentesPainel } from './IndicadoresAntecedentesPainel'
 
 const C = {
@@ -263,6 +264,8 @@ export default function CockpitSstPage() {
           </>
         )}
         {alvo ? <FreqGravidadePainel empresaId={alvo} /> : null}
+
+        {alvo && <NotaMaturidadePainel empresaId={alvo} />}
 
         <IndicadoresAntecedentesPainel empresaId={alvo} />
       </div>

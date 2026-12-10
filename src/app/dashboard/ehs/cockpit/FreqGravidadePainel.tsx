@@ -83,7 +83,7 @@ export function FreqGravidadePainel({ empresaId }: { empresaId: string | null })
         <div>
           <h2 style={{ display: 'flex', alignItems: 'center', gap: 'var(--ps-space-1, 4px)', margin: 0, fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans"), system-ui, sans-serif', fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 600, color: 'var(--ps-texto, #2A1E16)' }}>
             Frequência e gravidade
-            <AjudaCampo chave="ehs_fg_incidentes" />
+            <AjudaCampo chave="ehs.fg_incidentes" />
           </h2>
           <p style={{ margin: '2px 0 0', fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto-suave, #6B5D50)' }}>
             Acidentes e quase-acidentes por setor, planta e período.
@@ -92,11 +92,11 @@ export function FreqGravidadePainel({ empresaId }: { empresaId: string | null })
         </div>
         <div style={{ display: 'flex', gap: 'var(--ps-space-3, 12px)', flexWrap: 'wrap' }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 'var(--ps-space-1, 4px)' }}>
-            <span style={rotuloEstilo}>De<AjudaCampo chave="ehs_fg_periodo" /></span>
+            <span style={rotuloEstilo}>De<AjudaCampo chave="ehs.fg_periodo" /></span>
             <input type="date" value={de} max={ate || undefined} onChange={(e) => setDe(e.target.value)} style={inputEstilo} />
           </label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 'var(--ps-space-1, 4px)' }}>
-            <span style={rotuloEstilo}>Até<AjudaCampo chave="ehs_fg_periodo" testid="ehs_fg_periodo_ate" /></span>
+            <span style={rotuloEstilo}>Até<AjudaCampo chave="ehs.fg_periodo" testid="ehs.fg_periodo_ate" /></span>
             <input type="date" value={ate} min={de || undefined} onChange={(e) => setAte(e.target.value)} style={inputEstilo} />
           </label>
         </div>
@@ -115,16 +115,16 @@ export function FreqGravidadePainel({ empresaId }: { empresaId: string | null })
         <>
           <FaixaKpi
             itens={[
-              { rotulo: 'Incidentes', valor: num(t.incidentes), ajudaChave: 'ehs_fg_incidentes', apoio: `${num(t.com_lesao)} com lesão` },
-              { rotulo: 'Com afastamento', valor: num(t.com_afastamento), ajudaChave: 'ehs_fg_com_afastamento' },
-              { rotulo: 'Dias perdidos', valor: num(t.dias_perdidos), ajudaChave: 'ehs_fg_dias_perdidos' },
-              { rotulo: 'Quase-acidentes', valor: num(t.quase_acidentes), ajudaChave: 'ehs_fg_quase_acidentes' },
+              { rotulo: 'Incidentes', valor: num(t.incidentes), ajudaChave: 'ehs.fg_incidentes', apoio: `${num(t.com_lesao)} com lesão` },
+              { rotulo: 'Com afastamento', valor: num(t.com_afastamento), ajudaChave: 'ehs.fg_com_afastamento' },
+              { rotulo: 'Dias perdidos', valor: num(t.dias_perdidos), ajudaChave: 'ehs.fg_dias_perdidos' },
+              { rotulo: 'Quase-acidentes', valor: num(t.quase_acidentes), ajudaChave: 'ehs.fg_quase_acidentes' },
             ]}
           />
 
           <TabelaPremium<LinhaSetor>
             colunas={[
-              { chave: 'setor', titulo: 'Setor', ajudaChave: 'ehs_fg_por_setor', render: (l) => l.setor },
+              { chave: 'setor', titulo: 'Setor', ajudaChave: 'ehs.fg_por_setor', render: (l) => l.setor },
               { chave: 'incidentes', titulo: 'Incidentes', alinhar: 'fim', render: (l) => num(l.incidentes) },
               { chave: 'com_afastamento', titulo: 'Com afastamento', alinhar: 'fim', render: (l) => num(l.com_afastamento) },
               { chave: 'dias_perdidos', titulo: 'Dias perdidos', alinhar: 'fim', render: (l) => num(l.dias_perdidos) },
@@ -137,7 +137,7 @@ export function FreqGravidadePainel({ empresaId }: { empresaId: string | null })
           {dados!.por_local.length > 0 ? (
             <TabelaPremium<LinhaLocal>
               colunas={[
-                { chave: 'local', titulo: 'Local / planta', ajudaChave: 'ehs_fg_por_setor', render: (l) => l.local },
+                { chave: 'local', titulo: 'Local / planta', ajudaChave: 'ehs.fg_por_setor', render: (l) => l.local },
                 { chave: 'incidentes', titulo: 'Incidentes', alinhar: 'fim', render: (l) => num(l.incidentes) },
                 { chave: 'com_afastamento', titulo: 'Com afastamento', alinhar: 'fim', render: (l) => num(l.com_afastamento) },
                 { chave: 'dias_perdidos', titulo: 'Dias perdidos', alinhar: 'fim', render: (l) => num(l.dias_perdidos) },
@@ -149,7 +149,7 @@ export function FreqGravidadePainel({ empresaId }: { empresaId: string | null })
 
           <TabelaPremium<LinhaMes>
             colunas={[
-              { chave: 'mes', titulo: 'Mês', ajudaChave: 'ehs_fg_por_mes', render: (l) => mesBR(l.mes) },
+              { chave: 'mes', titulo: 'Mês', ajudaChave: 'ehs.fg_por_mes', render: (l) => mesBR(l.mes) },
               { chave: 'incidentes', titulo: 'Incidentes', alinhar: 'fim', render: (l) => num(l.incidentes) },
               { chave: 'com_afastamento', titulo: 'Com afastamento', alinhar: 'fim', render: (l) => num(l.com_afastamento) },
               { chave: 'dias_perdidos', titulo: 'Dias perdidos', alinhar: 'fim', render: (l) => num(l.dias_perdidos) },

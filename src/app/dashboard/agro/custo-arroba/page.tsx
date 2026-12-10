@@ -14,12 +14,15 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 
 const AJ_ROTA = '/dashboard/agro/custo-arroba'
 
-const ESP = '#3D2314'
-const BG = '#FAF7F2'
-const GOLD = '#C8941A'
-const LINE = '#E7DECF'
-const ESP60 = 'rgba(61,35,20,0.6)'
-const GREEN = '#5C8D3F'
+// Paleta pelos tokens do Padrão de Tela PS (RD-106) — mesmos nomes da tela irmã Custos do posto.
+const ESP = 'var(--ps-estrutura)'
+const BG = 'var(--ps-fundo)'
+const GOLD = 'var(--ps-destaque)'
+const LINE = 'var(--ps-borda)'
+const ESP60 = 'color-mix(in srgb, var(--ps-estrutura) 60%, transparent)'
+const GREEN = 'color-mix(in srgb, var(--ps-verde) 55%, var(--ps-estrutura))'
+const RED = 'var(--ps-vermelho)'
+const SUP = 'var(--ps-superficie)'
 
 type Aba = 'lancamentos' | 'rateio' | 'indicadores'
 type Lote = { id: string; codigo: string; fase: string | null; modo: string | null }
@@ -173,7 +176,7 @@ export default function CustoProducaoPage() {
         </div>
       )}
 
-      {msg && <div style={{ marginBottom: 12, fontSize: 13, color: msg.startsWith('Erro') ? '#C44536' : GREEN }}>{msg}</div>}
+      {msg && <div style={{ marginBottom: 12, fontSize: 13, color: msg.startsWith('Erro') ? RED : GREEN }}>{msg}</div>}
 
       {/* ── ABA LANÇAMENTOS ── */}
       {aba === 'lancamentos' && (
@@ -220,7 +223,7 @@ export default function CustoProducaoPage() {
                   {lancs.map((l) => (
                     <tr key={l.id} style={{ borderTop: `1px solid ${LINE}` }}>
                       <td style={td}>{l.data_competencia}</td>
-                      <td style={td}><span style={{ padding: '1px 6px', borderRadius: 4, fontSize: 11, background: l.tipo_apropriacao === 'extra' ? '#eee' : l.tipo_apropriacao === 'direto' ? '#E8F4DC' : '#FBF3E0' }}>{l.tipo_apropriacao}</span></td>
+                      <td style={td}><span style={{ padding: '1px 6px', borderRadius: 4, fontSize: 11, background: l.tipo_apropriacao === 'extra' ? `color-mix(in srgb, ${ESP} 8%, ${SUP})` : l.tipo_apropriacao === 'direto' ? `color-mix(in srgb, var(--ps-verde) 16%, ${SUP})` : `color-mix(in srgb, ${GOLD} 16%, ${SUP})` }}>{l.tipo_apropriacao}</span></td>
                       <td style={td}>{loteNome(l.lote_id)}</td>
                       <td style={td}>{l.categoria}</td>
                       <td style={td}>{l.descricao}</td>
@@ -282,7 +285,7 @@ export default function CustoProducaoPage() {
                 <div style={{ fontWeight: 700 }}>{l.codigo} <span style={{ color: ESP60, fontWeight: 400, fontSize: 12 }}>· {l.fase}</span></div>
                 {!ind && <div style={{ color: ESP60, fontSize: 12, marginTop: 8 }}>Clique em "Calcular indicadores".</div>}
                 {ind && ind.indicador === null && (
-                  <div style={{ marginTop: 8, fontSize: 12, color: '#9A6A00', background: '#FBF3E0', padding: 8, borderRadius: 6 }}>
+                  <div style={{ marginTop: 8, fontSize: 12, color: `color-mix(in srgb, ${GOLD} 72%, ${ESP})`, background: `color-mix(in srgb, ${GOLD} 16%, ${SUP})`, padding: 8, borderRadius: 6 }}>
                     Sem indicador: {ind.motivo}<br />Custo acumulado: {fmtBRL(ind.custo_total)}
                     {ind.custo_ua_dia != null && <><br />Custo por UA.dia: {fmtBRL(ind.custo_ua_dia)}</>}
                   </div>
@@ -328,10 +331,10 @@ function Kpi({ label, val }: { label: string; val: string }) {
   )
 }
 
-const inp: React.CSSProperties = { display: 'block', width: '100%', padding: '6px 8px', border: `1px solid ${LINE}`, borderRadius: 6, fontSize: 13, marginTop: 3, background: '#fff', color: ESP }
+const inp: React.CSSProperties = { display: 'block', width: '100%', padding: '6px 8px', border: `1px solid ${LINE}`, borderRadius: 6, fontSize: 13, marginTop: 3, background: SUP, color: ESP }
 const lbl: React.CSSProperties = { fontSize: 12, color: ESP60 }
-const card: React.CSSProperties = { background: '#fff', border: `1px solid ${LINE}`, borderRadius: 10, padding: 16 }
+const card: React.CSSProperties = { background: SUP, border: `1px solid ${LINE}`, borderRadius: 10, padding: 16 }
 const th: React.CSSProperties = { padding: '6px 8px', fontWeight: 600, whiteSpace: 'nowrap' }
 const td: React.CSSProperties = { padding: '6px 8px', verticalAlign: 'top' }
-const btnPri: React.CSSProperties = { padding: '8px 14px', background: GOLD, color: '#3D2314', border: 'none', borderRadius: 6, fontWeight: 600, cursor: 'pointer', fontSize: 13 }
+const btnPri: React.CSSProperties = { padding: '8px 14px', background: GOLD, color: ESP, border: 'none', borderRadius: 6, fontWeight: 600, cursor: 'pointer', fontSize: 13 }
 const btnSec: React.CSSProperties = { padding: '8px 14px', background: 'transparent', color: ESP, border: `1px solid ${LINE}`, borderRadius: 6, fontWeight: 600, cursor: 'pointer', fontSize: 13 }
