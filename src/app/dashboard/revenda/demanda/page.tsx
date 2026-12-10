@@ -10,6 +10,7 @@ import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { moedaParaNumero } from '@/lib/moeda-mascara'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 
 const C = {
   esp: '#3D2314', espM: '#6B5D4F', espL: '#9C8E80', bg: '#FAF7F2', white: '#FFFFFF', cream: '#F0ECE3',
@@ -99,12 +100,16 @@ function Inner() {
           <p style={{ color: C.espM, fontSize: 13, margin: '4px 0 0' }}>A demanda que você não atendeu — o que o cliente procurou e você não tinha.</p>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <label style={{ fontSize: 12, color: C.espM }}>últimos&nbsp;
+          <label style={{ fontSize: 12, color: C.espM, display: 'inline-flex', alignItems: 'center' }}>últimos&nbsp;
             <select value={dias} onChange={(e) => setDias(Number(e.target.value))} style={inp}>
               <option value={30}>30 dias</option><option value={90}>90 dias</option><option value={180}>180 dias</option><option value={365}>1 ano</option>
             </select>
+            <AjudaCampo chave="revenda.demanda.periodo" rota="/dashboard/revenda/demanda" />
           </label>
-          <button onClick={() => setModal(true)} style={{ padding: '9px 14px', border: 'none', borderRadius: 8, background: C.gold, color: C.white, fontWeight: 700, cursor: 'pointer', fontSize: 13 }}>+ Registrar procura</button>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+            <button onClick={() => setModal(true)} style={{ padding: '9px 14px', border: 'none', borderRadius: 8, background: C.gold, color: C.white, fontWeight: 700, cursor: 'pointer', fontSize: 13 }}>+ Registrar procura</button>
+            <AjudaCampo chave="revenda.demanda.registrar_procura" rota="/dashboard/revenda/demanda" />
+          </span>
         </div>
       </div>
 
