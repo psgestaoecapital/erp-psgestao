@@ -235,9 +235,17 @@ export default function PlanejamentoPage() {
     if (!form.titulo.trim()) { setErroPlan("Dê um título ao planejamento."); return; }
     setBusy(true); setErroPlan(null);
     const campos = { cliente_id: form.cliente_id, mes: `${form.mes}-01`, campanha: form.campanha.trim() || null, campanha_id: form.campanha_id || null, titulo: form.titulo.trim(), status: form.status, responsavel_id: form.responsavel_id || null, observacoes: form.observacoes.trim() || null };
-    const r = form.id
-      ? await supabase.from("agency_planejamentos").update(campos).eq("id", form.id).select("*").single()
-      : await supabase.from("agency_planejamentos").insert({ ...campos, company_id: empresa }).select("*").single();
+    // Lição #8246: a coluna campanha_id entra junto por migration. Enquanto o deploy não a cria,
+    // o front aguenta a ausência: se o banco ainda não conhece a coluna, salva sem ela e tenta de novo.
+    const salvar = async (c: typeof campos | Omit<typeof campos, "campanha_id">) =>
+      form.id
+        ? supabase.from("agency_planejamentos").update(c).eq("id", form.id).select("*").single()
+        : supabase.from("agency_planejamentos").insert({ ...c, company_id: empresa }).select("*").single();
+    let r = await salvar(campos);
+    if (r.error && /campanha_id/i.test(`${r.error.message} ${r.error.code ?? ""}`)) {
+      const { campanha_id: _ignorado, ...semCampanha } = campos;
+      r = await salvar(semCampanha);
+    }
     setBusy(false);
     if (r.error) { setErroPlan(mensagemErro(r.error)); return; }
     const p = r.data as Planejamento;

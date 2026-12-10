@@ -64,6 +64,10 @@ BEGIN
   RETURN NEW;
 END $function$;
 
+-- Gatilho SECURITY DEFINER (CREATE OR REPLACE reabre o padrão do Supabase): tranca anon/PUBLIC. O gatilho
+-- continua disparando normalmente (não depende de EXECUTE do chamador), mas ninguém o chama por RPC.
+REVOKE ALL ON FUNCTION public.trg_agency_planejamento_validar() FROM PUBLIC, anon;
+
 -- 3) rollup da tela 118 ganha a CONTAGEM de planejamentos ligados (sem alterar receita/custo/resultado).
 CREATE OR REPLACE FUNCTION public.fn_agency_campanhas_rollup(p_company_id uuid)
  RETURNS jsonb
@@ -122,16 +126,23 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'campanhas', v_arr);
 END $function$;
 
--- 4) backfill conservador: liga o planejamento à campanha SÓ quando o texto livre bate EXATO com o nome
--- de uma campanha ativa da mesma empresa (sem ambiguidade). Idempotente (só onde campanha_id ainda é nulo).
+-- CREATE OR REPLACE devolve os privilégios ao padrão do Supabase (anon/PUBLIC). Tranca de novo (RD-segurança).
+REVOKE ALL ON FUNCTION public.fn_agency_campanhas_rollup(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_agency_campanhas_rollup(uuid) TO authenticated, service_role;
+
+-- 4) backfill conservador SÓ na DEMO (prova RD-38): liga o planejamento à campanha quando o texto livre bate
+-- EXATO com o nome de uma campanha ativa da mesma empresa. Restrito a empresas DEMO (is_demo) para o UPDATE não
+-- disparar o gatilho de validação em dado real sem sessão no deploy. Idempotente (só onde campanha_id é nulo).
 UPDATE public.agency_planejamentos p
    SET campanha_id = ca.id
-  FROM public.agency_campanhas ca
+  FROM public.agency_campanhas ca, public.companies co
  WHERE p.campanha_id IS NULL
    AND p.campanha IS NOT NULL
    AND ca.company_id = p.company_id
    AND ca.excluido_em IS NULL
-   AND lower(btrim(ca.nome)) = lower(btrim(p.campanha));
+   AND lower(btrim(ca.nome)) = lower(btrim(p.campanha))
+   AND co.id = p.company_id
+   AND co.is_demo = true;
 
 -- 5) RD-95: ajuda da nova coluna "planejamentos" na tela 118 (aditiva, idempotente).
 INSERT INTO public.erp_ajuda_campo (rota, chave, grupo, vertical, ordem, rotulo, status, versao, o_que_preencher, para_que_serve, exemplo, erro_comum)
