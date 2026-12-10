@@ -23,8 +23,12 @@ export function rotaPedidos(pathname: string | null | undefined): string {
   return (pathname ?? '').startsWith('/dashboard/projetos') ? '/dashboard/projetos/pedidos' : '/dashboard/pedidos'
 }
 
-// Situações em que o orçamento pode virar pedido pela confirmação (aprovado, ou enviado/visualizado para quem confirma direto).
-export const SITUACOES_GERAR_PEDIDO = ['aprovado', 'enviado', 'visualizado'] as const
+// Situações em que o orçamento pode virar pedido pela confirmação. Inclui 'rascunho': o caso comum é o cliente
+// aprovar por fora (WhatsApp, telefone, visita) e a pessoa só querer gerar o pedido, sem precisar marcar "enviado".
+// A RPC fn_converter_orcamento_em_pedido já aceita rascunho/enviado/visualizado/aprovado (mesma lista) e grava o
+// status de origem no histórico (evento convertido_pedido, metadata.status_origem); a confirmação do modal evita
+// conversão acidental. Antes, o rascunho ficava travado só no front — a pessoa clicava e "não dava sequência".
+export const SITUACOES_GERAR_PEDIDO = ['rascunho', 'aprovado', 'enviado', 'visualizado'] as const
 export const podeGerarPedido = (o: { status: string; pedido_id?: string | null }) =>
   !o.pedido_id && (SITUACOES_GERAR_PEDIDO as readonly string[]).includes(o.status)
 
