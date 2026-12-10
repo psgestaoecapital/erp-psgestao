@@ -16,6 +16,7 @@ import Modal from "@/components/ui/Modal";
 import { erroAmigavel, codigoAmigavel } from "@/lib/erroAmigavel";
 import { ClienteBusca } from "@/components/pm/ClienteBusca";
 import { JobFluxo } from "@/components/pm/JobFluxo";
+import { BriefingFaltando } from "@/components/pm/BriefingFaltando";
 import { JobEtapas } from "@/components/pm/JobEtapas";
 import { JobComentarios } from "@/components/pm/JobComentarios";
 import { JobAlterar } from "@/components/pm/JobAlterar";
@@ -806,7 +807,7 @@ export default function PautaPage() {
                 ? <div className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">carregando briefing…</div>
                 : briefingJob
                   ? <pre className="whitespace-pre-wrap font-sans text-[length:var(--ps-fs-base)] leading-relaxed text-[color:var(--ps-texto)]">{briefingJob.replace(/\*\*/g, "")}</pre>
-                  : <div className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Este job não tem briefing.</div>}
+                  : <BriefingFaltando jobId={aberto.id} onSalvo={(t) => setBriefingJob(t)} />}
             </div>
             {userId && empresa && <div className="mt-3"><Cronometro key={`c-${aberto.id}`} empresa={empresa} userId={userId} jobFixo={{ id: aberto.id, codigo: aberto.codigo, titulo: aberto.titulo }} /></div>}
             {sugCron && sugCron.jobId === aberto.id && userId && empresa && <SugestaoCronometroAviso empresa={empresa} userId={userId} jobId={sugCron.jobId} sugestao={sugCron.sugestao} situacao={sugCron.situacao} onFechar={() => setSugCron(null)} />}
