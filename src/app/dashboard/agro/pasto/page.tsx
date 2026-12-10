@@ -384,7 +384,8 @@ export default function ManejoPastoPage() {
                   </div>
                 </div>
                 {avalMetodo === 'visual' ? (
-                  <div style={{ display: 'flex', gap: 6 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <AjudaCampo chave="agro.pasto.avaliacao.visual" />
                     {([['bom', '🟢 Bom'], ['regular', '🟡 Regular'], ['ruim', '🔴 Ruim']] as const).map(([v, lbl]) => (
                       <button key={v} onClick={() => setAvalVisual(v)} style={{ background: avalVisual === v ? '#EEF6EE' : 'transparent', color: ESP, border: `1px solid ${avalVisual === v ? GOLD : LINE}`, borderRadius: 6, padding: '6px 14px', fontSize: 13, cursor: 'pointer' }}>{lbl}</button>
                     ))}
