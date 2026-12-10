@@ -12,6 +12,9 @@
 -- para linhas de fixture 'E2E %' em empresa is_demo). O afterAll do teste passa a chamá-la (PR). Mais a
 -- limpeza imediata dos órfãos já acumulados. Nada toca dado de cliente (guarda is_demo + prefixo 'E2E ').
 
+-- ci-sem-guarda: fn_e2e_nfe_recebida_fixture_limpar — manutenção de fixtures de teste só por service_role
+-- (REVOKE anon/PUBLIC + GRANT só service_role), guardada por is_demo + emitente 'E2E %'; não é função de
+-- usuário, logo não há company de auth.uid() a conferir — a própria guarda is_demo delimita o universo.
 CREATE OR REPLACE FUNCTION public.fn_e2e_nfe_recebida_fixture_limpar(p_ids uuid[])
 RETURNS integer
 LANGUAGE plpgsql
