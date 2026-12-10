@@ -160,6 +160,19 @@ const BASE_LABEL: Record<ReceitaLinha['base_rateio'], string> = {
 type ResumoDim = 'servico' | 'cliente'
 type ResumoLinha = { grupo: string; receita: number; linhas: number; participacao: number }
 
+// R2 · dimensão por MÊS: a receita por entrega consolidada nos últimos meses (fn_pm_receita_entrega_mensal, que REUSA
+// a fn_pm_receita_por_entrega mês a mês — o mês corrente bate com a tabela acima, RD-38). Mostra como a receita por
+// entrega se moveu com o volume. Some sozinha se a RPC ainda não existe na base (tela antes do banco).
+type ReceitaMensalLinha = {
+  mes: string
+  mes_ini: string
+  receita_total: number
+  n_entregas: number
+  receita_por_entrega: number | null
+  reconcilia: boolean
+}
+type ReceitaMensal = { ok: boolean; erro?: string; meses: number; periodo_ref: string; linhas: ReceitaMensalLinha[] }
+
 // Z2 · tela 114 (CEO 28/11 · rentabilidade REAL): CUSTO por serviço, o lado que faltava para a MARGEM por serviço.
 // Lê fn_pm_custo_por_servico (custo real = horas medidas × custo/hora, agrupado pelo serviço do job). Se a RPC ainda
 // não existe na base (tela antes do banco), a seção se esconde sozinha — igual a "horas sem cliente" acima.
@@ -259,6 +272,8 @@ export default function RentabilidadePage() {
   const [rErro, setRErro] = useState<string | null>(null)
   // R2: dimensão do resumo da receita por entrega (somada por serviço ou por cliente/fee).
   const [resumoDim, setResumoDim] = useState<ResumoDim>('servico')
+  // R2 · por mês: trend da receita por entrega (últimos 6 meses). Some sozinho se a RPC ainda não existe na base.
+  const [rMensal, setRMensal] = useState<ReceitaMensal | null>(null)
   // Custo de horas sem cliente — mesmo período dos clientes acima. Estado vazio honesto se a RPC ainda não existe.
   const [semCliente, setSemCliente] = useState<SemCliente | null>(null)
   // Custo por serviço (mesmo mês da Receita por entrega) — fecha a MARGEM por serviço. Some sozinho se a RPC não existe.
@@ -315,6 +330,22 @@ export default function RentabilidadePage() {
   }, [empresa, mes])
 
   useEffect(() => { carregarReceita() }, [carregarReceita])
+
+  // Receita por entrega por MÊS (últimos 6 meses até o mês de referência). Só leitura; some silenciosamente se a RPC
+  // ainda não existe na base (tela antes do banco) ou nega acesso — a seção aparece sozinha quando a função chega à main.
+  const carregarReceitaMensal = useCallback(async () => {
+    if (!empresa || !mes) { setRMensal(null); return }
+    try {
+      const { data, error } = await supabase.rpc('fn_pm_receita_entrega_mensal', {
+        p_company_id: empresa, p_meses: 6, p_periodo_ref: `${mes}-01`,
+      })
+      if (error) { console.error('receita-entrega-mensal: RPC fn_pm_receita_entrega_mensal indisponível', error); setRMensal(null); return }
+      const r = data as ReceitaMensal
+      setRMensal(r?.ok ? r : null)
+    } catch (e: any) { console.error('receita-entrega-mensal: erro ao calcular', e); setRMensal(null) }
+  }, [empresa, mes])
+
+  useEffect(() => { void carregarReceitaMensal() }, [carregarReceitaMensal])
 
   // Custo por serviço do mesmo mês da receita. Se a RPC ainda não existe na base (tela antes do banco), esconde a
   // seção de margem silenciosamente — ela aparece sozinha quando fn_pm_custo_por_servico chega à main.
@@ -596,6 +627,22 @@ export default function RentabilidadePage() {
       .map(([grupo, v]) => ({ grupo, receita: v.receita, linhas: v.linhas, participacao: total > 0 ? (v.receita / total) * 100 : 0 }))
       .sort((a, b) => b.receita - a.receita)
   }, [rDados, resumoDim])
+
+  // R2 · por mês: dados do gráfico de barras (receita por entrega mês a mês). "mês/ano" curto no eixo (pt-BR).
+  const rMensalGraf = useMemo(() => {
+    const linhas = rMensal?.linhas ?? []
+    return linhas.map((l) => {
+      const [ano, m] = l.mes.split('-')
+      const d = new Date(Number(ano), Number(m) - 1, 1)
+      return {
+        rotulo: d.toLocaleDateString('pt-BR', { month: 'short', year: '2-digit' }).replace('.', ''),
+        valor: l.receita_por_entrega ?? 0,
+        temEntrega: l.n_entregas > 0,
+        entregas: l.n_entregas,
+      }
+    })
+  }, [rMensal])
+  const rMensalTemDado = rMensalGraf.some((g) => g.temEntrega)
 
   const label: CSSProperties = { fontSize: 'var(--ps-fs-sm)', color: TEXTM, display: 'flex', alignItems: 'center', gap: 4 }
   const inputS: CSSProperties = {
@@ -929,6 +976,39 @@ export default function RentabilidadePage() {
               </div>
             )}
           </>
+        )}
+
+        {/* R2 · por MÊS (req 8693f086): a receita por entrega consolidada nos últimos 6 meses. Independente do estado
+            acima (RPC própria) e some sozinha se a função ainda não existe na base. */}
+        {rMensal && rMensalTemDado && (
+          <div style={{ marginTop: 'var(--ps-space-5)' }}>
+            <h3 style={{ fontSize: 'var(--ps-fs-md)', fontWeight: 700, color: 'var(--ps-texto)', margin: '0 0 4px' }}>Por mês</h3>
+            <p style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, margin: '0 0 var(--ps-space-3)' }}>
+              A receita por entrega mês a mês (últimos 6 meses até o mês escolhido): o fee recorrente do mês dividido pelo
+              total de entregas daquele mês. Mostra como cada entrega vem rendendo conforme o volume sobe ou desce — mês
+              sem entrega não aparece (não há base).
+            </p>
+            <CardGrafico titulo="Receita por entrega por mês" ajudaChave="pm.receita_entrega.por_mes" altura={260}>
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={rMensalGraf} margin={{ left: 8, right: 16, top: 8 }}>
+                  <XAxis dataKey="rotulo" stroke="var(--ps-borda)" tick={{ fontSize: FONTE_EIXO, fill: 'var(--ps-texto-suave)' }} />
+                  <YAxis tickFormatter={(v) => brl(Number(v))} width={90} stroke="var(--ps-borda)" tick={{ fontSize: FONTE_EIXO, fill: 'var(--ps-texto-suave)' }} />
+                  <Tooltip
+                    formatter={(v: any, _n: any, p: any) => [`${brl(Number(v))} · ${num(p?.payload?.entregas ?? 0)} entrega(s)`, 'Receita por entrega']}
+                    cursor={{ fill: 'color-mix(in srgb, var(--ps-texto) 6%, transparent)' }}
+                    contentStyle={{ background: 'var(--ps-superficie)', border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-campo)', fontSize: 'var(--ps-fs-sm)' }}
+                    labelStyle={{ color: 'var(--ps-texto)' }}
+                    itemStyle={{ color: 'var(--ps-texto)' }}
+                  />
+                  <Bar dataKey="valor" radius={[4, 4, 0, 0]}>
+                    {rMensalGraf.map((g, i) => (
+                      <Cell key={i} fill={g.temEntrega ? 'var(--ps-estrutura)' : 'var(--ps-borda)'} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </CardGrafico>
+          </div>
         )}
       </section>
 
