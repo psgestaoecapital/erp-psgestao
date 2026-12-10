@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { AlertTriangle, RefreshCw } from 'lucide-react'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { useEmpresaSelecionada } from '@/hooks/useEmpresaSelecionada'
 
 const ROTA_CEO = '/dashboard/industrial/ceo'
 
@@ -28,17 +29,22 @@ export default function IndustrialCEOPage() {
   const [periodo, setPeriodo] = useState<'today'|'week'|'month'>('today')
   const [data, setData] = useState<any>(null)
   const [loading, setLoading] = useState(false)
+  const { companyId } = useEmpresaSelecionada()
 
   const brl = (v: number) => 'R$ '+(v||0).toLocaleString('pt-BR',{maximumFractionDigits:0})
-  const pct = (v: number, d=1) => (v||0).toFixed(d)+'%'
+  const brl2 = (v: number) => 'R$ '+(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})
+  const pct = (v: number, d=1) => (v||0).toLocaleString('pt-BR',{minimumFractionDigits:d,maximumFractionDigits:d})+'%'
   const num = (v: number, d=0) => (v||0).toLocaleString('pt-BR',{maximumFractionDigits:d})
+  const dec = (v: number, d=2) => (v||0).toLocaleString('pt-BR',{minimumFractionDigits:d,maximumFractionDigits:d})
 
   useEffect(() => {
-    // Busca unidades da empresa logada
-    fetch('/api/industrial/unidades?company_id='+encodeURIComponent(window.location.search.includes('company_id') ? new URLSearchParams(window.location.search).get('company_id')||'' : ''))
-      .then(r=>r.json()).then(d=>{ if(d.unidades?.length) { setUnidades(d.unidades); setUnidadeId(d.unidades[0].id) } })
+    if (!companyId) return
+    // Busca unidades da empresa SELECIONADA (useEmpresaSelecionada), não da URL — a URL vinha vazia
+    // e a API respondia 400, deixando o painel sem unidade e com todos os KPIs zerados.
+    fetch('/api/industrial/unidades?company_id='+encodeURIComponent(companyId))
+      .then(r=>r.json()).then(d=>{ if(d.unidades?.length) { setUnidades(d.unidades); setUnidadeId(d.unidades[0].id) } else { setUnidades([]); setUnidadeId('') } })
       .catch(()=>{})
-  }, [])
+  }, [companyId])
 
   const carregar = useCallback(async () => {
     if (!unidadeId) return
@@ -138,8 +144,8 @@ export default function IndustrialCEOPage() {
           <p className='text-xs font-bold text-muted-foreground uppercase tracking-wider mb-3'>Custo</p>
           <div className='grid grid-cols-2 md:grid-cols-4 gap-3'>
             {[
-              { l:'Custo/kg total',  v:'R$ '+((ultimo?.custo_kg_total||0)).toFixed(2), s:'último dia', c:'text-foreground', ch:'industria.ceo.custo_kg' },
-              { l:'Receita/kg',      v:'R$ '+((Number(agg.toneladas_total)||0)>0 ? (Number(agg.receita_total||0)/(Number(agg.toneladas_total)*1000)) : 0).toFixed(2), s:'receita ÷ kg período', c:'text-foreground', ch:'industria.ceo.receita_kg' },
+              { l:'Custo/kg total',  v:brl2(ultimo?.custo_kg_total||0), s:'último dia', c:'text-foreground', ch:'industria.ceo.custo_kg' },
+              { l:'Receita/kg',      v:brl2((Number(agg.toneladas_total)||0)>0 ? (Number(agg.receita_total||0)/(Number(agg.toneladas_total)*1000)) : 0), s:'receita ÷ kg período', c:'text-foreground', ch:'industria.ceo.receita_kg' },
               { l:'Custo Condenação',v:brl(agg.custo_condenacao_total||0), s:'período', c:'text-red-600', ch:'industria.ceo.custo_condenacao' },
               { l:'EBITDA',          v:brl(agg.ebitda_total),  s:pct(Number(agg.margem_media_pct||0))+' margem', c:(agg.ebitda_total>=0?'text-green-600':'text-red-600'), ch:'industria.ceo.ebitda' },
             ].map((k,i)=>(
@@ -158,7 +164,7 @@ export default function IndustrialCEOPage() {
           <div className='grid grid-cols-2 md:grid-cols-3 gap-3'>
             {[
               { l:'Condenação SIF',  v:pct(ultimo?.condenacao_pct||0,2), s:'últimas 24h', c:((ultimo?.condenacao_pct||0)<2?'text-green-600':'text-red-600'), ch:'industria.ceo.condenacao' },
-              { l:'pH Médio',        v:(ultimo?.ph_medio||0).toFixed(2)||'—', s:'ideal: 5,5–6,2', c:((ultimo?.ph_medio||0)>=5.5&&(ultimo?.ph_medio||0)<=6.2?'text-green-600':'text-amber-600'), ch:'industria.ceo.ph' },
+              { l:'pH Médio',        v:ultimo?.ph_medio!=null ? dec(ultimo.ph_medio) : '—', s:'ideal: 5,5–6,2', c:((ultimo?.ph_medio||0)>=5.5&&(ultimo?.ph_medio||0)<=6.2?'text-green-600':'text-amber-600'), ch:'industria.ceo.ph' },
               { l:'Receita total',   v:brl(agg.receita_total), s:'período', c:'text-foreground', ch:'industria.ceo.receita' },
             ].map((k,i)=>(
               <div key={i} className='bg-card border rounded-xl p-4'>
@@ -194,7 +200,7 @@ export default function IndustrialCEOPage() {
                       <td className='py-2 px-2 text-right'>{num(k.cabecas_dia)}</td>
                       <td className='py-2 px-2 text-right'>{pct(k.rendimento_pct)}</td>
                       <td className={'py-2 px-2 text-right '+(k.oee_pct>80?'text-green-600':'text-amber-600')}>{pct(k.oee_pct)}</td>
-                      <td className='py-2 px-2 text-right font-mono'>R${(k.custo_kg_total||0).toFixed(2)}</td>
+                      <td className='py-2 px-2 text-right font-mono'>{brl2(k.custo_kg_total||0)}</td>
                       <td className={'py-2 px-2 text-right '+(k.condenacao_pct<2?'text-green-600':'text-red-600')}>{pct(k.condenacao_pct,2)}</td>
                       <td className={'py-2 px-2 text-right '+(k.ebitda_dia>=0?'text-green-600':'text-red-600')}>{brl(k.ebitda_dia)}</td>
                     </tr>
