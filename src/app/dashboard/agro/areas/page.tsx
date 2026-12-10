@@ -9,6 +9,7 @@ import { comPrazo, MSG_CARREGAMENTO_FALHOU } from '@/lib/comPrazo'
 import { useEmpresaSelecionada, usePropriedade } from '@/lib/agro/usePecuaria'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import Modal from '@/components/ui/Modal'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 
 const ESP = '#3D2314'; const BG = '#FAF7F2'; const GOLD = '#C8941A'; const LINE = '#E7DECF'
 const ESP60 = 'rgba(61,35,20,0.6)'; const GREEN = '#5C8D3F'; const RED = '#C44536'
@@ -208,15 +209,15 @@ export default function AreasPropriedadePage() {
           <div style={card}>
             <div style={{ fontWeight: 700, marginBottom: 10 }}>{editId ? 'Editar área' : 'Nova área'}</div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px,1fr))', gap: 10 }}>
-              <label style={lbl}>Nome<input style={inp} value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></label>
-              <label style={lbl}>Uso<select style={inp} value={f.uso} onChange={(e) => setF({ ...f, uso: e.target.value })}>{USOS.map((u) => <option key={u} value={u}>{u}</option>)}</select></label>
-              <label style={lbl}>Hectares<input style={inp} value={f.area_ha} onChange={(e) => setF({ ...f, area_ha: e.target.value })} placeholder="0,00" /></label>
-              <label style={lbl}>Linha de negócio<select style={inp} value={f.business_line_id} onChange={(e) => setF({ ...f, business_line_id: e.target.value })}><option value="">— não alocada (comum) —</option>{bls.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
-              <label style={lbl}>Posse<select style={inp} value={f.posse} onChange={(e) => setF({ ...f, posse: e.target.value })}>{POSSES.map((p) => <option key={p} value={p}>{p}</option>)}</select></label>
-              {f.posse !== 'propria' && <label style={lbl}>Contraparte<input style={inp} value={f.contraparte} onChange={(e) => setF({ ...f, contraparte: e.target.value })} /></label>}
-              {f.posse !== 'propria' && <label style={lbl}>Contrato ref<input style={inp} value={f.contrato_ref} onChange={(e) => setF({ ...f, contrato_ref: e.target.value })} /></label>}
-              <label style={{ ...lbl, gridColumn: '1 / -1' }}>Observação<input style={inp} value={f.observacao} onChange={(e) => setF({ ...f, observacao: e.target.value })} placeholder="opcional" /></label>
-              <label style={{ ...lbl, display: 'flex', alignItems: 'center', gap: 6, marginTop: 18 }}><input type="checkbox" checked={f.entra_rateio} onChange={(e) => setF({ ...f, entra_rateio: e.target.checked })} /> Entra no rateio</label>
+              <label style={lbl}>Nome <AjudaCampo chave="agro.areas.nome" /><input style={inp} value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></label>
+              <label style={lbl}>Uso <AjudaCampo chave="agro.areas.uso" /><select style={inp} value={f.uso} onChange={(e) => setF({ ...f, uso: e.target.value })}>{USOS.map((u) => <option key={u} value={u}>{u}</option>)}</select></label>
+              <label style={lbl}>Hectares <AjudaCampo chave="agro.areas.area_ha" /><input style={inp} value={f.area_ha} onChange={(e) => setF({ ...f, area_ha: e.target.value })} placeholder="0,00" /></label>
+              <label style={lbl}>Linha de negócio <AjudaCampo chave="agro.areas.business_line_id" /><select style={inp} value={f.business_line_id} onChange={(e) => setF({ ...f, business_line_id: e.target.value })}><option value="">— não alocada (comum) —</option>{bls.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
+              <label style={lbl}>Posse <AjudaCampo chave="agro.areas.posse" /><select style={inp} value={f.posse} onChange={(e) => setF({ ...f, posse: e.target.value })}>{POSSES.map((p) => <option key={p} value={p}>{p}</option>)}</select></label>
+              {f.posse !== 'propria' && <label style={lbl}>Contraparte <AjudaCampo chave="agro.areas.contraparte" /><input style={inp} value={f.contraparte} onChange={(e) => setF({ ...f, contraparte: e.target.value })} /></label>}
+              {f.posse !== 'propria' && <label style={lbl}>Contrato ref <AjudaCampo chave="agro.areas.contrato_ref" /><input style={inp} value={f.contrato_ref} onChange={(e) => setF({ ...f, contrato_ref: e.target.value })} /></label>}
+              <label style={{ ...lbl, gridColumn: '1 / -1' }}>Observação <AjudaCampo chave="agro.areas.observacao" /><input style={inp} value={f.observacao} onChange={(e) => setF({ ...f, observacao: e.target.value })} placeholder="opcional" /></label>
+              <label style={{ ...lbl, display: 'flex', alignItems: 'center', gap: 6, marginTop: 18 }}><input type="checkbox" checked={f.entra_rateio} onChange={(e) => setF({ ...f, entra_rateio: e.target.checked })} /> Entra no rateio <AjudaCampo chave="agro.areas.entra_rateio" /></label>
             </div>
             {f.uso === 'pastagem' && (
               <div style={{ fontSize: 11.5, color: ESP60, marginTop: 8, background: '#FBF7EF', border: `1px solid ${LINE}`, borderRadius: 6, padding: '6px 10px' }}>
@@ -302,13 +303,13 @@ export default function AreasPropriedadePage() {
         {/* coluna direita: config + painel de rateio calculado */}
         <div style={{ position: 'sticky', top: 16 }}>
           <div style={card}>
-            <div style={{ fontWeight: 700, marginBottom: 10 }}>Driver do rateio</div>
+            <div style={{ fontWeight: 700, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 4 }}>Driver do rateio <AjudaCampo chave="agro.areas.driver" /></div>
             <select style={inp} value={driver} onChange={(e) => void salvarConfig(e.target.value, incluirImprod)}>
               {DRIVERS.map((d) => <option key={d} value={d}>{d === 'area' ? 'Área (ha)' : d === 'ua' ? 'UA (unidade animal)' : d === 'receita' ? 'Receita' : d === 'headcount' ? 'Headcount' : 'Manual'}</option>)}
             </select>
             <label style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 10, fontSize: 12, color: ESP60 }}>
               <input type="checkbox" checked={incluirImprod} onChange={(e) => void salvarConfig(driver, e.target.checked)} disabled={driver !== 'area'} />
-              Incluir área improdutiva (reserva/APP/infra)
+              Incluir área improdutiva (reserva/APP/infra) <AjudaCampo chave="agro.areas.incluir_improdutiva" />
             </label>
           </div>
 
