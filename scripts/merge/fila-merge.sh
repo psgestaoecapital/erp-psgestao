@@ -894,6 +894,11 @@ estado_checks() {
   # preview (build real da Vercel). 'gates' segue rodando e aparecendo — informativo, não segura o merge; a
   # verificação pesada é pós-merge (aceitação da main + reverter-automatico). Gate: check-vercel-build.ts.
   linhas=$(awk -F'\t' '$1 != "gates"' <<< "$linhas")
+  # PROVA DA MIGRATION (prova-migration-pr.yml, #8315, CEO 09/12 18:51): nasceu INFORMATIVA — "só vira OBRIGATÓRIO depois
+  # de 2 dias verdes (quem liga a proteção é o CEO)". Mas a fila tratava o check "prova" como qualquer outro e o vermelho
+  # dele (gpg #8341, pooler #8355, esquema restaurado incompleto — "erp_ajuda_campo does not exist") segurou ~28 PRs com
+  # migration na noite de 09→10/12. Até o CEO ligar (PROVA_BLOQUEIA=1, variável do repositório), sai do cálculo.
+  [ "${PROVA_BLOQUEIA:-0}" = 1 ] || linhas=$(awk -F'\t' '$1 != "prova"' <<< "$linhas")
   # META-CHECKS DA PRÓPRIA ESTEIRA (CEO 22/10, sessão ao vivo): a própria 'fila' posta um check-run que a concorrência
   # CANCELA (checks cancelados são normais quando uma rodada substitui a anterior); 'acionar'/'etiquetar'/'varredura'/
   # 'liberar-reserva' e o comentário da Vercel são automações, não portões de qualidade. Nenhum deles pode segurar o
