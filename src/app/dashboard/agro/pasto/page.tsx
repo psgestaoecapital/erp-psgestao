@@ -346,8 +346,11 @@ export default function ManejoPastoPage() {
                           <input type="text" inputMode="decimal" value={forrEdit.ua_ha_sugerido} onChange={(e) => setForrEdit({ ...forrEdit, ua_ha_sugerido: e.target.value })} placeholder="UA/ha"
                             style={{ width: 90, padding: '7px 10px', border: `1px solid ${LINE}`, borderRadius: 8, fontSize: 13 }} /></label>
                       </div>
-                      <input value={forrEdit.observacao} onChange={(e) => setForrEdit({ ...forrEdit, observacao: e.target.value })} placeholder="Observação (opcional)"
-                        style={{ padding: '7px 10px', border: `1px solid ${LINE}`, borderRadius: 8, fontSize: 13 }} />
+                      <label style={{ display: 'grid', gap: 4, fontSize: 12, color: ESP60 }}>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>Observação <AjudaCampo chave="agro.pasto.forrageira.observacao" /></span>
+                        <input value={forrEdit.observacao} onChange={(e) => setForrEdit({ ...forrEdit, observacao: e.target.value })} placeholder="Observação (opcional)"
+                          style={{ padding: '7px 10px', border: `1px solid ${LINE}`, borderRadius: 8, fontSize: 13 }} />
+                      </label>
                       <div style={{ display: 'flex', gap: 8 }}>
                         <button onClick={salvarForr} disabled={busy} style={{ background: GOLD, color: '#fff', border: 'none', borderRadius: 8, padding: '7px 14px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>{forrEdit.id ? 'Salvar' : 'Adicionar'}</button>
                         <button onClick={() => setForrEdit(null)} style={{ background: 'transparent', color: ESP60, border: `1px solid ${LINE}`, borderRadius: 8, padding: '7px 14px', fontSize: 13, cursor: 'pointer' }}>Cancelar</button>
@@ -365,10 +368,13 @@ export default function ManejoPastoPage() {
             <section style={{ background: '#fff', border: `1px solid ${LINE}`, borderRadius: 14, padding: 14 }}>
               <div style={{ fontSize: 11, color: ESP60, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 10 }}>Avaliar pasto</div>
               <div style={{ display: 'grid', gap: 8 }}>
-                <select value={avalPiquete} onChange={e => setAvalPiquete(e.target.value)} style={{ padding: '8px 10px', border: `1px solid ${LINE}`, borderRadius: 8, fontSize: 13 }}>
-                  <option value="">Selecione o piquete…</option>
-                  {piquetesOrd.map(pq => <option key={pq.id} value={pq.id}>{pq.nome}</option>)}
-                </select>
+                <label style={{ display: 'grid', gap: 4, fontSize: 12, color: ESP60 }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>Piquete a avaliar <AjudaCampo chave="agro.pasto.avaliacao.piquete" /></span>
+                  <select value={avalPiquete} onChange={e => setAvalPiquete(e.target.value)} style={{ padding: '8px 10px', border: `1px solid ${LINE}`, borderRadius: 8, fontSize: 13 }}>
+                    <option value="">Selecione o piquete…</option>
+                    {piquetesOrd.map(pq => <option key={pq.id} value={pq.id}>{pq.nome}</option>)}
+                  </select>
+                </label>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                   {([['visual', '👁️ Visual'], ['altura_cm', '📏 Altura cm'], ['oferta_ms', '⚖️ Oferta kg/ha']] as const).map(([m, lbl]) => (
                     <button key={m} onClick={() => setAvalMetodo(m)} style={{ background: avalMetodo === m ? ESP : 'transparent', color: avalMetodo === m ? '#fff' : ESP, border: `1px solid ${LINE}`, borderRadius: 6, padding: '6px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>{lbl}</button>

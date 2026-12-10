@@ -6,6 +6,7 @@ import { comPrazo, MSG_CARREGAMENTO_FALHOU } from '@/lib/comPrazo'
 import { useEmpresaSelecionada, usePropriedade } from '@/lib/agro/usePecuaria'
 import { parseNumBR, parseDataBR } from '@/lib/num'
 import { erroAmigavel } from '@/lib/erroAmigavel'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 
 const ESP = '#3D2314'
 const BG = '#FAF7F2'
@@ -133,10 +134,10 @@ function Painel({ companyId, propriedadeId, refresh }: { companyId: string; prop
   const pesoCategorias: CategoriaPeso[] = data.peso_medio_categoria ?? data.peso_medio_por_categoria ?? []
   const repro = data.reproducao ?? data.repro_distribuicao ?? {}
   const totalRepro = Object.values(repro).reduce((s, v) => s + Number(v ?? 0), 0)
-  const Card = ({ label, value, sub, color }: { label: string; value: string | number; sub?: string; color?: string }) => (
+  const Card = ({ label, value, sub, color, ajuda }: { label: string; value: string | number; sub?: string; color?: string; ajuda?: string }) => (
     <div className="rounded-2xl p-4" style={{ background: '#fff', border: `1px solid ${LINE}` }}>
       <div className="text-3xl font-bold" style={{ color: color ?? ESP }}>{value}</div>
-      <div className="text-xs mt-1" style={{ color: ESP60 }}>{label}</div>
+      <div className="text-xs mt-1 flex items-center gap-1" style={{ color: ESP60 }}>{label}{ajuda && <AjudaCampo chave={ajuda} rota="/dashboard/agro/manejo" />}</div>
       {sub && <div className="text-[10px] mt-1" style={{ color: ESP60 }}>{sub}</div>}
     </div>
   )
@@ -146,14 +147,14 @@ function Painel({ companyId, propriedadeId, refresh }: { companyId: string; prop
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <Card label="Pesados (30d)" value={pesados30d} color={pctColor} sub={pctPesados != null ? `${pctPesados}% do rebanho` : undefined} />
-        <Card label="Total pesagens" value={totalPesagensVal} sub="histórico desta propriedade" />
-        <Card label="Sem pesagem" value={semPesagem} sub={totalAnimais > 0 ? `${totalAnimais} animais ativos` : undefined} />
-        <Card label="GMD médio (kg/dia)" value={gmdMedio ?? '—'} color={gmdColor} sub="entre as 2 últimas pesagens" />
+        <Card label="Pesados (30d)" value={pesados30d} color={pctColor} sub={pctPesados != null ? `${pctPesados}% do rebanho` : undefined} ajuda="agro.manejo.pesados_30d" />
+        <Card label="Total pesagens" value={totalPesagensVal} sub="histórico desta propriedade" ajuda="agro.manejo.total_pesagens" />
+        <Card label="Sem pesagem" value={semPesagem} sub={totalAnimais > 0 ? `${totalAnimais} animais ativos` : undefined} ajuda="agro.manejo.sem_pesagem" />
+        <Card label="GMD médio (kg/dia)" value={gmdMedio ?? '—'} color={gmdColor} sub="entre as 2 últimas pesagens" ajuda="agro.manejo.gmd_medio" />
       </div>
 
       <section className="rounded-2xl p-4" style={{ background: '#fff', border: `1px solid ${LINE}` }}>
-        <div className="text-sm font-semibold mb-3" style={{ color: ESP }}>Peso médio por categoria</div>
+        <div className="text-sm font-semibold mb-3 flex items-center gap-1" style={{ color: ESP }}>Peso médio por categoria<AjudaCampo chave="agro.manejo.peso_categoria" rota="/dashboard/agro/manejo" /></div>
         {pesoCategorias.length === 0 ? (
           <div className="text-xs" style={{ color: ESP60 }}>Sem pesagens registradas ainda.</div>
         ) : (
@@ -177,7 +178,7 @@ function Painel({ companyId, propriedadeId, refresh }: { companyId: string; prop
       </section>
 
       <section className="rounded-2xl p-4" style={{ background: '#fff', border: `1px solid ${LINE}` }}>
-        <div className="text-sm font-semibold mb-3" style={{ color: ESP }}>Distribuição reprodutiva</div>
+        <div className="text-sm font-semibold mb-3 flex items-center gap-1" style={{ color: ESP }}>Distribuição reprodutiva<AjudaCampo chave="agro.manejo.repro_distribuicao" rota="/dashboard/agro/manejo" /></div>
         {totalRepro === 0 ? (
           <div className="text-xs" style={{ color: ESP60 }}>—</div>
         ) : (

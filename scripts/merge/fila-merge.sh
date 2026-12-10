@@ -115,20 +115,69 @@ comentar() {
   else COMENTOU=0; echo "::warning::fila: comentário na #$1 falhou (rate limit?) — segue a rodada"; fi
   return 0
 }
+# FRENTE B (Eng. Chefe 09/12 — rodada < 1 min; medido: 7,7 min/rodada, 105 de 114 PRs gastando ~3,8 s cada só para
+# concluir "espera o @pos da crítica anterior"). Dois caches:
+#  · POR RODADA ($TMPF): leituras do estado da main (deploy/@pos) feitas uma vez, não uma por PR;
+#  · ENTRE RODADAS ($FILA_CACHE_DIR, restaurado/salvo pelo actions/cache no workflow): o que só depende do CONTEÚDO —
+#    a lista de arquivos de um head SHA e a classificação da migration (catálogo/criticidade/SOLO/autorização) de um head
+#    SHA + etiquetas + comentários. Qualquer commit, etiqueta ou comentário novo muda a chave → recalcula. Sem a variável
+#    (gates, execução local), o cache entre rodadas fica desligado e tudo é calculado como antes.
+api_rodada() {
+  local f="$TMPF/ar-$(printf '%s' "$*" | md5sum | cut -c1-16)"
+  if [ ! -f "$f" ]; then api "$@" > "$f.tmp" || { rm -f "$f.tmp"; return 1; }; mv "$f.tmp" "$f"; fi
+  cat "$f"
+}
+CACHE=${FILA_CACHE_DIR:-}
+[ -z "$CACHE" ] || mkdir -p "$CACHE" 2> /dev/null || CACHE=''
+# poda: o cache só guarda o que é útil por alguns dias (SHA antigo não volta); sem isso ele cresceria a cada rodada
+[ -z "$CACHE" ] || find "$CACHE" -type f -mtime +"${FILA_CACHE_DIAS:-7}" -delete 2> /dev/null || true
+cache_ler() { [ -n "$CACHE" ] && [ -f "$CACHE/$1" ] && cat "$CACHE/$1"; }
+cache_gravar() { [ -n "$CACHE" ] || return 0; printf '%s\n' "$2" > "$CACHE/$1.tmp" 2> /dev/null && mv "$CACHE/$1.tmp" "$CACHE/$1" 2> /dev/null; return 0; }
 # comentários da PR lidos UMA vez por rodada (cada corpo numa linha, em JSON) — a fila agora olha todas as PRs Ready
-TMPF=$(mktemp -d); trap 'flush_estado; rm -rf "$TMPF"' EXIT
+# FRENTE C — FILA QUE SE REACORDA (Eng. Chefe 09/12; mesmo desenho da #8193): no fim da rodada grava quantas PRs publicou
+# em $FILA_REDISPARO_ARQ (se definido). O passo seguinte do workflow (scripts/merge/fila-redisparo.sh) decide se dispara a
+# própria fila. Arquivo AUSENTE = a rodada morreu antes do fim (estouro de tempo) — o redisparo também trata.
+gravar_redisparo() {
+  [ -n "${FILA_REDISPARO_ARQ:-}" ] || return 0
+  printf 'merges=%s\n' "${merges:-0}" > "$FILA_REDISPARO_ARQ" 2> /dev/null || true
+}
+TMPF=$(mktemp -d); trap 'gravar_redisparo; flush_estado; rm -rf "$TMPF"' EXIT
+# Comentários da PR (um corpo JSON por linha), baixados 1× por rodada em $TMPF/c-N. CONSERTO (09/12, #7593 recusada com
+# MERGE AUTORIZADO válido logo após a #8302): (1) leitura que FALHA não vira cache — o `> arquivo` direto criava o
+# arquivo vazio/parcial mesmo com o `api` falhando, e a rodada inteira via "nenhum comentário" (= sem autorização);
+# agora baixa em .tmp e só move no sucesso (como o api_rodada); falhou → devolve 1 e a próxima chamada tenta de novo.
+# (2) Nada de `comentarios | grep -q`: com `set -o pipefail`, o grep -q sai no 1º acerto, o produtor leva SIGPIPE (141)
+# e o pipeline inteiro "falha" — o acerto vira ERRO. Quem só pergunta "tem tal texto?" usa comentarios_tem (lê o arquivo).
+comentarios_baixar() {
+  [ -f "$TMPF/c-$1" ] && return 0
+  if api "repos/$REPO/issues/$1/comments" --paginate --jq '.[].body | @json' > "$TMPF/c-$1.tmp"; then
+    mv "$TMPF/c-$1.tmp" "$TMPF/c-$1"
+  else
+    rm -f "$TMPF/c-$1.tmp"; return 1
+  fi
+}
 comentarios() {
-  [ -f "$TMPF/c-$1" ] || api "repos/$REPO/issues/$1/comments" --paginate --jq '.[].body | @json' > "$TMPF/c-$1"
+  comentarios_baixar "$1" || return 0   # ilegível: lista vazia SEM cache (status 0, como antes — chamadores sob set -e)
   cat "$TMPF/c-$1"
+}
+# "a PR tem um comentário contendo este texto literal?" — sem pipe (imune ao SIGPIPE do grep -q sob pipefail).
+comentarios_tem() {
+  comentarios_baixar "$1" || return 1
+  grep -qF -- "$2" "$TMPF/c-$1"
+}
+# marca escondida recém-postada: anota no cache da rodada SÓ se a lista já foi baixada (nunca cria um cache parcial)
+comentarios_anotar() {
+  [ -f "$TMPF/c-$1" ] || return 0
+  printf '%s\n' "\"$2\"" >> "$TMPF/c-$1"
 }
 # comenta só se a marca escondida <!-- fila:CHAVE --> ainda não está na PR (a fila roda a cada evento: sem spam)
 comentar_uma_vez() {
   local n=$1 chave=$2 texto=$3
-  if comentarios "$n" | grep -qF "<!-- fila:$chave -->"; then return 0; fi
+  if comentarios_tem "$n" "<!-- fila:$chave -->"; then return 0; fi
   comentar "$n" "$texto
 <!-- fila:$chave -->"
   [ "$COMENTOU" = 1 ] || return 0
-  printf '%s\n' "\"<!-- fila:$chave -->\"" >> "$TMPF/c-$n"
+  comentarios_anotar "$n" "<!-- fila:$chave -->"
 }
 # vermelho de verdade: comenta o motivo uma vez por commit + motivo e tira a label (se houver). Sem a label a PR
 # continua candidata (a etiqueta é opcional): volta a ser avaliada sozinha no próximo commit.
@@ -210,12 +259,65 @@ escalar_pos_novo() {
   pr=$(api "repos/$REPO/commits/$hsha/pulls" --jq '.[0].number' 2>/dev/null || true)
   { [ -n "$pr" ] && [ "$pr" != null ]; } || { log "@pos falha NOVA ($(tr '\n' ' ' <<< "$novos"), run $run) sem PR no head $hsha — Eng. Chefe, reverter manualmente"; return; }
   # uma vez por run: a marca escondida controla comentário E acionamento (não reenvia tarefa a cada rodada)
-  comentarios "$pr" | grep -qF "<!-- fila:pos-novo-$run -->" && return 0
+  comentarios_tem "$pr" "<!-- fila:pos-novo-$run -->" && return 0
   comentar "$pr" "🔴 **Fila de merge — Eng. Chefe:** o \`@pos-migration\` da main está VERMELHO com **falha NOVA** fora da linha-de-base do run #496 (janela temporária CEO 15/10): \`$(tr '\n' ' ' <<< "$novos")\` (run $run). Como esta PR entrou por último, a **proposta é revertê-la**. Enquanto não resolver, as PRs COM migration ficam seguras (as SEM migration seguem). O Code autor foi acionado automaticamente.
 <!-- fila:pos-novo-$run -->"
   [ "$COMENTOU" = 1 ] || return 0   # comentário falhou (rate limit): não registra nem aciona; tenta tudo de novo na próxima rodada
-  printf '%s\n' "\"<!-- fila:pos-novo-$run -->\"" >> "$TMPF/c-$pr"
+  comentarios_anotar "$pr" "<!-- fila:pos-novo-$run -->"
   acionar_autor_pos "$pr" "$novos" "$run"
+}
+
+# FRENTE D — bisseção automática do LOTE DE CRÍTICAS (CEO 08/12 21:59, caixa 34644ae5), só com LOTE_CRITICAS_ATIVO=1.
+# NÃO mexe na main: um `git revert` de PR com migration apaga o arquivo e deixa o deploy-migrations vermelho (o db push vê
+# versão remota sem arquivo), e não desfaz o que rodou no banco. A bisseção ISOLA a culpada com os dados que já existem:
+# o lote = PRs com migration publicadas desde o último @pos VERDE (git log da main), os specs que falharam (anotações do
+# check-run) e o SQL/arquivos de cada PR → bissecao-lote.ts. Resultado: comentário 1× por run na PR do head do @pos (ou na
+# culpada) + tarefa ao guardião (gilberto-esteira) com a culpada ou o plano de metades. A fila segue SEGURANDO as críticas.
+bissecar_lote() {
+  local run=$1 hsha base pr specs json res linha h s n prs_json='[]' arqs sql culpada alvo texto
+  # 1× por rodada (estado_main roda para cada PR com migration) e 1× por run entre rodadas (marca no comentário)
+  [ -f "$TMPF/bissecao-$run" ] && return 0; : > "$TMPF/bissecao-$run"
+  hsha=$(api "repos/$REPO/actions/runs/$run" --jq '.head_sha' 2> /dev/null || true)
+  [ -n "$hsha" ] || { log "bisseção: não li o head do @pos $run — guardião bissecta à mão"; return 0; }
+  pr=$(api "repos/$REPO/commits/$hsha/pulls" --jq '.[0].number // empty' 2> /dev/null || true)
+  alvo=${pr:-}
+  if [ -n "$alvo" ] && comentarios_tem "$alvo" "<!-- fila:bissecao-$run -->"; then return 0; fi
+  base=$(api "repos/$REPO/actions/workflows/aceitacao-pos-migration.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty' 2> /dev/null || true)
+  if [ -n "$base" ] && git cat-file -e "$base^{commit}" 2> /dev/null && git cat-file -e "$hsha^{commit}" 2> /dev/null; then
+    while IFS=$'\t' read -r h s; do
+      n=$(sed -nE 's/^.* \(#([0-9]+)\)$/\1/p' <<< "$s"); [ -n "$n" ] || continue
+      arqs=$(git show --name-only --format= "$h" 2> /dev/null | jq -R . | jq -sc . 2> /dev/null || echo '[]')
+      sql=$(git show --format= "$h" -- supabase/migrations 2> /dev/null | sed -n 's/^+//p' | grep -v '^++' || true)
+      prs_json=$(jq -c --argjson n "$n" --argjson a "$arqs" --arg q "$sql" '. + [{n: $n, arquivos: $a, sql: $q}]' <<< "$prs_json")
+    done < <(git log --reverse --format='%H%x09%s' "$base..$hsha" -- supabase/migrations 2> /dev/null)
+  fi
+  specs=$(pos_specs_falhos "$run" | jq -R . | jq -sc 'map(select(. != ""))' 2> /dev/null || echo '[]')
+  json=$(jq -nc --argjson p "$prs_json" --argjson s "${specs:-[]}" '{prs: $p, specs: $s}')
+  res=$(npx --yes tsx "$(dirname "${BASH_SOURCE[0]}")/bissecao-lote.ts" <<< "$json" 2> /dev/null || true)
+  [ -n "$res" ] || res='{"culpada":null,"suspeitas":[],"plano":[],"motivo":"bisseção sem resposta — guardião bissecta à mão"}'
+  culpada=$(jq -r '.culpada // empty' <<< "$res" 2> /dev/null || true)
+  [ -n "$culpada" ] && alvo=$culpada
+  linha="lote $(jq -r '[.prs[].n | "#\(.)"] | join(", ")' <<< "$json") · specs: $(jq -r '.specs | join(" ")' <<< "$json") · $(jq -r '.motivo' <<< "$res")"
+  if [ -n "$culpada" ]; then
+    texto="🔎 **Fila de merge — bisseção do lote de críticas (Frente D):** o @pos da main falhou (run $run). **Culpada isolada: #$culpada** — $linha. Reverter SÓ ela (código + migration que devolve o estado) com \`conserto-main\`; as inocentes continuam publicadas."
+  else
+    texto="🔎 **Fila de merge — bisseção do lote de críticas (Frente D):** o @pos da main falhou (run $run) e a culpada não ficou isolada pela área — $linha. **Plano:** $(jq -r '[.plano[] | "[" + (map("#\(.)") | join(", ")) + "]"] | join(" → ")' <<< "$res") (reverter a 1ª metade com a migration de volta, rodar o @pos e seguir para a metade que mantém o vermelho; pior caso $(jq -r '.rodadas_max // "?"' <<< "$res") rodada(s) de @pos)."
+  fi
+  log "bisseção (@pos $run): $linha"
+  # sem PR para marcar (head sem PR), só registra no log: sem marca persistente, não reenvia tarefa a cada rodada
+  [ -n "$alvo" ] || return 0
+  comentarios_tem "$alvo" "<!-- fila:bissecao-$run -->" && return 0
+  comentar "$alvo" "$texto
+<!-- fila:bissecao-$run -->"
+  [ "$COMENTOU" = 1 ] || return 0   # comentário falhou (rate limit): tenta tudo de novo na próxima rodada
+  comentarios_anotar "$alvo" "<!-- fila:bissecao-$run -->"
+  [ -n "${SUPABASE_URL:-}" ] && [ -n "${SUPABASE_SERVICE_ROLE_KEY:-}" ] || return 0
+  curl -fsS -X POST "$SUPABASE_URL/rest/v1/rpc/fn_agente_mensagem_enviar" \
+    -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" -H 'Content-Type: application/json' \
+    -d "$(jq -nc --arg assunto "bisseção do lote de críticas — @pos run $run" --arg corpo "$texto Run: https://github.com/$REPO/actions/runs/$run" --arg ep "fila-merge · bisseção Frente D (@pos run $run)" \
+          '{p_para:"gilberto-esteira", p_de:"eng_chefe", p_tipo:"tarefa", p_assunto:$assunto, p_corpo:$corpo, p_requer_ok_ceo:false, p_enviado_por:$ep}')" \
+    > /dev/null 2>&1 || log "bisseção: não consegui enviar a tarefa ao guardião (fn_agente_mensagem_enviar) — Eng. Chefe, acione à mão"
+  return 0
 }
 
 # (a) Estado da main para PR COM migration. $1 = via (rapida | revisada). Ecoa: livre | esperar:<motivo>
@@ -225,10 +327,76 @@ escalar_pos_novo() {
 #     — esse fica para o crítico. Assim a migration aditiva não fica represada por @pos vermelho de causa ambiental
 #     (incidente 21/10: 22 PRs prontas travadas; @pos vermelho com 3 specs de ambiente, produção provada limpa).
 #   - VIA REVISADA (Mundo 2 = núcleo crítico): comportamento intacto — espera deploy-migrations E @pos-migration verdes.
+# P0 inanição (Eng. Chefe 09/12 20:27Z, rodada 48396899952): o deploy-migrations — e com ele o @pos — roda em TODO push na
+# main, inclusive de commit SEM migration. Com a fila rápida (C+B), a via rápida publica sem parar e sempre há um @pos "em
+# andamento" de um commit sem migration; como o estado_main lia só o ÚLTIMO run, a migration CRÍTICA esperava para sempre
+# (#8297 e outras 5, com a última migration da main, 7cfd5c5, já verde no run 48388521358). O que a crítica precisa é que a
+# ÚLTIMA MIGRATION da main já tenha um @pos VERDE: devolve o id do run success cujo head contém a última migration (vazio
+# se não houver). Mesma lógica que já valia para o run cancelado. Lista de success lida 1× por rodada (api_rodada).
+# P0 inanição 2 (Eng. Chefe 09/12 22:47Z): a "última migration" tem de ser a última CRÍTICA. A migration ADITIVA (via
+# rápida, Mundo 1) entra SEM esperar o @pos, por desenho; com a régua "última migration qualquer", cada aditiva que entrava
+# reiniciava o relógio da crítica (precisava de um @pos novo, 20–30 min). Caso real: @pos verde 22:40Z; a #8285 (crítica
+# autorizada, 1ª da ordem, esperando desde 20:42Z) devia sair e às 22:47Z a fila publicou a #8313 (aditiva, migration
+# 20261211170045) na frente — a #8285 voltou para o fim da espera; com o fluxo de seeds/aditivas, ~100 críticas quase
+# nunca saíam. Agora o estado_main mede o @pos contra a última migration CRÍTICA da main (ult_mig_critica). O que a
+# aditiva faz de errado continua pego: deploy-migrations não-verde segura TODAS, e o @pos VERMELHO (de qualquer commit)
+# segura as críticas e dispara a bisseção do lote D (ramos inalterados).
+pos_verde_da_ult_mig() {
+  local ult_mig=$1 rid h
+  while read -r rid h; do
+    [ -n "$h" ] || continue
+    git cat-file -e "$h^{commit}" 2> /dev/null || continue
+    if [ -z "$ult_mig" ] || git merge-base --is-ancestor "$ult_mig" "$h"; then echo "$rid"; return 0; fi
+  done < <(api_rodada "repos/$REPO/actions/workflows/aceitacao-pos-migration.yml/runs?branch=main&status=success&per_page=30" --jq '.workflow_runs[] | "\(.id) \(.head_sha)"' 2> /dev/null)
+  return 1
+}
+
+# P0 inanição 2: sha do commit mais novo da main (até FILA_ULT_MIG_LIMITE = 40 commits que tocam supabase/migrations) com
+# alguma migration CRÍTICA — classificada por ultima-migration-critica.ts com os MESMOS classificadores que a fila usa
+# para a PR (soCatalogo → migracaoCriticidade). Viés de segurança: .sql ilegível/vazio, commit sem arquivo legível (só
+# remoção, sem pai no clone raso) ou com mais de FILA_ULT_MIG_ARQS (30) arquivos → crítico. Vazio = não achou (ou o
+# classificador falhou): o estado_main cai na régua antiga (última migration qualquer) — fail-closed. Calculado 1× por
+# head da main na rodada (cache em $TMPF, como o api_rodada; o estado_main roda em subshell por PR).
+ult_mig_critica() {
+  local head f e h p nomes nome narq res
+  head=$(git rev-parse -q --verify origin/main 2> /dev/null) || return 0
+  f="$TMPF/ult-mig-crit-$head"
+  [ -f "$f" ] && { cat "$f"; return 0; }
+  e="$TMPF/ult-mig-crit-$head.entrada"; : > "$e"
+  while read -r h; do
+    [ -n "$h" ] || continue
+    : > "$e.arqs"; narq=0
+    if p=$(git rev-parse -q --verify "$h^1" 2> /dev/null) \
+       && nomes=$(git diff-tree -r --no-commit-id --name-only --diff-filter=d "$p" "$h" -- supabase/migrations 2> /dev/null); then
+      narq=$(grep -c . <<< "$nomes" || true)
+      if [ "$narq" -le "${FILA_ULT_MIG_ARQS:-30}" ]; then
+        while IFS= read -r nome; do
+          [ -n "$nome" ] || continue
+          if git show "$h:$nome" > "$e.sql" 2> /dev/null; then jq -Rsc --arg n "$nome" '{nome: $n, sql: .}' < "$e.sql" >> "$e.arqs"
+          else jq -nc --arg n "$nome" '{nome: $n, sql: null}' >> "$e.arqs"; fi
+        done <<< "$nomes"
+        jq -sc --arg s "$h" '{sha: $s, arquivos: .}' < "$e.arqs" >> "$e"
+      else
+        jq -nc --arg s "$h" '{sha: $s, arquivos: [], ilegivel: true}' >> "$e"
+      fi
+    else
+      jq -nc --arg s "$h" '{sha: $s, arquivos: [], ilegivel: true}' >> "$e"
+    fi
+  done < <(git log -n "${FILA_ULT_MIG_LIMITE:-40}" --format=%H origin/main -- supabase/migrations 2> /dev/null)
+  res=''
+  if [ -s "$e" ] && jq -sc . < "$e" > "$e.json" 2> /dev/null; then
+    res=$(npx --yes tsx "$(dirname "${BASH_SOURCE[0]}")/ultima-migration-critica.ts" "$e.json" 2> /dev/null | jq -r '.sha // empty' 2> /dev/null || true)
+    # só um sha que EXISTE na main conta; qualquer outra coisa = sem resposta (régua antiga)
+    { [ -n "$res" ] && git merge-base --is-ancestor "$res" "$head" 2> /dev/null; } || res=''
+  fi
+  printf '%s' "$res" > "$f"
+  printf '%s' "$res"
+}
+
 estado_main() {
-  local via=${1:-revisada} ult_mig r st conc id falhos novos
+  local via=${1:-revisada} ult_mig r st conc id falhos novos verde
   # deploy-migrations: rodando ou vermelho → espera (vermelho é trabalho AGORA de quem quebrou)
-  r=$(api "repos/$REPO/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.id) \(.status) \(.conclusion)"')
+  r=$(api_rodada "repos/$REPO/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.id) \(.status) \(.conclusion)"')
   read -r id st conc <<< "$r"
   [ "$st" = completed ] || { echo "esperar:deploy-migrations da main em andamento ($id)"; return; }
   [ "$conc" = success ] || { echo "esperar:deploy-migrations da main não está verde ($conc, run $id)"; return; }
@@ -236,9 +404,22 @@ estado_main() {
   # Via rápida (Mundo 1): deploy-migrations verde basta — a migration aditiva já está na produção. Não espera o @pos (banco de testes).
   [ "$via" = rapida ] && { echo livre; return; }
 
-  r=$(api "repos/$REPO/actions/workflows/aceitacao-pos-migration.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.id) \(.status) \(.conclusion)"')
+  # P0 inanição 2: régua = última migration CRÍTICA da main (aditiva não reinicia a espera da crítica); sem resposta do
+  # classificador → última migration qualquer (comportamento anterior, fail-closed).
+  ult_mig=$(ult_mig_critica)
+  [ -n "$ult_mig" ] || ult_mig=$(git log -1 --format=%H origin/main -- supabase/migrations)
+  r=$(api_rodada "repos/$REPO/actions/workflows/aceitacao-pos-migration.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.id) \(.status) \(.conclusion)"')
   read -r id st conc <<< "$r"
-  [ "$st" = completed ] || { echo "esperar:@pos-migration da main em andamento ($id)"; return; }
+  if [ "$st" != completed ]; then
+    # @pos em andamento/na fila: se a ÚLTIMA MIGRATION CRÍTICA já teve @pos verde, o run em andamento é de commit SEM
+    # migration ou só com migration ADITIVA (ou de crítica anterior já julgada) — não segura a crítica. Se o run em
+    # andamento é o da própria última crítica (nenhum verde a contém ainda), espera como antes.
+    if verde=$(pos_verde_da_ult_mig "$ult_mig"); then
+      log "@pos em andamento ($id) é de commit sem migration; a última migration (${ult_mig:0:7}) já teve @pos verde (run $verde) · régua = última migration CRÍTICA (aditiva não reinicia a espera)" >&2
+      echo livre; return
+    fi
+    echo "esperar:@pos-migration da main em andamento ($id)"; return
+  fi
   case "$conc" in
     success) echo livre; return;;
     failure)
@@ -257,14 +438,13 @@ estado_main() {
         # vermelho sem spec de teste identificado (falha de infra/ambiente): fail-closed, bloqueia
         echo "esperar:@pos da main VERMELHO sem spec de teste identificado (run $id) — bloqueia (janela CEO 15/10)"; return
       fi
+      # FRENTE D (LOTE_CRITICAS_ATIVO=1): bisseção automática do lote — isola a culpada pela área ou devolve o plano em
+      # metades; comenta 1× por run e manda ao guardião. Continua SEGURANDO as críticas (nada afrouxa).
+      [ "$LOTE_CRITICAS_ATIVO" = 1 ] && bissecar_lote "$id" >&2
       echo "esperar:@pos-migration da main VERMELHO (run $id) — reverter a PR culpada"; return;;
   esac
-  # cancelado / pulado / estourou tempo: não é vermelho. A última migration da main já teve run verde?
-  ult_mig=$(git log -1 --format=%H origin/main -- supabase/migrations)
-  for h in $(api "repos/$REPO/actions/workflows/aceitacao-pos-migration.yml/runs?branch=main&status=success&per_page=30" --jq '.workflow_runs[].head_sha'); do
-    git cat-file -e "$h^{commit}" 2> /dev/null || continue
-    if [ -z "$ult_mig" ] || git merge-base --is-ancestor "$ult_mig" "$h"; then echo livre; return; fi
-  done
+  # cancelado / pulado / estourou tempo: não é vermelho. A última migration CRÍTICA da main já teve run verde?
+  pos_verde_da_ult_mig "$ult_mig" > /dev/null && { echo livre; return; }
   rerodar "$id" >&2
   echo "esperar:@pos-migration da main $conc (run $id) sem verde depois da última migration — re-rodando"
 }
@@ -282,7 +462,7 @@ estado_main() {
 # arquivo modificado tenha sido trazido por um deles — alvo igualmente estreito, mas imune ao avanço da main.
 corrige_deploy_vermelho() {
   local n=$1 r st conc hsha mods quebrados rid status filename prev changes alvo
-  r=$(api "repos/$REPO/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.status) \(.conclusion) \(.head_sha)"')
+  r=$(api_rodada "repos/$REPO/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.status) \(.conclusion) \(.head_sha)"')
   read -r st conc hsha <<< "$r"
   { [ "$st" = completed ] && [ "$conc" = failure ] && [ -n "$hsha" ]; } || { echo 0; return; }
   # arquivos de migration tocados pela PR, em TSV: status <TAB> filename <TAB> previous_filename <TAB> changes
@@ -390,11 +570,11 @@ baseline_main_specs() {
 # Comenta UMA vez por run na PR $1 as falhas herdadas da main. $2 = specs herdados, $3 = run da aceitação da PR.
 comentar_herdadas_main() {
   local pr=$1 specs=$2 run=$3
-  comentarios "$pr" | grep -qF "<!-- fila:baseline-main-$run -->" && return 0
+  comentarios_tem "$pr" "<!-- fila:baseline-main-$run -->" && return 0
   comentar "$pr" "Fila de merge: a aceitação desta PR está vermelha, mas **todas** as falhas já ocorrem na última aceitação da \`main\` (ambiente de teste / vaga suja — regra permanente CEO 21/10; some sozinha quando a main volta a passar): \`$(tr '\n' ' ' <<< "$specs")\`. Não bloqueia a publicação. Falha que a main não tem, ou spec desta PR, continua bloqueando.
 <!-- fila:baseline-main-$run -->"
   [ "$COMENTOU" = 1 ] || return 0
-  printf '%s\n' "\"<!-- fila:baseline-main-$run -->\"" >> "$TMPF/c-$pr"
+  comentarios_anotar "$pr" "<!-- fila:baseline-main-$run -->"
 }
 
 # [CELULAR] INFORMATIVO (CEO 17/10 19:30Z, msg 7dd43fa6; REGRA TEMPORÁRIA): aceitação vermelha da PR só com falhas no projeto
@@ -452,11 +632,11 @@ celular_main_falhando() {
 # Comenta UMA vez por run na PR $1 as falhas do celular tratadas como informativas. $2 = specs, $3 = run da aceitação da PR.
 comentar_celular_info() {
   local pr=$1 specs=$2 run=$3
-  comentarios "$pr" | grep -qF "<!-- fila:celular-info-$run -->" && return 0
+  comentarios_tem "$pr" "<!-- fila:celular-info-$run -->" && return 0
   comentar "$pr" "Fila de merge: a aceitação desta PR está vermelha **só no projeto [celular]** — falhas informativas (regra temporária 17/10, vale até $CELULAR_INFO_FIM ou até a aceitação da \`main\` passar no [celular]): \`$(tr '\n' ' ' <<< "$specs")\`. Não bloqueia a publicação. Falha no projeto computador, ou em spec desta PR, continua bloqueando.
 <!-- fila:celular-info-$run -->"
   [ "$COMENTOU" = 1 ] || return 0
-  printf '%s\n' "\"<!-- fila:celular-info-$run -->\"" >> "$TMPF/c-$pr"
+  comentarios_anotar "$pr" "<!-- fila:celular-info-$run -->"
 }
 
 # FALHA COMUM = AMBIENTE (CEO 18/10, presente; REGRA TEMPORÁRIA): as aceitações de PR nas vagas 0/2 falham em ~28 specs de
@@ -529,13 +709,13 @@ falha_comum_contagem() {
 # Comenta UMA vez por run na PR $1 as falhas tratadas como AMBIENTE. $2 = linhas "spec (também em #prs)", $3 = run da aceitação.
 comentar_falha_comum() {
   local pr=$1 lista=$2 run=$3
-  comentarios "$pr" | grep -qF "<!-- fila:falha-comum-$run -->" && return 0
+  comentarios_tem "$pr" "<!-- fila:falha-comum-$run -->" && return 0
   comentar "$pr" "Fila de merge: a aceitação desta PR está vermelha, mas **todas** as falhas são de **ambiente** — cada uma falhou também em **≥2 outras PRs** nas últimas 6 h (regra temporária CEO 18/10, vale até $FALHA_COMUM_FIM):
 $(printf '%s' "$lista" | sed '/^$/d; s/^/- /')
 Não bloqueia a publicação. Falha só desta PR, spec da própria PR, ou que não apareça em ≥2 outras PRs, continua bloqueando. (Registro de plantão no log da fila.)
 <!-- fila:falha-comum-$run -->"
   [ "$COMENTOU" = 1 ] || return 0
-  printf '%s\n' "\"<!-- fila:falha-comum-$run -->\"" >> "$TMPF/c-$pr"
+  comentarios_anotar "$pr" "<!-- fila:falha-comum-$run -->"
 }
 
 # REGIME DE CONSTRUÇÃO (CEO 19/10) — REDE DE SEGURANÇA: antes de dispensar a suíte de uma PR elegível, a fila confere se a
@@ -563,13 +743,13 @@ regime_main_ok() {
 # Comenta UMA vez por run as falhas tratadas como informativas pelo regime. $2 = specs (um por linha), $3 = run da aceitação.
 comentar_regime() {
   local pr=$1 lista=$2 run=$3
-  comentarios "$pr" | grep -qF "<!-- fila:regime-$run -->" && return 0
+  comentarios_tem "$pr" "<!-- fila:regime-$run -->" && return 0
   comentar "$pr" "Fila de merge: **regime de construção** (CEO 19/10, revisão semanal, vale até $REGIME_FIM). Esta PR é elegível (sem migration e sem núcleo) e a última aceitacao-main (vaga 1) está verde, então a **suíte completa é informativa** — não bloqueia. Falhas observadas:
 $(printf '%s' "$lista" | sed '/^$/d; s/^/- /')
 Continuam obrigatórios: gates, guarda de funções, réguas, compilação, preview e, se sensível, o MERGE AUTORIZADO do revisor. **Spec da própria PR continua bloqueando.**
 <!-- fila:regime-$run -->"
   [ "$COMENTOU" = 1 ] || return 0
-  printf '%s\n' "\"<!-- fila:regime-$run -->\"" >> "$TMPF/c-$pr"
+  comentarios_anotar "$pr" "<!-- fila:regime-$run -->"
 }
 
 # Verificação de checks do commit de cabeça. $2 = rapida | revisada. Ecoa: ok | esperar:<motivo> | vermelho:<motivo>
@@ -714,6 +894,11 @@ estado_checks() {
   # preview (build real da Vercel). 'gates' segue rodando e aparecendo — informativo, não segura o merge; a
   # verificação pesada é pós-merge (aceitação da main + reverter-automatico). Gate: check-vercel-build.ts.
   linhas=$(awk -F'\t' '$1 != "gates"' <<< "$linhas")
+  # PROVA DA MIGRATION (prova-migration-pr.yml, #8315, CEO 09/12 18:51): nasceu INFORMATIVA — "só vira OBRIGATÓRIO depois
+  # de 2 dias verdes (quem liga a proteção é o CEO)". Mas a fila tratava o check "prova" como qualquer outro e o vermelho
+  # dele (gpg #8341, pooler #8355, esquema restaurado incompleto — "erp_ajuda_campo does not exist") segurou ~28 PRs com
+  # migration na noite de 09→10/12. Até o CEO ligar (PROVA_BLOQUEIA=1, variável do repositório), sai do cálculo.
+  [ "${PROVA_BLOQUEIA:-0}" = 1 ] || linhas=$(awk -F'\t' '$1 != "prova"' <<< "$linhas")
   # META-CHECKS DA PRÓPRIA ESTEIRA (CEO 22/10, sessão ao vivo): a própria 'fila' posta um check-run que a concorrência
   # CANCELA (checks cancelados são normais quando uma rodada substitui a anterior); 'acionar'/'etiquetar'/'varredura'/
   # 'liberar-reserva' e o comentário da Vercel são automações, não portões de qualidade. Nenhum deles pode segurar o
@@ -724,7 +909,11 @@ estado_checks() {
   if [ "$via" = rapida ] || aceitacao_dispensada || [ "$acc_quar" = 1 ]; then linhas=$(awk -F'\t' -v re="$ACEITACAO_INFORMATIVA" '$1 !~ re' <<< "$linhas"); fi
   pend=$(awk -F'\t' '$2 != "completed" {print $1}' <<< "$linhas" | sort -u | paste -sd, -)
   verm=$(awk -F'\t' '$3 ~ /^(failure|timed_out|action_required|startup_failure|stale)$/ {print $1}' <<< "$linhas" | sort -u | paste -sd, -)
-  canc=$(awk -F'\t' '$3 == "cancelled" {print $4}' <<< "$linhas" | sed -nE 's#.*/actions/runs/([0-9]+).*#\1#p' | sort -u)
+  # conserto-esteira (09/12): com `concurrency: cancel-in-progress` por PR nos workflows de PR, dois eventos no MESMO SHA
+  # (ex.: synchronize + reopened do reacende) deixam um run "cancelled" ao lado do que completou. Cancelado só conta se o
+  # check NÃO tem outro run no mesmo SHA (verde/vermelho/rodando já decidem acima) — senão a fila re-rodaria à toa.
+  canc=$(awk -F'\t' '$3 == "cancelled" {c[$1] = c[$1] "\n" $4; next} {outro[$1] = 1} END {for (k in c) if (!(k in outro)) print c[k]}' <<< "$linhas" \
+           | sed -nE 's#.*/actions/runs/([0-9]+).*#\1#p' | sort -u)
   [ -z "$verm" ] || { echo "vermelho:check vermelho: $verm"; return; }
   [ -z "$pend" ] || { echo "esperar:checks rodando: $pend"; return; }
   if [ -n "$canc" ]; then
@@ -780,6 +969,16 @@ autorizacao_socio() {
   done < <(jq -r '.[]? | [.patch_id, .aprovado_nome, .aprovado_em] | @tsv' <<< "$resp" 2> /dev/null)
   return 1
 }
+# FRENTE B: existe ALGUMA aprovação de sócio no banco para a PR (de qualquer conteúdo)? Barato (1 chamada, sem patch-id).
+# Só serve para NÃO descartar cedo; quem decide se ela vale para o conteúdo atual continua sendo autorizacao_socio.
+tem_aprovacao_socio_banco() {
+  [ -n "${SUPABASE_URL:-}" ] && [ -n "${SUPABASE_SERVICE_ROLE_KEY:-}" ] || return 1
+  local resp
+  resp=$(curl -fsS --max-time 15 -X POST "$SUPABASE_URL/rest/v1/rpc/fn_pr_aprovacao_valida" \
+    -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+    -H 'Content-Type: application/json' -d "{\"p_pr\": $1}" 2> /dev/null) || return 0   # erro → não descarta (fail-safe)
+  [ "$(jq -r 'if type == "array" then length else 1 end' <<< "$resp" 2> /dev/null || echo 1)" != 0 ]
+}
 # Atalho a partir do nº da PR (calcula o patch-id e consulta o banco). Usado no desvio do `nao-publicar`.
 tem_ok_socio() {
   local n=$1 base pid pid_cru
@@ -789,6 +988,31 @@ tem_ok_socio() {
   pid=$(patch_id_estavel "$base" "refs/fila/pr-$n" || true); pid_cru=$(patch_id_cru "$base" "refs/fila/pr-$n" || true)
   [ -n "$pid" ] || return 1
   autorizacao_socio "$n" "$pid" "$pid_cru"
+}
+
+# Saída cedo da revisada (FRENTE B): há ALGUM comentário cuja 1ª linha é MERGE AUTORIZADO #N do revisor ou FORA DA LISTA?
+# Ecoa sim | nao | erro (comentários ilegíveis). O jq lê a lista INTEIRA (-s) e responde true/false: sem grep -q no pipe.
+sinal_autorizacao() {
+  local n=$1 r
+  comentarios_baixar "$n" || { echo erro; return 0; }
+  r=$(jq -rs --arg n "$n" 'any(.[]; type == "string"
+        and (split("\n")[0] | test("^(MERGE AUTORIZADO #" + $n + " — gilberto-revisor|FORA DA LISTA DE REVISÃO)")))' \
+      "$TMPF/c-$n" 2> /dev/null) || { echo erro; return 0; }
+  case "$r" in true) echo sim;; false) echo nao;; *) echo erro;; esac
+}
+# FRENTE B (ajuste da #8302): patch-id da autorização do REVISOR que vale hoje — as MESMAS regras do autorizacao() abaixo
+# (1ª linha "MERGE AUTORIZADO #N — gilberto-revisor · patch-id …" ou "FORA DA LISTA DE REVISÃO" mais recente). A autorização
+# em cache fica PRESA a este patch-id: se o comentário que vale mudar, a classificação é recalculada.
+pid_aut_comentario() {
+  local n=$1 corpo fora
+  corpo=$(comentarios "$n" | jq -rs --arg re "^MERGE AUTORIZADO #$n — gilberto-revisor · patch-id [0-9a-f]{8,40}([ \\t\\r]*|[:\\s].*)\$" \
+    '[.[] | select((contains("<!-- fila:") | not) and (startswith("Fila de merge:") | not) and (split("\n")[0] | test($re)))] | last // empty | split("\n")[0]')
+  fora=$(comentarios "$n" | jq -rs --arg n "$n" \
+    '[.[] | select((contains("<!-- fila:") | not) and (startswith("Fila de merge:") | not)
+        and (split("\n")[0] | test("^(MERGE AUTORIZADO #" + $n + " — gilberto-revisor|FORA DA LISTA DE REVISÃO|AJUSTES ANTES DO MERGE|AGUARDANDO ENG\\. CHEFE)")))]
+      | last // empty | split("\n")[0] | select(test("^FORA DA LISTA DE REVISÃO — pode mergear.*\\(patch-id [0-9a-f]{8,40}\\)[ \\t\\r]*$"))')
+  [ -n "$fora" ] && corpo=$fora
+  grep -oE 'patch-id[: ]+[0-9a-f]{8,40}' <<< "$corpo" | tail -1 | grep -oE '[0-9a-f]{8,40}$' || true
 }
 
 # (c) autorização pelo conteúdo. Ecoa: ok | vermelho:<motivo>. Vale o MERGE AUTORIZADO do gilberto-revisor OU o OK de
@@ -843,7 +1067,7 @@ reacendidos=0
 reacender_ci_parado() {
   local n=$1 sha=$2 criado idade_s tent ok=0 agora
   # 1× por SHA, PERSISTENTE entre rodadas: a marca vive na PR (não em $TMPF, que é recriado a cada rodada → evita loop de close/reopen)
-  if comentarios "$n" | grep -qF "<!-- fila:reacende-$sha -->"; then
+  if comentarios_tem "$n" "<!-- fila:reacende-$sha -->"; then
     log "#$n: build-pr não disparou, mas já reacendi este commit (${sha:0:7}) — espera o CI do reopen"; return 1
   fi
   [ "$reacendidos" -lt "$REACENDE_MAX" ] || { log "#$n: build-pr não disparou, mas já reacendi $reacendidos nesta rodada (teto $REACENDE_MAX) — próxima rodada"; return 1; }
@@ -882,6 +1106,60 @@ if [ "${cota:-0}" -lt "$COTA_MINIMA" ]; then log "cota da API baixa ($cota < $CO
 # A lista já traz draft, labels, SHA e título: sem uma chamada por PR para isso (cota da API).
 api "repos/$REPO/pulls?state=open&base=main&per_page=100" --paginate \
     --jq ".[] | select(.draft == false and .head.repo.full_name == \"$REPO\") | tojson" > "$TMPF/lista"
+# FRENTE B — PR PARADA: SAÍDA ANTECIPADA BARATA, SEM MUDAR A PR (Eng. Chefe 09/12, ajuste da #8302 — opção b). NADA vira
+# rascunho: mudar o estado da PR de outro Code é decisão do CEO, e PR autorizada "parada" quase sempre só está esperando
+# a vez (as 4 medidas em 09/12 tinham MERGE AUTORIZADO; uma era NR-23). PR Ready criada há mais de FILA_INATIVA_DIAS (14)
+# dias, sem commit do autor nem comentário fora da fila nesse prazo, é avaliada A FUNDO no máximo 1× a cada
+# FILA_PARADA_REAVALIAR_MIN (30) min — nas outras rodadas sai cedo, sem as contas caras. Volta a ser avaliada na hora
+# quando há EVENTO: commit, etiqueta ou comentário (muda o updated_at da PR) ou mudança no estado da main (último run do
+# deploy-migrations ou do @pos — a PR autorizada que espera a vez é avaliada assim que a main libera). Não contam como
+# atividade: o merge da main que a fila faz no ramo, a renumeração e os avisos da fila. Nunca saem cedo: conserto-main,
+# legislação (RD-107/RADAR, NR-, eSocial, NF-e, NFS-e, SPED, Reforma no título) e a FILA_FRENTE. Custo: a conferência
+# de atividade (2 chamadas) só para PR antiga, no máximo FILA_INATIVA_MAX (15) por rodada, com o resultado em cache.
+FILA_INATIVA_DIAS=${FILA_INATIVA_DIAS:-14}
+FILA_INATIVA_MAX=${FILA_INATIVA_MAX:-15}
+FILA_PARADA_REAVALIAR_MIN=${FILA_PARADA_REAVALIAR_MIN:-30}
+if [ "$FILA_INATIVA_DIAS" -gt 0 ] 2> /dev/null && [ -n "$CACHE" ]; then
+  agora_ep=${FILA_AGORA_EPOCH:-$(date -u +%s)}; limite_ep=$((agora_ep - FILA_INATIVA_DIAS * 86400)); conferidas=0; : > "$TMPF/paradas"
+  # estado da main (as MESMAS leituras do estado_main, que reaproveita o cache da rodada): muda → reavalia as paradas
+  estado_main_fp=$( { api_rodada "repos/$REPO/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.id) \(.status) \(.conclusion)"';
+                      api_rodada "repos/$REPO/actions/workflows/aceitacao-pos-migration.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.id) \(.status) \(.conclusion)"'; } 2> /dev/null | tr '\n' ' ')
+  while read -r linha; do
+    n=$(jq -r .number <<< "$linha")
+    [ "$(date -u -d "$(jq -r .created_at <<< "$linha")" +%s 2> /dev/null || echo "$agora_ep")" -lt "$limite_ep" ] || continue
+    jq -e '(.labels | map(.name) | index("conserto-main")) != null or (((.title // "") + " " + (.body // "")) | test("RD-?107|RADAR"; "i")) or ((.title // "") | test("\\bNR-?[0-9]|e-?Social|NF-?e|NFS-?e|NFC-?e|SPED|Reforma"; "i"))' <<< "$linha" > /dev/null 2>&1 && continue
+    grep -qw "$n" <<< "${FILA_FRENTE:-8280 8284 8286 8281 6453 7421 7497 7535 7537 7538 7542}" && continue
+    ativa_ate=$(cache_ler "ativ-$n" || true)
+    [ -n "$ativa_ate" ] && [ "$ativa_ate" -gt "$agora_ep" ] 2> /dev/null && continue
+    fp="$(jq -r '.updated_at + "|" + .head.sha' <<< "$linha")|$estado_main_fp"
+    parada=$(cache_ler "parada-$n" || true)   # "<fingerprint>\t<última avaliação a fundo (epoch)>"
+    if [ -z "$parada" ]; then
+      [ "$conferidas" -lt "$FILA_INATIVA_MAX" ] || continue
+      conferidas=$((conferidas + 1))
+      ult_commit=$(api "repos/$REPO/pulls/$n/commits?per_page=100" --paginate \
+        --jq '.[] | select((.commit.message | test("^(Merge branch .main. into|Merge remote-tracking branch .origin/main.|fila: renumera)")) | not) | .commit.committer.date' 2> /dev/null | sort | tail -1) || continue
+      ult_coment=$(api "repos/$REPO/issues/$n/comments?per_page=100" --paginate \
+        --jq '.[] | select((.body | contains("<!-- fila:") or test("^(Fila de merge|[^A-Za-z]{0,4}\\*\\*Fila de merge)")) | not) | .created_at' 2> /dev/null | sort | tail -1) || continue
+      ult=$(printf '%s\n%s\n%s\n' "$ult_commit" "$ult_coment" "$(jq -r .created_at <<< "$linha")" | sed '/^$/d' | sort | tail -1)
+      ult_ep=$(date -u -d "$ult" +%s 2> /dev/null || echo "$agora_ep")
+      if [ "$ult_ep" -ge "$limite_ep" ]; then cache_gravar "ativ-$n" "$((ult_ep + FILA_INATIVA_DIAS * 86400))"; continue; fi
+      cache_gravar "parada-$n" "$fp	$agora_ep"   # parada: avaliada a fundo NESTA rodada
+      log "#$n: parada desde ${ult:0:10} (> $FILA_INATIVA_DIAS dias sem commit do autor nem comentário) — avaliada a fundo agora; depois, 1× a cada $FILA_PARADA_REAVALIAR_MIN min ou a cada evento"
+      continue
+    fi
+    fp_ant=${parada%%	*}; ult_aval=${parada##*	}
+    if [ "$fp_ant" != "$fp" ] || [ $((agora_ep - ${ult_aval:-0})) -ge $((FILA_PARADA_REAVALIAR_MIN * 60)) ]; then
+      cache_gravar "parada-$n" "$fp	$agora_ep"   # evento (PR ou main mudou) ou venceu: avalia a fundo nesta rodada
+      continue
+    fi
+    echo "$n" >> "$TMPF/paradas"
+    log "#$n: parada (> $FILA_INATIVA_DIAS dias), sem evento desde a última avaliação a fundo — pula as contas caras nesta rodada (reavalia em até $FILA_PARADA_REAVALIAR_MIN min ou no próximo evento)"
+  done < "$TMPF/lista"
+  if [ -s "$TMPF/paradas" ]; then
+    jq -c --slurpfile fora <(jq -R 'tonumber' "$TMPF/paradas" | jq -s .) 'select(.number as $x | ($fora[0] | index($x)) | not)' "$TMPF/lista" > "$TMPF/lista.ativa"
+    mv "$TMPF/lista.ativa" "$TMPF/lista"
+  fi
+fi
 fila=$(while read -r linha; do
     n=$(jq -r .number <<< "$linha"); t=
     if jq -e --arg l "$LABEL" '.labels | map(.name) | index($l)' <<< "$linha" > /dev/null; then
@@ -906,7 +1184,8 @@ fila=$(while read -r linha; do
 # = regra que não existe" (lição da esteira). Desligar: FILA_RD107=0.
 FILA_RD107=${FILA_RD107:-1}
 _rd107=''; [ "$FILA_RD107" = 1 ] && for rn in $fila; do jq -e --argjson rn "$rn" 'select(.number==$rn) | ((.title // "") + " " + (.body // "")) | test("RD-?107|RADAR"; "i")' "$TMPF/lista" >/dev/null 2>&1 && _rd107="$_rd107 $rn"; done
-FILA_FRENTE=${FILA_FRENTE:-'6453 7421 7497 7535 7537 7538 7542'}
+# CHAMADOS DA AGÊNCIA PILOTO P&M NA FRENTE (CEO 10/12 06:47): #8280 (#14617), #8284 (#14616/#14618), #8286 (#14613), #8281 (#14622).
+FILA_FRENTE=${FILA_FRENTE:-'8280 8284 8286 8281 6453 7421 7497 7535 7537 7538 7542'}
 _frente=''; for f in $FILA_FRENTE; do grep -qw "$f" <<< "$fila" && ! grep -qw "$f" <<< "$_rd107" && _frente="$_frente $f"; done
 _hub=''; for hn in $fila; do grep -qw "$hn" <<< "$_rd107" && continue; grep -qw "$hn" <<< "$_frente" && continue; jq -e --argjson hn "$hn" 'select(.number==$hn)|.labels|map(.name)|index("hub")' "$TMPF/lista" >/dev/null 2>&1 && _hub="$_hub $hn"; done
 # Prioridade SEM bypass (CEO 29/11 07:56, FOCO P&M — "veja por que a esteira está vazia"): a label 'prioridade' coloca a
@@ -970,6 +1249,18 @@ renumerar_migrations() {
   local n=$1 pj=$2 ult=$3 baixas=$4 via=$5 ref head tree tree_novo commit piso f v rest novo c fsha lista='' resumo='' entradas='[]'
   ref=$(jq -r .head.ref <<< "$pj"); head=$(jq -r .head.sha <<< "$pj"); piso=$ult
   { [ -n "$head" ] && [ "$head" != null ]; } || return 1
+  # Eng. Chefe 10/12 (inanição por renumeração): a PR da FILA_FRENTE renumerada ganha FOLGA de 30 min acima do piso.
+  # Sem folga, cada aditiva que publica enquanto os checks da frente rodam de novo (~15 min) leva a "última da main" para
+  # cima da versão recém-renumerada e a frente é renumerada outra vez (#8280: 3 vezes em 3,5 h, sem publicar). Com folga,
+  # as próximas ~30 renumerações/aditivas ficam ABAIXO dela. Respeita o teto RD-52 (now+2d): sem espaço, usa o piso normal.
+  if grep -qw "$n" <<< "${FILA_FRENTE:-}"; then
+    local piso_folga piso_ep
+    piso_ep=$(date -u -d "${piso:0:4}-${piso:4:2}-${piso:6:2} ${piso:8:2}:${piso:10:2}:${piso:12:2} UTC" +%s 2> /dev/null) || piso_ep=''
+    piso_folga=''; [ -n "$piso_ep" ] && piso_folga=$(date -u -d "@$((piso_ep + 1800))" +%Y%m%d%H%M%S)
+    if [ -n "$piso_folga" ] && [ "$piso_folga" -lt "$(date -u -d '+2 days -5 minutes' +%Y%m%d%H%M%S)" ]; then
+      log "#$n está na FILA_FRENTE: renumera com folga de 30 min acima da última da main ($piso → $piso_folga)"; piso=$piso_folga
+    fi
+  fi
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     v=${f:0:14}
@@ -1027,8 +1318,28 @@ deploy_travado=0; critica_na_main=0
 # Teto de PRs "da vez" em PREPARO ao mesmo tempo (CEO 09/10): atualizar com a main dispara preview/aceitação (~3 min/PR).
 # Sem teto, a fila atualizava TODA PR verde atrás da main a cada push → dezenas de builds por publicação. Agora prepara só
 # as próximas N da ordem; as demais esperam a vez (sem build) até uma da frente mergear.
-ATUALIZA_NA_VEZ=${ATUALIZA_NA_VEZ:-6}
+# CONSERTO-ESTEIRA (Eng. Chefe 09/12, item 3620b90e — "esteira demorando para publicar"): a rodada das 17:04Z de 09/12
+# gerou 28 commits novos em PRs (22 RENUMERAÇÕES de migration + 6 update-branch com mergeable=null) = 112 runs de CI de
+# uma vez; fila e deploy ficaram QUEUED esperando runner. Agora TODO commit que a fila cria num ramo de PR (update-branch
+# OU renumeração) gasta a MESMA vaga, o teto padrão cai para 2 (as próximas 1–2 a publicar) e nunca passa do teto do lote
+# da rodada (LOTE_MAX, abaixo). "Em preparo" = PR da cabeça (autorizada ou via rápida) com checks RODANDO, nas duas vias.
+ATUALIZA_NA_VEZ=${ATUALIZA_NA_VEZ:-2}
 em_preparo=0
+# mergeable=null quer dizer "o GitHub ainda está calculando" (a 1ª leitura depois de a main andar dispara o cálculo), NÃO
+# conflito. Tratar null como "precisa atualizar" era o que fazia o update-branch em massa. A fila relê algumas vezes antes
+# de decidir; só atualiza se continuar desconhecido (e dentro do teto) ou se for conflito (o update-branch então falha e a
+# PR sai da rodada com o motivo, sem gerar CI).
+MERGEAVEL_TENTATIVAS=${MERGEAVEL_TENTATIVAS:-3}
+MERGEAVEL_ESPERA_S=${MERGEAVEL_ESPERA_S:-3}
+mergeavel_de() {
+  local n=$1 t=1 v
+  while :; do
+    v=$(api "repos/$REPO/pulls/$n" --jq '.mergeable' 2> /dev/null || true)
+    case "$v" in true|false) echo "$v"; return;; esac
+    [ "$t" -ge "$MERGEAVEL_TENTATIVAS" ] && { echo "${v:-null}"; return; }
+    sleep "$MERGEAVEL_ESPERA_S"; t=$((t + 1))
+  done
+}
 # LOTE (CEO 09/10): PR SEM migration publica em lote na mesma rodada (corta runs/builds de publicação). PR COM migration
 # é UMA por rodada e encerra a rodada. merges = quantas já saíram no lote; LOTE_MAX = teto por rodada (teto de risco).
 LOTE_MAX=${LOTE_MAX:-10}
@@ -1041,6 +1352,8 @@ pub_hora=${FILA_PUB_HORA:-$(api "search/issues?q=repo:$REPO+is:pr+is:merged+base
 disp_hora=$((RITMO_MAX_HORA - pub_hora))
 if [ "$disp_hora" -le 0 ]; then log "ritmo: $pub_hora publicação(ões) na última hora (teto $RITMO_MAX_HORA/h): rodada adiada"; exit 0; fi
 [ "$LOTE_MAX" -gt "$disp_hora" ] && LOTE_MAX=$disp_hora
+# conserto-esteira (09/12): nunca prepara (update-branch/renumeração) mais PRs do que a rodada pode publicar.
+[ "$ATUALIZA_NA_VEZ" -gt "$LOTE_MAX" ] && ATUALIZA_NA_VEZ=$LOTE_MAX
 merges=0
 # LOTE DE MIGRATIONS INDEPENDENTES (CEO 16/10): numa rodada publica até LOTE_MIG_MAX PRs COM migration, desde que
 # INDEPENDENTES entre si (scripts/merge/migrations-independentes.ts; qualquer dúvida → 1 por rodada, como antes).
@@ -1065,6 +1378,16 @@ merges=0
 # DDL de estrutura em objeto existente. Gate: check-fila-lote-critico.ts.
 LOTE_MIG_MAX=${LOTE_MIG_MAX:-6}
 LOTE_MIG_CRIT_MAX=${LOTE_MIG_CRIT_MAX:-10}   # item B (CEO 25/11): era 5; sobe p/ 10 (só críticas BATELÁVEIS; SOLO segue 1 por @pos)
+# FRENTE D (CEO 08/12 21:59, caixa 34644ae5 · Eng. Chefe 744cc3b6) — atrás de vars.LOTE_CRITICAS_ATIVO, DESLIGADA por
+# padrão (o Eng. Chefe liga depois de revisar). LIGADA: (1) o SOLO deixa de ser por CATEGORIA (critica-solo.ts) e passa a
+# ser pelo que a migration FAZ (critica-solo-lote.ts: escrita em dado real fora de is_demo/catálogo, ou remoção/mudança de
+# estrutura — DROP/ALTER TYPE/RENAME; dúvida → SOLO); (2) o lote de críticas bateláveis cai para LOTE_CRITICAS_MAX (5 — CEO 09/12 18:11; era 3)
+# por @pos, que roda a suíte COMPLETA (migration crítica → escopo full); (3) @pos do lote VERMELHO → bisseção automática
+# (bissecao-lote.ts: isola a culpada pela área ou devolve o plano em metades), comentada 1× por run e enviada ao guardião.
+# DESLIGADA: nada muda (critica-solo.ts + LOTE_MIG_CRIT_MAX, como hoje).
+LOTE_CRITICAS_ATIVO=${LOTE_CRITICAS_ATIVO:-0}
+LOTE_CRITICAS_MAX=${LOTE_CRITICAS_MAX:-5}   # CEO 09/12 18:11: até 5 críticas por @pos (≤ LOTE_MIG_MAX 6; bisseção ≤ 3 rodadas)
+[ "$LOTE_CRITICAS_ATIVO" = 1 ] && LOTE_MIG_CRIT_MAX=$LOTE_CRITICAS_MAX
 lote_mig_n=0; lote_mig_crit_n=0; lote_mig_sqls=()
 # Eng. Chefe 11/11: PISO de versão RESERVADO na rodada. A renumeração automática calcula a versão nova a partir da
 # última da MAIN, mas a main NÃO reflete as versões que a própria rodada já atribuiu aos ramos de outras PRs. Logo duas
@@ -1103,12 +1426,28 @@ for n in $fila; do
     fi
   fi
   # conflito: a lista não traz o mergeable; aparece no update-branch (PR atrás da main) ou na recusa do merge
+  # FRENTE B: PR revisada SEM NENHUM sinal de autorização (nenhum comentário cuja 1ª linha seja MERGE AUTORIZADO/FORA DA
+  # LISTA do revisor, sem ceo-aprovado e sem aprovação de sócio no banco) sai AGORA, com o MESMO motivo e a MESMA marca
+  # que a autorização daria lá embaixo — sem baixar arquivos, SQL nem rodar classificadores. hub segue a via expressa.
+  if jq -e --arg l "$SENSIVEL" '.labels | map(.name) | index($l)' <<< "$pj" > /dev/null 2>&1 \
+     && ! jq -e '.labels | map(.name) | (index("hub") != null or index("ceo-aprovado") != null)' <<< "$pj" > /dev/null 2>&1 \
+     && sinal_aut=$(sinal_autorizacao "$n") && [ "$sinal_aut" != sim ]; then
+    # comentários ilegíveis nesta rodada: NÃO conclui "sem autorização" (era o falso aviso da #7593) — tenta na próxima
+    if [ "$sinal_aut" = erro ]; then log "#$n: comentários ilegíveis nesta rodada (API): fica para a próxima, sem aviso"; continue; fi
+    if ! tem_aprovacao_socio_banco "$n"; then
+      tirar_da_fila "$n" "PR sensível ($SENSIVEL) sem a autorização do revisor nem OK de sócio para o conteúdo atual" "$sha"; continue
+    fi
+  fi
 
   com_migration=0; so_docs=0; n_critica=0; autoriz_cache=''   # autoriz_cache (A, CEO 25/11): autorização calculada uma vez, reusada na via revisada (c)
   # VIA EXPRESSA DO HUB (CEO 23/10): label 'hub' = via rápida + lote aditivo, sem revisor nem serialização de crítica
   # ("sem trava nenhuma; reauditamos depois"). Só as travas estruturais ficam (deploy_travado, gates, build, independência).
   n_hub=0; jq -e '.labels | map(.name) | index("hub")' <<< "$pj" > /dev/null 2>&1 && n_hub=1
-  arquivos=$(api "repos/$REPO/pulls/$n/files" --paginate --jq '.[].filename')
+  # FRENTE B: a lista de arquivos de um head SHA nunca muda — cache entre rodadas
+  if ! arquivos=$(cache_ler "arq-$sha"); then
+    arquivos=$(api "repos/$REPO/pulls/$n/files" --paginate --jq '.[].filename')
+    [ -n "$arquivos" ] && cache_gravar "arq-$sha" "$arquivos"
+  fi
   grep -q '^supabase/migrations/' <<< "$arquivos" && com_migration=1
   # mesma regra do scripts/vercel-ignore.mjs: sem preview para PR só de .md/docs/.github
   grep -qvE '(\.md$|^docs/|^\.github/)' <<< "$arquivos" || so_docs=1
@@ -1125,11 +1464,26 @@ for n in $fila; do
     # etiqueta é rotulada + pulada antes de mergear). Só o crítico é segurado pelo @pos de outra crítica; aditivo segue.
     # hub = tratado como ADITIVO (batela até LOTE_MIG_MAX, não conta no teto de crítica); o resto, SENSIVEL = crítica.
     [ "$n_hub" = 0 ] && jq -e --arg l "$SENSIVEL" '.labels | map(.name) | index($l)' <<< "$pj" > /dev/null 2>&1 && n_critica=1
+    # FRENTE B: classificação (catálogo → criticidade → autorização → SOLO) em cache entre rodadas. A chave é o head SHA +
+    # etiquetas + comentários + variável da Frente D: qualquer mudança recalcula. Só grava quando o resultado não depende
+    # de algo que ainda pode chegar (n_critica=0, ou autorização ok).
+    cls_hit=0
+    cls_chave="cls-$sha-$(printf '%s|%s|%s' "$(jq -c '[.labels[].name] | sort' <<< "$pj")" "${LOTE_CRITICAS_ATIVO:-0}" "$(comentarios "$n" | md5sum | cut -c1-12)" | md5sum | cut -c1-16)"
+    if [ "$n_critica" = 1 ] && cls_val=$(cache_ler "$cls_chave"); then
+      read -r c_crit c_solo c_aut <<< "$cls_val"
+      # autorização em cache só vale presa ao patch-id do comentário que autoriza HOJE (ok:<patch-id>); mudou → recalcula
+      if [ "${c_aut#ok:}" = "$c_aut" ] || [ "${c_aut#ok:}" = "$(pid_aut_comentario "$n")" ]; then
+        n_critica=$c_crit; n_critica_solo=$c_solo; autoriz_cache=''
+        [ "${c_aut#ok:}" != "$c_aut" ] && autoriz_cache=ok
+        cls_hit=1
+        log "#$n: classificação da migration em cache (crítica=$n_critica solo=$n_critica_solo autorização=${autoriz_cache:-a conferir})"
+      fi
+    fi
     # SÓ CATÁLOGO não serializa (CEO 31/10 · Eng. Chefe): a etiqueta SENSIVEL pode vir de uma TELA (RD-95 "?", RD-98 p3)
     # enquanto a migration só grava texto de ajuda/metadado (INSERT em erp_ajuda_*/system_screens). Nesse caso a PR SEGUE
     # via REVISADA (a tela ainda precisa de MERGE AUTORIZADO), mas a migration batela como ADITIVA — não serializa o @pos.
     # Classificador puro e testado (migracao-catalogo.ts), viés de SEGURANÇA: qualquer dúvida → crítica (n_critica=1).
-    if [ "$n_critica" = 1 ]; then
+    if [ "$cls_hit" = 0 ] && [ "$n_critica" = 1 ]; then
       baixar_sql_migrations "$n" "$sha" || true
       if [ -s "$TMPF/mig/$n.sql" ] && [ "$(npx --yes tsx "$(dirname "${BASH_SOURCE[0]}")/migracao-catalogo.ts" "$TMPF/mig/$n.sql" 2> /dev/null | jq -r '.catalogo // false' 2> /dev/null)" = true ]; then
         n_critica=0
@@ -1144,7 +1498,7 @@ for n in $fila; do
     # DML/ALTER/DROP em objeto existente, RLS/policy existente, CREATE OR REPLACE VIEW, movimento de dinheiro → continua
     # crítica. VIÉS DE SEGURANÇA: sem autorização, SQL ilegível/sem conteúdo, ou saída não-"false" → fica crítica. A
     # autorização é cacheada (autoriz_cache) e reusada na via revisada (c) — sem 2ª chamada à API/git.
-    if [ "$n_critica" = 1 ]; then
+    if [ "$cls_hit" = 0 ] && [ "$n_critica" = 1 ]; then
       [ -s "$TMPF/mig/$n.sql" ] || baixar_sql_migrations "$n" "$sha" || true
       autoriz_cache=$(autorizacao "$n")
       # conserto-main é SEMPRE crítico e SOLO (tratado pela etiqueta no bloco de SOLO abaixo): NUNCA rebaixa, mesmo autorizado.
@@ -1158,8 +1512,8 @@ for n in $fila; do
     # CARVE-OUT do LOTE DE CRÍTICAS (CEO 01/11): migration crítica de categoria PERIGOSA (NR-36, fiscal, financeiro de
     # cliente, RLS/permissão/LGPD) e qualquer conserto-main publicam SOZINHAS (1 por @pos), fora do lote. Classificador
     # puro e testado (critica-solo.ts), viés de segurança: migration ilegível/dúvida → SOLO.
-    n_critica_solo=0
-    if [ "$n_critica" = 1 ]; then
+    [ "$cls_hit" = 1 ] || n_critica_solo=0
+    if [ "$cls_hit" = 0 ] && [ "$n_critica" = 1 ]; then
       if jq -e '.labels | map(.name) | index("conserto-main")' <<< "$pj" > /dev/null 2>&1; then
         n_critica_solo=1
       else
@@ -1171,7 +1525,10 @@ for n in $fila; do
           n_critica_solo=1
         else
           solo_b64=$(base64 -w0 < "$TMPF/mig/$n.sql" 2> /dev/null || base64 < "$TMPF/mig/$n.sql" 2> /dev/null | tr -d '\n')
-          solo_json=$({ grep -vE '^supabase/migrations/.*\.sql$' <<< "$arquivos"; printf 'supabase/migrations/_lote_%s.sql\t%s\n' "$n" "$solo_b64"; } | npx --yes tsx "$(dirname "${BASH_SOURCE[0]}")/critica-solo.ts" 2> /dev/null)
+          # FRENTE D: com LOTE_CRITICAS_ATIVO=1 o SOLO é decidido pelo que a migration FAZ (critica-solo-lote.ts); desligada, por categoria (como hoje)
+          solo_classif=critica-solo.ts; [ "$LOTE_CRITICAS_ATIVO" = 1 ] && solo_classif=critica-solo-lote.ts
+          solo_json=$({ grep -vE '^supabase/migrations/.*\.sql$' <<< "$arquivos"; printf 'supabase/migrations/_lote_%s.sql\t%s\n' "$n" "$solo_b64"; } | npx --yes tsx "$(dirname "${BASH_SOURCE[0]}")/$solo_classif" 2> /dev/null)
+          [ "$LOTE_CRITICAS_ATIVO" = 1 ] && log "#$n: Frente D — $(jq -r '.motivo // "classificador sem resposta → SOLO"' <<< "$solo_json" 2> /dev/null)"
           # viés de segurança: SÓ é batelável (não-solo) quando o classificador diz .solo==false EXPLÍCITO. Ausente,
           # saída vazia (crash) ou qualquer dúvida → SOLO. (Não use `.solo // true`: no jq, `false // true` vale true.)
           [ "$(jq -r 'if .solo == false then "nao" else "sim" end' <<< "$solo_json" 2> /dev/null)" = nao ] || n_critica_solo=1
@@ -1201,6 +1558,12 @@ for n in $fila; do
         fi
       fi
       [ "$n_critica_solo" = 1 ] && log "#$n: migration CRÍTICA de categoria SOLO (NR-36/fiscal/financeiro/RLS/LGPD/conserto-main) — publica sozinha (1 por @pos), fora do lote de críticas"
+    fi
+    # grava: crítica=0 (decisão só do conteúdo) ou autorização ok PRESA ao patch-id do comentário do revisor. Autorização
+    # que veio só do OK de sócio no banco não é guardada (a fila a confere de novo na via revisada).
+    if [ "$cls_hit" = 0 ]; then
+      c_aut=-; [ "$autoriz_cache" = ok ] && pid_c=$(pid_aut_comentario "$n") && [ -n "$pid_c" ] && c_aut="ok:$pid_c"
+      if [ "$n_critica" = 0 ] || [ "$c_aut" != - ]; then cache_gravar "$cls_chave" "$n_critica ${n_critica_solo:-0} $c_aut"; fi
     fi
     if [ "$deploy_travado" = 1 ]; then log "#$n tem migration: deploy-migrations da main não está verde — espera (todas as migrations)"; continue; fi
     if [ "$critica_na_main" = 1 ] && [ "$n_critica" = 1 ]; then log "#$n tem migration CRÍTICA: espera o @pos da crítica anterior (aditivas seguem)"; continue; fi
@@ -1285,7 +1648,11 @@ for n in $fila; do
       # ITEM 2 (CEO 02/12): CI que NÃO disparou (push de sessão não gera `pull_request`) → reacende com close+reopen
       # (guardas: 1×/SHA persistente, idade >= 20 min, teto/rodada, reabre com retry). so_docs não chega aqui.
       if [ "${c#esperar:}" = 'compilação (build-pr) ainda não rodou' ]; then reacender_ci_parado "$n" "$sha" || true; fi
-      { [ "$via" = rapida ] && [ "${c#esperar:}" != 'gates ainda não rodaram' ]; } && em_preparo=$((em_preparo + 1)); log "#$n aguardando: ${c#esperar:} — segue para a próxima"; continue;;
+      # conserto-esteira (09/12): "em preparo" = PR da CABEÇA com checks RODANDO, nas DUAS vias (a revisada só chega aqui
+      # já autorizada; a aceitação, informativa, já saiu do cálculo). Enquanto as da cabeça compilam, a fila não cria commit
+      # novo em mais ninguém — é isso que segura a rajada de CI. "Ainda não rodou" (CI que nem disparou) não ocupa vaga.
+      case "${c#esperar:}" in 'checks rodando:'*) em_preparo=$((em_preparo + 1));; esac
+      log "#$n aguardando: ${c#esperar:} — segue para a próxima"; continue;;
   esac
 
   # atrás da main → atualiza (merge da main no ramo, sem reescrever histórico), MAS só as próximas ATUALIZA_NA_VEZ da
@@ -1298,10 +1665,21 @@ for n in $fila; do
   # caminho seguro de sempre (update-first, teto ATUALIZA_NA_VEZ). Conflito real cai na recusa do merge mais abaixo.
   atras=$(api "repos/$REPO/compare/$MAIN0...$sha" --jq '.behind_by')
   if [ "$atras" -gt 0 ]; then
-    mergeavel=$(api "repos/$REPO/pulls/$n" --jq '.mergeable' 2> /dev/null)
+    mergeavel=$(mergeavel_de "$n")
     if [ "$mergeavel" = true ]; then
       log "#$n está $atras atrás da main mas mergeable=true: segue para o merge 3-way sem atualizar antes (vazão — CEO 22/10)"
     else
+      # conserto-esteira (09/12): PR com migration que ainda vai ESPERAR a main (deploy rodando/vermelho ou @pos da crítica
+      # anterior) não é atualizada agora — o commit novo só geraria CI que vai envelhecer de novo durante a espera (o @pos
+      # leva 20–38 min). Ela é atualizada quando a main liberar. Mesma regra de estado da main do bloco (b) abaixo.
+      if [ "$com_migration" = 1 ] && [ "$corrige_deploy" = 0 ] && [ "$lote_mig_n" = 0 ]; then
+        m_pre=$(estado_main "$([ "$n_critica" = 1 ] && echo revisada || echo rapida)")
+        if [ "$m_pre" != livre ]; then
+          log "#$n (com migration) está $atras atrás da main, mas a main não liberou (${m_pre#esperar:}): NÃO atualiza agora — atualiza quando a main liberar"
+          case "$m_pre" in *deploy-migrations*) deploy_travado=1 ;; *) critica_na_main=1 ;; esac
+          continue
+        fi
+      fi
       if [ "$em_preparo" -ge "$ATUALIZA_NA_VEZ" ]; then
         log "#$n está $atras atrás da main (mergeable=$mergeavel), mas já há $em_preparo PR(s) da vez em preparo (teto $ATUALIZA_NA_VEZ): espera a vez — sem build agora"; continue
       fi
@@ -1355,7 +1733,12 @@ for n in $fila; do
       # no ramo dela (versão nova = timestamp do momento, mantendo os 2 últimos dígitos = faixa do agente). O commit roda
       # os checks de novo; a PR revisada MANTÉM a autorização: só o nome muda, o patch-id ESTÁVEL do conteúdo não (Eng. Chefe 02/11).
       # Usa o PISO EFETIVO (acima também do que esta rodada já reservou) e reserva o último piso para a próxima PR da rodada.
-      if renumerar_migrations "$n" "$pj" "$piso_efetivo" "$baixas" "$via"; then piso_reservado_rodada=$RENUM_PISO_FINAL; continue; fi
+      # conserto-esteira (09/12): a renumeração é um COMMIT no ramo (roda toda a CI de novo) — gasta a MESMA vaga do
+      # update-branch. Sem isto, a rodada das 17:04Z de 09/12 renumerou 22 PRs seguidas (nenhuma publicou nessa rodada).
+      if [ "$em_preparo" -ge "$ATUALIZA_NA_VEZ" ]; then
+        log "#$n: migration precisa renumerar, mas já há $em_preparo PR(s) da vez em preparo (teto $ATUALIZA_NA_VEZ): espera a vez — sem commit agora"; continue
+      fi
+      if renumerar_migrations "$n" "$pj" "$piso_efetivo" "$baixas" "$via"; then piso_reservado_rodada=$RENUM_PISO_FINAL; em_preparo=$((em_preparo + 1)); continue; fi
       tirar_da_fila "$n" "migration com versão NÃO maior que a última da main ($ult_main): $(tr '\n' ' ' <<< "$baixas") — não consegui renumerar sozinha; renumere para uma versão acima e atualize com a main (o db push recusa versão abaixo da última aplicada)" "$sha"; continue
     fi
   fi

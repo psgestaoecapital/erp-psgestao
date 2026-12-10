@@ -4,7 +4,25 @@ name: Régua de menu (rota × página)
 # Nasce porque cadastrar módulo (module_catalog) e criar a página (src/app) são passos separados.
 on:
   pull_request:
+    # conserto-esteira (09/12): a régua cruza o module_catalog da PRODUÇÃO (a migration da PR ainda não foi aplicada) com
+    # as páginas de src/app. O que a PR pode mudar nesse veredito é só src/app (página criada/removida/renomeada), a
+    # baseline e a própria régua. PR fora disso tem o MESMO veredito da main — não gasta runner. Não é exigido pelo nome
+    # (fila exige só o build-pr; ruleset da main só o check_migrations): filtrado, não aparece.
+    paths:
+      - 'src/app/**'
+      - 'scripts/check-menu-rotas.ts'
+      - 'scripts/menu-rotas-baseline.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/check-menu.yml'
   workflow_dispatch:
+
+concurrency:
+  # conserto-esteira (Eng. Chefe 09/12, item 3620b90e): run superado do MESMO PR morre e libera o runner. Às 17:08Z de
+  # 09/12, 28 PRs sincronizadas de uma vez geraram 112 runs de CI por PR (4 por PR) e a fila/deploy ficaram QUEUED
+  # esperando runner. Só a checagem do head vigente importa (a fila avalia o head vigente).
+  group: check-menu-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   check_menu:

@@ -471,7 +471,7 @@ export default function SimuladorCompraPage() {
 
       <div className="grid grid-cols-1 xl:grid-cols-12" style={{ gap: 'var(--ps-space-5)' }}>
         {/* ───────────── Entradas ───────────── */}
-        <section className="xl:col-span-5 flex flex-col" style={{ ...S.cartao, gap: 'var(--ps-space-4)' }} aria-label="Entradas">
+        <section className="xl:col-span-5 min-w-0 flex flex-col" style={{ ...S.cartao, gap: 'var(--ps-space-4)' }} aria-label="Entradas">
           <div className="flex items-center justify-between flex-wrap" style={{ gap: 'var(--ps-space-3)' }}>
             <h2 style={S.titulo}>O lote oferecido</h2>
             <label className="flex items-center" style={{ gap: 'var(--ps-space-2)' }}>
@@ -640,7 +640,7 @@ export default function SimuladorCompraPage() {
         </section>
 
         {/* ───────────── Resultado ───────────── */}
-        <section className="xl:col-span-7 flex flex-col" style={{ gap: 'var(--ps-space-5)' }} aria-label="Resultado">
+        <section className="xl:col-span-7 min-w-0 flex flex-col" style={{ gap: 'var(--ps-space-5)' }} aria-label="Resultado">
           {!r ? (
             <EstadoVazio titulo="Complete os dados do lote" descricao={erros[0]?.mensagem ?? 'Informe os dados do lote para ver o preço máximo.'} />
           ) : (
@@ -836,7 +836,7 @@ export default function SimuladorCompraPage() {
         </div>
         {carregando ? <p style={S.suave}>Carregando a base da fazenda…</p> : !base ? null : (
           <div className="grid grid-cols-1 lg:grid-cols-3" style={{ gap: 'var(--ps-space-5)' }}>
-            <div className="lg:col-span-2 flex flex-col" style={{ gap: 'var(--ps-space-4)' }}>
+            <div className="lg:col-span-2 min-w-0 flex flex-col" style={{ gap: 'var(--ps-space-4)' }}>
               <div className="grid grid-cols-2 md:grid-cols-4" style={{ gap: 'var(--ps-space-3)' }}>
                 <Indicador rotulo="Custo direto" chave="agro.mercado.custo_dia" valor={dinheiro(base.custo.direto)} apoio={base.custo.custo_cab_dia_direto != null ? `${dinheiro(base.custo.custo_cab_dia_direto)}/cab/dia` : 'sem rebanho'} />
                 <Indicador rotulo="Administrativo" chave="agro.mercado.custo_modo" valor={dinheiro(base.custo.administrativo)} apoio={base.custo.custo_cab_dia_total != null ? `total ${dinheiro(base.custo.custo_cab_dia_total)}/cab/dia` : 'sem rebanho'} />

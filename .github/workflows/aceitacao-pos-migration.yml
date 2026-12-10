@@ -14,6 +14,13 @@ on:
   # Disparo manual (Eng. Chefe 11/10): conserto SÓ-SPEC não gera deploy de migration, então o portão (erp_dev_main_teste)
   # fica vermelho/stale. Rodar à mão na ponta da main reavalia e limpa o portão.
   workflow_dispatch:
+    inputs:
+      # MEDIÇÃO do @pos em paralelo por DEMO (Eng. Chefe 09/12): liga o modo SÓ neste disparo manual, sem mexer na variável
+      # do repositório (que vale para o @pos de verdade). Vazio = segue a variável vars.POS_PARALELO_ATIVO.
+      paralelo:
+        description: "1 = roda este @pos em paralelo por DEMO (medição); vazio = segue vars.POS_PARALELO_ATIVO"
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -51,9 +58,45 @@ jobs:
           WF: aceitacao-pos-migration.yml
         run: scripts/merge/pos-superado-cancelar.sh
 
+  # @pos NÃO roda a suíte em commit SEM migration (Eng. Chefe 09/12): o deploy-migrations roda em TODO push na main
+  # (inclusive sem migration) e dispara este @pos, que ocupa a raia demo-e2e ~20 min e segura as PRs críticas. Este
+  # job julga ANTES de entrar na raia: se a última migration do commit já teve @pos verde, não há o que julgar
+  # (rodar=0) e o producao é pulado. SEM concurrency, para NÃO entrar na raia demo-e2e. Fail-safe: dúvida → rodar=1.
+  julgar:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    permissions:
+      actions: read
+      contents: read
+    timeout-minutes: 5
+    outputs:
+      rodar: ${{ steps.decide.outputs.rodar }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+          sparse-checkout: scripts/merge
+      - name: Decidir se o @pos roda a suíte (há migration nova desde o último verde?)
+        id: decide
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENTO: ${{ github.event_name }}
+          COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: bash scripts/merge/pos-julgar.sh
+
   producao:
     # só depois de um deploy de migrations VERDE (vermelho lá já é o alarme do próprio deploy-migrations)
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    needs: julgar
+    # julgar pode pular a suíte (rodar=0) quando não há migration nova desde o último @pos verde. Fail-safe: se o job
+    # julgar não concluiu com sucesso (result != 'success'), ou não decidiu 0, roda normalmente (conservador).
+    if: >-
+      always() && !cancelled()
+      && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+      && (needs.julgar.result != 'success' || needs.julgar.outputs.rodar != '0')
     runs-on: ubuntu-24.04 # Playwright 1.59 não suporta ubuntu-26.04 (latest)
     # Fila única da demo (CEO 30/09): todo workflow que roda Playwright na demonstração entra no MESMO grupo e espera
     # a vez em FIFO (queue: max, até 100), sem ocupar runner e sem estourar tempo. Antes, cada run pegava um runner e
@@ -161,6 +204,10 @@ jobs:
           PLAYWRIGHT_USER_EMAIL: ${{ secrets.PLAYWRIGHT_USER_EMAIL }}
           PLAYWRIGHT_USER_PASSWORD: ${{ secrets.PLAYWRIGHT_USER_PASSWORD }}
           TRAVA_DEMO_ESPERA_MIN: '10'
+          # @pos EM PARALELO POR DEMO (Eng. Chefe 09/12, decisão c): DESLIGADO até o Eng. Chefe ligar a variável do repo
+          # POS_PARALELO_ATIVO=1. Ligado: fase serial (global/catálogo/multi-DEMO) + até 3 raias com DEMOs disjuntas
+          # (scripts/merge/pos-paralelo.sh). Desligado: o comando único de sempre, sem mudança.
+          POS_PARALELO_ATIVO: ${{ inputs.paralelo || vars.POS_PARALELO_ATIVO || '0' }}
         # Alvo = escopo do passo anterior (ACEITACAO_ALVO; default = diretório inteiro quando full/erro). --grep
         # @pos-migration e --pass-with-no-tests: sem teste @pos-migration no alvo → nada a julgar (verde). Guarda a saída.
         run: |
@@ -173,15 +220,29 @@ jobs:
             exit 0
           fi
           echo "escopo do @pos: ${ESCOPO_MOTIVO:-suíte completa}"
-          npx playwright test ${ACEITACAO_ALVO:-e2e/jornadas/aceitacao} --project=celular --pass-with-no-tests --grep @pos-migration 2>&1 | tee /tmp/pw-pos.log
+          if [ "$POS_PARALELO_ATIVO" = 1 ]; then
+            PW_LOG=/tmp/pw-pos.log bash scripts/merge/pos-paralelo.sh
+          else
+            npx playwright test ${ACEITACAO_ALVO:-e2e/jornadas/aceitacao} --project=celular --pass-with-no-tests --grep @pos-migration 2>&1 | tee /tmp/pw-pos.log
+          fi
       # CEO 07/10: libera a trava da demo SEMPRE (cancelamento/timeout não rodam o global-teardown; a lease ficava até
       # 25 min e a aceitação seguinte esperava sem rodar teste).
+      # @pos em paralelo: as raias não resetam a demo no teardown (a 1ª a terminar resetaria no meio das outras) — o reset
+      # é feito UMA vez aqui, depois de todas as raias, antes de soltar a trava da suíte.
+      - name: Reset final da demo (@pos em paralelo)
+        if: always() && (inputs.paralelo || vars.POS_PARALELO_ATIVO) == '1'
+        continue-on-error: true
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: npx tsx scripts/e2e-pos-final.ts
       - name: Soltar a trava da demo (sempre)
         if: always()
         continue-on-error: true
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          POS_PARALELO_ATIVO: ${{ inputs.paralelo || vars.POS_PARALELO_ATIVO || '0' }}
         run: npx tsx scripts/e2e-trava-soltar.ts
       # Grava o veredito desta run no banco: alimenta o card "Esteira" da aba Codes e o alerta pg_cron (>30 min).
       # Só quando a suíte REALMENTE rodou (sucesso/falha); se o job parou antes (ex.: produção não serviu o commit),

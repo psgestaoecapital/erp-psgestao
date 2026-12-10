@@ -58,6 +58,9 @@ export default function OficinaAgendaPage() {
     setNovo(true)
   }, [])
   const [editAg, setEditAg] = useState<Ag | null>(null)
+  // RD-106: cancelar / não-compareceu / excluir confirmam num modal do kit — nunca window.prompt/confirm do navegador.
+  const [acao, setAcao] = useState<{ titulo: string; mensagem: string; pedeMotivo: boolean; confirmLabel: string; perigo?: boolean; run: (motivo: string) => void | Promise<void> } | null>(null)
+  const [acaoTxt, setAcaoTxt] = useState('')
   // Triches #133 · impressão: período visível (dia/semana), de todos ou de um mecânico
   const [mecImp, setMecImp] = useState('')
 
@@ -77,16 +80,8 @@ export default function OficinaAgendaPage() {
 
   useEffect(() => { void carregar() }, [carregar]) // eslint-disable-line react-hooks/set-state-in-effect
 
-  async function mudarStatus(a: Ag, s: string) {
+  async function aplicarStatus(a: Ag, s: string, motivo: string | null) {
     setMsg('')
-    let motivo: string | null = null
-    if (s === 'cancelado') {
-      const m = window.prompt(`Cancelar o agendamento${a.cliente_nome ? ` de ${a.cliente_nome}` : ''}?\n\nMotivo (opcional):`, '')
-      if (m === null) return               // desistiu do cancelamento
-      motivo = m.trim() || null
-    } else if (s === 'nao_compareceu') {
-      if (!confirm(`Marcar como "Não compareceu"${a.cliente_nome ? ` — ${a.cliente_nome}` : ''}?\n\nDiferente de cancelar: o cliente não avisou.`)) return
-    }
     const { error } = await supabase.rpc('fn_agendamento_mudar_status', { p_id: a.id, p_status: s, p_motivo: motivo })
     if (error) { setMsg(erroAmigavel(error, 'Não foi possível mudar o status. Tente de novo.')); return }
     const verbo = s === 'confirmado' ? 'CONFIRMOU' : s === 'concluido' ? 'CONCLUIU' : s === 'em_atendimento' ? 'INICIOU'
@@ -95,12 +90,24 @@ export default function OficinaAgendaPage() {
     void carregar()
   }
 
-  // #104 · EXCLUIR (erro de digitação), distinto de Cancelar. Soft-delete + autoria no servidor;
-  // recusa se já virou OS.
-  async function excluirAg(a: Ag) {
-    const motivo = window.prompt(`Excluir o agendamento${a.cliente_nome ? ` de ${a.cliente_nome}` : ''}?\n\nUse Excluir para lançamento errado — é diferente de Cancelar (cliente desmarcou).\n\nMotivo (opcional):`, '')
-    if (motivo === null) return
-    const { data, error } = await supabase.rpc('fn_agendamento_excluir', { p_id: a.id, p_motivo: motivo.trim() || null })
+  // Cancelar e "não compareceu" passam pelo modal do kit (RD-106); os demais status aplicam direto.
+  function mudarStatus(a: Ag, s: string) {
+    setMsg('')
+    const nome = a.cliente_nome ? ` de ${a.cliente_nome}` : ''
+    if (s === 'cancelado') {
+      setAcaoTxt('')
+      setAcao({ titulo: 'Cancelar agendamento', mensagem: `Cancelar o agendamento${nome}?`, pedeMotivo: true, confirmLabel: 'Cancelar agendamento', perigo: true, run: (motivo) => aplicarStatus(a, 'cancelado', motivo || null) })
+    } else if (s === 'nao_compareceu') {
+      setAcaoTxt('')
+      setAcao({ titulo: 'Marcar como "Não compareceu"', mensagem: `Marcar como "Não compareceu"${a.cliente_nome ? ` — ${a.cliente_nome}` : ''}? Diferente de cancelar: o cliente não avisou.`, pedeMotivo: false, confirmLabel: 'Marcar não compareceu', perigo: true, run: () => aplicarStatus(a, 'nao_compareceu', null) })
+    } else {
+      void aplicarStatus(a, s, null)
+    }
+  }
+
+  async function aplicarExcluir(a: Ag, motivo: string | null) {
+    setMsg('')
+    const { data, error } = await supabase.rpc('fn_agendamento_excluir', { p_id: a.id, p_motivo: motivo })
     const r = data as { ok?: boolean; erro?: string } | null
     if (error || r?.ok === false) {
       setMsg(r?.erro === 'ja_virou_os' ? 'Este agendamento já virou OS — não dá para excluir pela agenda.' : erroAmigavel(error, codigoAmigavel(r?.erro, 'Não foi possível excluir. Tente de novo.')))
@@ -108,6 +115,14 @@ export default function OficinaAgendaPage() {
     }
     setMsg(`EXCLUIU o agendamento${a.cliente_nome ? ` de ${a.cliente_nome}` : ''}.`)
     void carregar()
+  }
+
+  // #104 · EXCLUIR (erro de digitação), distinto de Cancelar. Soft-delete + autoria no servidor; recusa se já virou OS.
+  function excluirAg(a: Ag) {
+    setMsg('')
+    const nome = a.cliente_nome ? ` de ${a.cliente_nome}` : ''
+    setAcaoTxt('')
+    setAcao({ titulo: 'Excluir agendamento', mensagem: `Excluir o agendamento${nome}? Use Excluir para lançamento lançado por engano — é diferente de Cancelar (cliente desmarcou).`, pedeMotivo: true, confirmLabel: 'Excluir agendamento', perigo: true, run: (motivo) => aplicarExcluir(a, motivo || null) })
   }
 
   const diasSemana = useMemo(() => { const i = inicioSemana(ref); return Array.from({ length: 7 }, (_, k) => iso(somaDias(i, k))) }, [ref])
@@ -200,6 +215,27 @@ export default function OficinaAgendaPage() {
 
       {novo && companyId && <ModalNovo daOS={daOS} companyId={companyId} dataDefault={modo === 'dia' ? range.de : iso(new Date())} onClose={() => setNovo(false)} onCriou={(m) => { setNovo(false); setMsg(m); void carregar() }} />}
       {editAg && companyId && <ModalEditar companyId={companyId} ag={editAg} onClose={() => setEditAg(null)} onSalvou={(m) => { setEditAg(null); setMsg(m); void carregar() }} />}
+
+      {/* RD-106: confirmação de cancelar/não-compareceu/excluir em modal do kit (sem window.prompt/confirm) */}
+      {acao && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.35)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60, padding: 16 }}>
+          <div onClick={(e) => e.stopPropagation()} style={{ background: '#FFF', width: '100%', maxWidth: 440, borderRadius: 14, padding: 18, boxShadow: '0 20px 60px rgba(0,0,0,0.25)' }}>
+            <div style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 18, color: ESP, marginBottom: 8 }}>{acao.titulo}</div>
+            <div style={{ fontSize: 13, color: MUT, marginBottom: acao.pedeMotivo ? 10 : 16 }}>{acao.mensagem}</div>
+            {acao.pedeMotivo && (
+              <label style={{ display: 'block', fontSize: 12, color: MUT, marginBottom: 14 }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center' }}>Motivo (opcional)<AjudaCampo chave="oficina.agenda.motivo" rota="/dashboard/oficina/agenda" /></span>
+                <textarea value={acaoTxt} onChange={(e) => setAcaoTxt(e.target.value)} rows={3} autoFocus placeholder="Descreva o motivo (opcional)…"
+                  style={{ display: 'block', width: '100%', boxSizing: 'border-box', marginTop: 6, padding: '8px 10px', border: `1px solid ${LINE}`, borderRadius: 8, fontSize: 13, fontFamily: 'inherit', resize: 'vertical', minHeight: 70, color: ESP, background: '#FFF' }} />
+              </label>
+            )}
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button onClick={() => { setAcao(null); setAcaoTxt('') }} style={btnGhost}>Voltar</button>
+              <button onClick={() => { const cb = acao.run; const m = acaoTxt.trim(); setAcao(null); setAcaoTxt(''); void cb(m) }} style={{ ...btnPrim, background: acao.perigo ? VERM : ESP }}>{acao.confirmLabel}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
