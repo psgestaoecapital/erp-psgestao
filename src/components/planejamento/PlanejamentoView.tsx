@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import {
   Target, CheckCircle2, Circle, Clock, Compass, LineChart, ListChecks,
-  Map as MapIcon, Users, CalendarDays, FileText, Presentation, X, Plus, Trash2,
+  Map as MapIcon, Sparkles, Users, CalendarDays, FileText, Presentation, X, Plus, Trash2,
   Lock, RefreshCw, TrendingUp, TrendingDown, Minus, ArrowUpRight, ExternalLink, BarChart3,
   BookOpen, ArrowRight, Save, ClipboardList,
 } from 'lucide-react'

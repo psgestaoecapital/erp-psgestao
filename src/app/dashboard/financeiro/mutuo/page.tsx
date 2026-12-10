@@ -19,8 +19,11 @@ import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { CardCienciaMutuo, type CienciaMutuo } from "@/components/financeiro/CardCienciaMutuo";
 import { RodapeMutuo } from "@/components/financeiro/RodapeMutuo";
 import { HistoricoMutuoGrupo, type GrupoMutuo } from "@/components/financeiro/HistoricoMutuoGrupo";
+import { MutuoTransferencia } from "@/components/financeiro/MutuoTransferencia";
+import { MutuoComunicado } from "@/components/financeiro/MutuoComunicado";
 import {
   ArrowLeftRight, Banknote, HandCoins, Plus, RefreshCw, ShieldAlert, CheckCircle2, Clock, FileWarning, History, Undo2,
+  Send, FileText, CornerDownLeft,
 } from "lucide-react";
 
 const ROTA = "/dashboard/financeiro/mutuo";
@@ -31,11 +34,15 @@ const nomeEmpresa = (e?: Empresa | null) => e?.nome_fantasia || e?.razao_social 
 
 type ItemSaldo = {
   id: string; group_id: string; empresa_mutuante_id: string; empresa_mutuaria_id: string;
-  valor: number; status: string; data_contrato: string; sem_juros: boolean; juros_percent_mes: number;
+  valor: number | null; status: string; data_contrato: string; sem_juros: boolean; juros_percent_mes: number;
   iof_a_confirmar: boolean; tem_contrato: boolean; saldo_aberto: number;
   nome_mutuante: string; nome_mutuaria: string;
   // Mútuo V2: histórico reclassificado (origem) e desfeito
-  origem?: "registrado" | "convertido" | "reclassificado"; desfeito_em?: string | null; liberacoes?: number;
+  origem?: "registrado" | "convertido" | "reclassificado" | "contrato"; desfeito_em?: string | null; liberacoes?: number;
+  // Mútuo V2.2: contrato do par sem valor + transferências com conta + comunicado legal
+  limite?: number | null; prazo_devolucao?: string | null; signatario_mutuante?: string | null; signatario_mutuaria?: string | null;
+  contrato_anexo_path?: string | null; contrato_anexo_nome?: string | null;
+  transferencias_com_conta?: number; transferido?: number; devolvido?: number; comunicados_nao_enviados?: number;
 };
 
 function erroAmigavel(cod?: string, mensagem?: string): string {
@@ -193,6 +200,8 @@ function AbaEmprestimos({
   onFeito: (m: { tipo: "ok" | "erro"; texto: string }) => void;
 }) {
   const [historicoAberto, setHistoricoAberto] = useState(false);
+  // contrato recém-criado: já abre "Registrar transferência" nele (o valor vem de cada transferência)
+  const [abrirTransfId, setAbrirTransfId] = useState<string | null>(null);
   return (
     <div>
       <div className="mb-4">
@@ -205,13 +214,17 @@ function AbaEmprestimos({
           />
         ) : !novoAberto ? (
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <button
-              onClick={() => setNovoAberto(true)}
-              data-testid="mutuo-novo"
-              className="inline-flex items-center justify-center gap-2 rounded-lg bg-amber-700 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-800"
-            >
-              <Plus className="h-4 w-4" /> Novo empréstimo entre empresas
-            </button>
+            <span className="inline-flex items-center gap-1">
+              <button
+                onClick={() => setNovoAberto(true)}
+                data-testid="mutuo-novo"
+                className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold"
+                style={{ background: "var(--ps-estrutura)", color: "var(--ps-superficie)" }}
+              >
+                <Plus className="h-4 w-4" /> Criar contrato do par
+              </button>
+              <AjudaCampo chave="mutuo.contrato.criar" rota={ROTA} />
+            </span>
             <span className="inline-flex items-center gap-1">
               <button
                 onClick={() => setHistoricoAberto(true)}
@@ -225,7 +238,11 @@ function AbaEmprestimos({
             </span>
           </div>
         ) : (
-          <FormNovo empresas={empresas} onCancelar={() => setNovoAberto(false)} onFeito={(m) => { setNovoAberto(false); onFeito(m); }} />
+          <FormContrato
+            empresas={empresas}
+            onCancelar={() => setNovoAberto(false)}
+            onFeito={(m, mutuoId) => { setNovoAberto(false); onFeito(m); if (mutuoId) setAbrirTransfId(mutuoId); }}
+          />
         )}
       </div>
 
@@ -235,11 +252,14 @@ function AbaEmprestimos({
         <div className="rounded-xl border border-dashed border-stone-300 p-8 text-center">
           <HandCoins className="mx-auto h-8 w-8 text-stone-400" />
           <p className="mt-2 text-sm text-stone-600">Nenhum empréstimo entre empresas registrado ainda.</p>
-          <p className="text-xs text-stone-400">Registre um novo ou traga o histórico de PIX/transferências que já aconteceram entre as empresas.</p>
+          <p className="text-xs text-stone-400">Crie o contrato do par (sem valor) e registre cada transferência com as contas, ou traga o histórico de PIX/transferências que já aconteceram entre as empresas.</p>
         </div>
       ) : (
         <ul className="space-y-3">
-          {itens.map((m) => <LinhaMutuo key={m.id} m={m} onFeito={onFeito} />)}
+          {itens.map((m) => (
+            <LinhaMutuo key={m.id} m={m} onFeito={onFeito}
+              abrirTransferencia={abrirTransfId === m.id} onTransferenciaAberta={() => setAbrirTransfId(null)} />
+          ))}
         </ul>
       )}
     </div>
@@ -258,8 +278,20 @@ function StatusBadge({ status, desfeito }: { status: string; desfeito?: boolean 
   return <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800"><CheckCircle2 className="h-3 w-3" /> ativo</span>;
 }
 
-function LinhaMutuo({ m, onFeito }: { m: ItemSaldo; onFeito: (x: { tipo: "ok" | "erro"; texto: string }) => void }) {
+function LinhaMutuo({
+  m, onFeito, abrirTransferencia, onTransferenciaAberta,
+}: {
+  m: ItemSaldo; onFeito: (x: { tipo: "ok" | "erro"; texto: string }) => void;
+  abrirTransferencia?: boolean; onTransferenciaAberta?: () => void;
+}) {
   const [busy, setBusy] = useState(false);
+  const [transfEscolhida, setTransf] = useState<"liberacao" | "devolucao" | null>(null);
+  const [comunicadoAberto, setComunicadoAberto] = useState(false);
+  // contrato recém-criado: a transferência já abre nele (sem efeito: o modo é derivado do prop)
+  const transf = transfEscolhida ?? (abrirTransferencia && m.status === "ativo" && !m.desfeito_em ? "liberacao" : null);
+  const fecharTransf = () => { setTransf(null); onTransferenciaAberta?.(); };
+  // devolução total "sem conta" do V1 só para o empréstimo antigo que nunca teve transferência com conta
+  const devolucaoV1 = m.origem !== "contrato" && !(m.transferencias_com_conta ?? 0) && m.valor != null;
   const [confirmarDev, setConfirmarDev] = useState(false);
   const [iofAberto, setIofAberto] = useState(false);
   const [iofValor, setIofValor] = useState("");
@@ -315,11 +347,19 @@ function LinhaMutuo({ m, onFeito }: { m: ItemSaldo; onFeito: (x: { tipo: "ok" | 
             <span className="text-stone-500">Quem recebeu:</span> <strong>{m.nome_mutuaria}</strong>
           </p>
           <p className="text-xs text-stone-500">
-            Contrato em {new Date(m.data_contrato + "T00:00:00").toLocaleDateString("pt-BR")} · valor {brl(m.valor)} · em aberto {brl(m.saldo_aberto)}
+            Contrato em {new Date(m.data_contrato + "T00:00:00").toLocaleDateString("pt-BR")}
+            {m.valor != null ? <> · valor {brl(m.valor)}</> : <> · sem valor fixo{m.limite ? <> (limite {brl(m.limite)})</> : null}</>}
+            {(m.transferencias_com_conta ?? 0) > 0 && <> · transferido {brl(m.transferido ?? 0)} · devolvido {brl(m.devolvido ?? 0)}</>}
+            {" · "}a devolver <strong>{brl(m.saldo_aberto)}</strong>
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
             {!m.tem_contrato && (
-              <span className="inline-flex items-center gap-1 rounded bg-amber-50 px-2 py-0.5 text-xs text-amber-800"><FileWarning className="h-3 w-3" /> Contrato a anexar</span>
+              <span className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs" style={{ background: "var(--ps-fundo)", color: "var(--ps-texto-suave)" }}><FileWarning className="h-3 w-3" /> Contrato não anexado (opcional)</span>
+            )}
+            {(m.comunicados_nao_enviados ?? 0) > 0 && (
+              <span className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs" style={{ background: "var(--ps-fundo)", color: "var(--ps-texto-suave)" }} data-testid="mutuo-aviso-comunicado">
+                <Send className="h-3 w-3" /> {m.comunicados_nao_enviados} comunicado(s) ainda não marcado(s) como enviado(s) ao contador
+              </span>
             )}
             {m.iof_a_confirmar && (
               <span className="inline-flex items-center gap-1 rounded bg-amber-50 px-2 py-0.5 text-xs text-amber-800"><ShieldAlert className="h-3 w-3" /> IOF a confirmar com o contador</span>
@@ -327,11 +367,44 @@ function LinhaMutuo({ m, onFeito }: { m: ItemSaldo; onFeito: (x: { tipo: "ok" | 
           </div>
         </div>
 
+        <div className="flex shrink-0 flex-col items-stretch gap-1.5">
+          {m.status === "ativo" && !m.desfeito_em && (
+            <>
+              <span className="inline-flex items-center gap-1">
+                <button onClick={() => setTransf("liberacao")} data-testid="mutuo-registrar-transferencia"
+                  className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold"
+                  style={{ background: "var(--ps-estrutura)", color: "var(--ps-superficie)" }}>
+                  <ArrowLeftRight className="h-3.5 w-3.5" /> Registrar transferência
+                </button>
+                <AjudaCampo chave="mutuo.transferencia.registrar" rota={ROTA} testid={`mutuo.transferencia.registrar.${m.id}`} />
+              </span>
+              {m.saldo_aberto > 0 && (
+                <span className="inline-flex items-center gap-1">
+                  <button onClick={() => setTransf("devolucao")} data-testid="mutuo-registrar-devolucao-conta"
+                    className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-medium"
+                    style={{ borderColor: "var(--ps-borda)", color: "var(--ps-texto)" }}>
+                    <CornerDownLeft className="h-3.5 w-3.5" /> Registrar devolução
+                  </button>
+                  <AjudaCampo chave="mutuo.transferencia.devolucao" rota={ROTA} testid={`mutuo.transferencia.devolucao.${m.id}`} />
+                </span>
+              )}
+            </>
+          )}
+          <span className="inline-flex items-center gap-1">
+            <button onClick={() => setComunicadoAberto(true)} data-testid="mutuo-comunicado"
+              className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-medium"
+              style={{ borderColor: "var(--ps-borda)", color: "var(--ps-texto)" }}>
+              <FileText className="h-3.5 w-3.5" /> Comunicado e histórico
+            </button>
+            <AjudaCampo chave="mutuo.comunicado" rota={ROTA} testid={`mutuo.comunicado.${m.id}`} />
+          </span>
+        </div>
+
         {m.status === "ativo" && (
           <div className="flex shrink-0 flex-col items-stretch gap-1.5">
-            {!confirmarDev ? (
+            {!devolucaoV1 ? null : !confirmarDev ? (
               <button onClick={() => setConfirmarDev(true)} className="rounded-lg border border-stone-300 px-3 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50">
-                Registrar devolução
+                Quitar tudo (sem conta bancária)
               </button>
             ) : (
               <div className="flex items-center gap-1">
@@ -376,44 +449,64 @@ function LinhaMutuo({ m, onFeito }: { m: ItemSaldo; onFeito: (x: { tipo: "ok" | 
           </div>
         )}
       </div>
+      {transf && (
+        <MutuoTransferencia mutuo={m} tipo={transf} onFechar={fecharTransf} onFeito={onFeito} />
+      )}
+      {comunicadoAberto && (
+        <MutuoComunicado mutuo={m} onFechar={() => setComunicadoAberto(false)} onFeito={onFeito} />
+      )}
     </li>
   );
 }
 
-function FormNovo({ empresas, onCancelar, onFeito }: { empresas: Empresa[]; onCancelar: () => void; onFeito: (m: { tipo: "ok" | "erro"; texto: string }) => void }) {
+// Mútuo V2.2 (CEO 09/12): "Novo empréstimo" virou "Criar contrato do par" — SEM valor. O valor vem de cada
+// transferência registrada com as contas. Limite, prazo, quem assina e o contrato anexado são opcionais e nada trava.
+// Se o par já tem empréstimo ativo, a função devolve o existente (não cria outro).
+function FormContrato({
+  empresas, onCancelar, onFeito,
+}: {
+  empresas: Empresa[]; onCancelar: () => void;
+  onFeito: (m: { tipo: "ok" | "erro"; texto: string }, mutuoId?: string) => void;
+}) {
   const hoje = new Date().toISOString().slice(0, 10);
   const [emprestou, setEmprestou] = useState("");
   const [recebeu, setRecebeu] = useState("");
-  const [valor, setValor] = useState("");
   const [dataContrato, setDataContrato] = useState(hoje);
-  const [vencimento, setVencimento] = useState("");
+  const [limite, setLimite] = useState("");
+  const [prazo, setPrazo] = useState("");
   const [semJuros, setSemJuros] = useState(true);
   const [juros, setJuros] = useState("");
   const [finalidade, setFinalidade] = useState("");
+  const [sigA, setSigA] = useState("");
+  const [sigB, setSigB] = useState("");
+  const [arquivo, setArquivo] = useState<File | null>(null);
   const [cienciaAberta, setCienciaAberta] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
 
-  const valorNum = Number((valor || "").replace(/\./g, "").replace(",", "."));
-  // mesmas opções nos dois selects, mas o grupo precisa bater
+  const num = (v: string) => Number((v || "").replace(/\./g, "").replace(",", "."));
+  // só empresas do MESMO grupo aparecem para quem recebe
   const grupoEmprestou = empresas.find((e) => e.id === emprestou)?.group_id;
   const opcoesRecebeu = empresas.filter((e) => e.id !== emprestou && (!grupoEmprestou || e.group_id === grupoEmprestou));
+  const mesmo = sigA.trim() !== "" && sigA.trim().toLowerCase() === sigB.trim().toLowerCase();
+  const podeAbrir = !!emprestou && !!recebeu && emprestou !== recebeu && (semJuros || num(juros) > 0) && (!limite || num(limite) > 0);
 
-  const podeAbrir = emprestou && recebeu && emprestou !== recebeu && valorNum > 0;
-
-  const registrar = async (ciencia: CienciaMutuo) => {
-    setBusy(true);
-    const parcelas = vencimento ? [{ vencimento, valor: valorNum, tipo: "principal" }] : [];
-    const { data, error } = await supabase.rpc("fn_mutuo_registrar", {
+  const criar = async (ciencia: CienciaMutuo) => {
+    setBusy(true); setErro(null);
+    let anexo: { path: string; nome: string } | null = null;
+    if (arquivo) {
+      const path = `${emprestou}/mutuo/contrato/${Date.now()}-${arquivo.name.replace(/[^\w.\-]+/g, "_")}`;
+      const up = await supabase.storage.from("contratos-assinados").upload(path, arquivo, { upsert: false });
+      if (up.error) { setBusy(false); setCienciaAberta(false); setErro("Não foi possível anexar o contrato (" + up.error.message + "). Tente de novo ou crie sem o anexo (ele é opcional)."); return; }
+      anexo = { path, nome: arquivo.name };
+    }
+    const { data, error } = await supabase.rpc("fn_mutuo_contrato_criar", {
       p_input: {
-        empresa_mutuante_id: emprestou,
-        empresa_mutuaria_id: recebeu,
-        valor: valorNum,
-        data_contrato: dataContrato,
-        vencimento: vencimento || null,
-        parcelas,
-        sem_juros: semJuros,
-        juros_percent_mes: semJuros ? 0 : Number((juros || "0").replace(",", ".")),
-        finalidade: finalidade || null,
+        empresa_mutuante_id: emprestou, empresa_mutuaria_id: recebeu, data_contrato: dataContrato,
+        limite: limite ? num(limite) : null, prazo_devolucao: prazo || null,
+        sem_juros: semJuros, juros_percent_mes: semJuros ? null : num(juros),
+        finalidade: finalidade || null, signatario_mutuante: sigA || null, signatario_mutuaria: sigB || null,
+        contrato_anexo_path: anexo?.path ?? null, contrato_anexo_nome: anexo?.nome ?? null,
         ciencia,
       },
     });
@@ -421,79 +514,99 @@ function FormNovo({ empresas, onCancelar, onFeito }: { empresas: Empresa[]; onCa
     if (error || !data?.ok) { onFeito({ tipo: "erro", texto: erroAmigavel(data?.erro, data?.mensagem) }); return; }
     onFeito({
       tipo: "ok",
-      texto: data.aguardando_confirmacao
-        ? "Empréstimo registrado. Como você não tem acesso às duas empresas, ficou aguardando confirmação da outra empresa."
-        : "Empréstimo registrado nos dois lados (a receber em quem emprestou, a pagar em quem recebeu).",
-    });
+      texto: data.existente
+        ? (data.mensagem || "Já existe um empréstimo ativo deste par.") + " Abrimos a transferência nele."
+        : "Contrato do par CRIADO (sem valor). Comunicado legal gerado. Agora registre a transferência com as contas.",
+    }, data.mutuo_id);
   };
 
-  const campo = "w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-amber-600 focus:ring-amber-600";
-  const rotulo = "mb-1 flex items-center gap-1 text-xs font-medium text-stone-600";
+  const campo = "w-full rounded-lg border px-3 py-2 text-sm";
+  const estilo = { borderColor: "var(--ps-borda)", background: "var(--ps-superficie)", color: "var(--ps-texto)" };
+  const rotulo = "mb-1 flex items-center gap-1 text-xs font-medium";
+  const corRotulo = { color: "var(--ps-texto-suave)" };
 
   return (
-    <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-4">
-      <h3 className="mb-3 text-sm font-semibold text-stone-900">Novo empréstimo entre empresas</h3>
+    <div className="rounded-xl border p-4" style={{ borderColor: "var(--ps-borda)", background: "var(--ps-fundo)" }}>
+      <h3 className="mb-1 flex items-center gap-1 text-sm font-semibold" style={{ color: "var(--ps-estrutura)" }}>
+        Criar contrato do par <AjudaCampo chave="mutuo.contrato.criar" rota={ROTA} testid="mutuo.contrato.criar.form" />
+      </h3>
+      <p className="mb-3 text-xs" style={corRotulo}>Sem valor: o valor vem de cada transferência que você registrar depois, com as contas bancárias.</p>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="block">
-          <span className={rotulo}>Quem empresta (sai o dinheiro) <AjudaCampo chave="mutuo.empresa_emprestou" rota={ROTA} /></span>
-          <select value={emprestou} onChange={(e) => setEmprestou(e.target.value)} className={campo} data-testid="mutuo-emprestou">
+          <span className={rotulo} style={corRotulo}>Quem empresta (sai o dinheiro) <AjudaCampo chave="mutuo.empresa_emprestou" rota={ROTA} /></span>
+          <select value={emprestou} onChange={(e) => { setEmprestou(e.target.value); setRecebeu(""); }} className={campo} style={estilo} data-testid="mutuo-emprestou">
             <option value="">Selecione a empresa…</option>
             {empresas.map((e) => <option key={e.id} value={e.id}>{nomeEmpresa(e)}</option>)}
           </select>
         </label>
         <label className="block">
-          <span className={rotulo}>Quem recebe (entra o dinheiro) <AjudaCampo chave="mutuo.empresa_recebeu" rota={ROTA} /></span>
-          <select value={recebeu} onChange={(e) => setRecebeu(e.target.value)} className={campo} data-testid="mutuo-recebeu" disabled={!emprestou}>
+          <span className={rotulo} style={corRotulo}>Quem recebe (entra o dinheiro) <AjudaCampo chave="mutuo.empresa_recebeu" rota={ROTA} /></span>
+          <select value={recebeu} onChange={(e) => setRecebeu(e.target.value)} className={campo} style={estilo} data-testid="mutuo-recebeu" disabled={!emprestou}>
             <option value="">Selecione a empresa…</option>
             {opcoesRecebeu.map((e) => <option key={e.id} value={e.id}>{nomeEmpresa(e)}</option>)}
           </select>
         </label>
         <label className="block">
-          <span className={rotulo}>Valor <AjudaCampo chave="mutuo.valor" rota={ROTA} /></span>
-          <input value={valor} onChange={(e) => setValor(e.target.value)} inputMode="decimal" placeholder="0,00" className={campo} data-testid="mutuo-valor" />
+          <span className={rotulo} style={corRotulo}>Data do contrato <AjudaCampo chave="mutuo.data_contrato" rota={ROTA} /></span>
+          <input type="date" value={dataContrato} onChange={(e) => setDataContrato(e.target.value)} className={campo} style={estilo} />
         </label>
         <label className="block">
-          <span className={rotulo}>Data do contrato <AjudaCampo chave="mutuo.data_contrato" rota={ROTA} /></span>
-          <input type="date" value={dataContrato} onChange={(e) => setDataContrato(e.target.value)} className={campo} />
-        </label>
-        <label className="block">
-          <span className={rotulo}>Vencimento da devolução <AjudaCampo chave="mutuo.vencimento" rota={ROTA} /></span>
-          <input type="date" value={vencimento} onChange={(e) => setVencimento(e.target.value)} className={campo} />
-        </label>
-        <label className="block">
-          <span className={rotulo}>Juros <AjudaCampo chave="mutuo.juros" rota={ROTA} /></span>
-          <span className="flex items-center gap-2 text-sm text-stone-700">
-            <input type="checkbox" checked={semJuros} onChange={(e) => setSemJuros(e.target.checked)} className="h-4 w-4 rounded border-stone-300 text-amber-700" data-testid="mutuo-sem-juros" />
+          <span className={rotulo} style={corRotulo}>Juros <AjudaCampo chave="mutuo.juros" rota={ROTA} /></span>
+          <span className="flex items-center gap-2 text-sm" style={{ color: "var(--ps-texto)" }}>
+            <input type="checkbox" checked={semJuros} onChange={(e) => setSemJuros(e.target.checked)} className="h-4 w-4" data-testid="mutuo-sem-juros" data-ajuda="mutuo.juros" />
             sem juros
             {!semJuros && (
-              <input value={juros} onChange={(e) => setJuros(e.target.value)} inputMode="decimal" placeholder="% ao mês" className="w-28 rounded-lg border border-stone-300 px-2 py-2 text-sm" />
+              <input value={juros} onChange={(e) => setJuros(e.target.value)} inputMode="decimal" placeholder="% ao mês" className="w-28 rounded-lg border px-2 py-2 text-sm" style={estilo} data-ajuda="mutuo.juros" />
             )}
           </span>
         </label>
+        <label className="block">
+          <span className={rotulo} style={corRotulo}>Limite (opcional) <AjudaCampo chave="mutuo.contrato.limite" rota={ROTA} /></span>
+          <input value={limite} onChange={(e) => setLimite(e.target.value)} inputMode="decimal" placeholder="sem limite" className={campo} style={estilo} data-testid="mutuo-limite" />
+        </label>
+        <label className="block">
+          <span className={rotulo} style={corRotulo}>Prazo de devolução (opcional) <AjudaCampo chave="mutuo.contrato.prazo" rota={ROTA} /></span>
+          <input type="date" value={prazo} onChange={(e) => setPrazo(e.target.value)} className={campo} style={estilo} />
+        </label>
+        <label className="block">
+          <span className={rotulo} style={corRotulo}>Quem assina por quem empresta (opcional) <AjudaCampo chave="mutuo.contrato.signatarios" rota={ROTA} /></span>
+          <input value={sigA} onChange={(e) => setSigA(e.target.value)} className={campo} style={estilo} />
+        </label>
+        <label className="block">
+          <span className={rotulo} style={corRotulo}>Quem assina por quem recebe (opcional) <AjudaCampo chave="mutuo.contrato.signatarios" rota={ROTA} testid="mutuo.contrato.signatarios.recebe" /></span>
+          <input value={sigB} onChange={(e) => setSigB(e.target.value)} className={campo} style={estilo} />
+        </label>
         <label className="block sm:col-span-2">
-          <span className={rotulo}>Finalidade <AjudaCampo chave="mutuo.finalidade" rota={ROTA} /></span>
-          <input value={finalidade} onChange={(e) => setFinalidade(e.target.value)} placeholder="Ex.: capital de giro" className={campo} />
+          <span className={rotulo} style={corRotulo}>Finalidade <AjudaCampo chave="mutuo.finalidade" rota={ROTA} /></span>
+          <input value={finalidade} onChange={(e) => setFinalidade(e.target.value)} placeholder="Ex.: capital de giro" className={campo} style={estilo} />
+        </label>
+        <label className="block sm:col-span-2">
+          <span className={rotulo} style={corRotulo}>Contrato anexado (opcional) <AjudaCampo chave="mutuo.contrato.anexo" rota={ROTA} /></span>
+          <input type="file" accept="application/pdf,image/*" onChange={(e) => setArquivo(e.target.files?.[0] ?? null)} className="block w-full text-xs" />
         </label>
       </div>
 
-      <p className="mt-3 flex items-start gap-1 text-xs text-stone-500">
-        <FileWarning className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" />
-        Depois de registrar, anexe o contrato e confirme o IOF com o contador — as duas pendências ficam marcadas no empréstimo.
-      </p>
+      {mesmo && (
+        <p className="mt-3 rounded-lg px-3 py-2 text-xs" style={{ background: "var(--ps-superficie)", color: "var(--ps-texto)" }}>
+          A mesma pessoa assina pelas duas empresas. É permitido; o comunicado legal traz o aviso do Código Civil, art. 117 (contrato consigo mesmo).
+        </p>
+      )}
+      {erro && <p className="mt-2 text-xs" style={{ color: "var(--ps-vermelho)" }}>{erro}</p>}
 
       <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        <button onClick={onCancelar} className="rounded-lg border border-stone-300 px-4 py-2 text-sm font-medium text-stone-700 hover:bg-stone-50">Cancelar</button>
+        <button onClick={onCancelar} className="rounded-lg border px-4 py-2 text-sm font-medium" style={{ borderColor: "var(--ps-borda)", color: "var(--ps-texto)" }}>Cancelar</button>
         <button
           disabled={!podeAbrir || busy}
           onClick={() => setCienciaAberta(true)}
           data-testid="mutuo-registrar"
-          className="rounded-lg bg-amber-700 px-4 py-2 text-sm font-semibold text-white enabled:hover:bg-amber-800 disabled:cursor-not-allowed disabled:opacity-50"
+          className="rounded-lg px-4 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50"
+          style={{ background: "var(--ps-estrutura)", color: "var(--ps-superficie)" }}
         >
-          Registrar empréstimo
+          Criar contrato
         </button>
       </div>
 
-      <CardCienciaMutuo aberto={cienciaAberta} valor={valorNum} onCancelar={() => setCienciaAberta(false)} onConfirmar={(c) => void registrar(c)} />
+      <CardCienciaMutuo aberto={cienciaAberta} onCancelar={() => setCienciaAberta(false)} onConfirmar={(c) => void criar(c)} />
     </div>
   );
 }

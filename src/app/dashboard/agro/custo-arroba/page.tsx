@@ -78,7 +78,7 @@ export default function CustoProducaoPage() {
       setLotes((lo.data ?? []) as Lote[])
       setLancs((la.data ?? []) as Lancamento[])
     } catch {
-      setMsg('❌ ' + MSG_CARREGAMENTO_FALHOU)
+      setMsg('Erro: ' + MSG_CARREGAMENTO_FALHOU)
     }
   }, [empresaUnica])
 
@@ -149,7 +149,7 @@ export default function CustoProducaoPage() {
 
   return (
     <div style={{ padding: 24, background: BG, minHeight: '100vh', color: ESP }}>
-      <div style={{ marginBottom: 4, fontSize: 22, fontWeight: 800 }}>💵 Custo de Produção</div>
+      <div style={{ marginBottom: 4, fontSize: 22, fontWeight: 800 }}>Custo de Produção</div>
       <div style={{ marginBottom: 16, fontSize: 13, color: ESP60 }}>
         Custo ÷ produção da fase. Cria mede por bezerro; recria/engorda/terminação por @. Comum rateado por UA.
       </div>
@@ -202,7 +202,7 @@ export default function CustoProducaoPage() {
             </div>
             <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
               <button onClick={() => void salvarLancamento()} disabled={busy} style={btnPri}>Salvar lançamento</button>
-              <button onClick={() => void importarFinanceiro()} disabled={busy} style={btnSec} title={`Traz de Contas a Pagar do período ${ini} a ${fim} (centro de custo pecuário)`}>⇩ Importar do financeiro</button>
+              <button onClick={() => void importarFinanceiro()} disabled={busy} style={btnSec} title={`Traz de Contas a Pagar do período ${ini} a ${fim} (centro de custo pecuário)`}>Importar do financeiro</button>
             </div>
           </div>
 
@@ -280,7 +280,8 @@ export default function CustoProducaoPage() {
                 {!ind && <div style={{ color: ESP60, fontSize: 12, marginTop: 8 }}>Clique em "Calcular indicadores".</div>}
                 {ind && ind.indicador === null && (
                   <div style={{ marginTop: 8, fontSize: 12, color: '#9A6A00', background: '#FBF3E0', padding: 8, borderRadius: 6 }}>
-                    ⚠️ Sem indicador: {ind.motivo}<br />Custo acumulado: {fmtBRL(ind.custo_total)}
+                    Sem indicador: {ind.motivo}<br />Custo acumulado: {fmtBRL(ind.custo_total)}
+                    {ind.custo_ua_dia != null && <><br />Custo por UA.dia: {fmtBRL(ind.custo_ua_dia)}</>}
                   </div>
                 )}
                 {ind && ind.indicador !== null && ind.fase === 'cria' && (
@@ -289,6 +290,8 @@ export default function CustoProducaoPage() {
                     <Kpi label="Bezerros desmamados" val={String(ind.bezerros_desmamados)} />
                     <Kpi label="Taxa de desmame" val={ind.taxa_desmame_pct != null ? ind.taxa_desmame_pct + '%' : '—'} />
                     <Kpi label="Custo/matriz.ano" val={ind.custo_matriz_ano != null ? fmtBRL(ind.custo_matriz_ano) : '—'} />
+                    <Kpi label="Custo por UA.dia" val={ind.custo_ua_dia != null ? fmtBRL(ind.custo_ua_dia) : '—'} />
+                    <Kpi label="UA do lote" val={ind.ua_lote != null ? String(ind.ua_lote) : '—'} />
                     <Kpi label="Custo total do período" val={fmtBRL(ind.custo_total)} />
                   </div>
                 )}
@@ -298,6 +301,8 @@ export default function CustoProducaoPage() {
                     <Kpi label="@ produzidas" val={String(ind.arrobas_produzidas)} />
                     <Kpi label="GMD (kg/dia)" val={ind.gmd_kg_dia != null ? String(ind.gmd_kg_dia) : '—'} />
                     <Kpi label="Custo cabeça.dia" val={ind.custo_cabeca_dia != null ? fmtBRL(ind.custo_cabeca_dia) : '—'} />
+                    <Kpi label="Custo por UA.dia" val={ind.custo_ua_dia != null ? fmtBRL(ind.custo_ua_dia) : '—'} />
+                    <Kpi label="UA do lote" val={ind.ua_lote != null ? String(ind.ua_lote) : '—'} />
                     <Kpi label="Custo total do período" val={fmtBRL(ind.custo_total)} />
                   </div>
                 )}
