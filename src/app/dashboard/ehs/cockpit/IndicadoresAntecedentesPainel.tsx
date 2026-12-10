@@ -81,7 +81,7 @@ export function IndicadoresAntecedentesPainel({ empresaId }: { empresaId: string
         <div>
           <h2 style={{ display: 'flex', alignItems: 'center', gap: 'var(--ps-space-1, 4px)', margin: 0, fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans"), system-ui, sans-serif', fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 600, color: 'var(--ps-texto, #2A1E16)' }}>
             Indicadores antecedentes
-            <AjudaCampo chave="ehs_ant_quase_acidentes" />
+            <AjudaCampo chave="ehs.ant.quase_acidentes" />
           </h2>
           <p style={{ margin: '2px 0 0', fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto-suave, #6B5D50)' }}>
             As ações de prevenção antes do acidente: quase-acidentes captados e diálogos diários de segurança (DDS).
@@ -90,11 +90,11 @@ export function IndicadoresAntecedentesPainel({ empresaId }: { empresaId: string
         </div>
         <div style={{ display: 'flex', gap: 'var(--ps-space-3, 12px)', flexWrap: 'wrap' }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 'var(--ps-space-1, 4px)' }}>
-            <span style={rotuloEstilo}>De<AjudaCampo chave="ehs_ant_periodo" /></span>
+            <span style={rotuloEstilo}>De<AjudaCampo chave="ehs.ant.periodo" /></span>
             <input type="date" value={de} max={ate || undefined} onChange={(e) => setDe(e.target.value)} style={inputEstilo} />
           </label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 'var(--ps-space-1, 4px)' }}>
-            <span style={rotuloEstilo}>Até<AjudaCampo chave="ehs_ant_periodo" testid="ehs_ant_periodo_ate" /></span>
+            <span style={rotuloEstilo}>Até<AjudaCampo chave="ehs.ant.periodo" testid="ehs_ant_periodo_ate" /></span>
             <input type="date" value={ate} min={de || undefined} onChange={(e) => setAte(e.target.value)} style={inputEstilo} />
           </label>
         </div>
@@ -113,18 +113,18 @@ export function IndicadoresAntecedentesPainel({ empresaId }: { empresaId: string
         <>
           <FaixaKpi
             itens={[
-              { rotulo: 'Quase-acidentes', valor: num(t!.quase_acidentes), ajudaChave: 'ehs_ant_quase_acidentes' },
-              { rotulo: 'Diálogos de segurança', valor: num(t!.dds_sessoes), ajudaChave: 'ehs_ant_dds_sessoes', apoio: `${num(t!.dds_minutos)} min` },
-              { rotulo: 'Participantes nos DDS', valor: num(t!.dds_participantes), ajudaChave: 'ehs_ant_dds_participantes' },
+              { rotulo: 'Quase-acidentes', valor: num(t!.quase_acidentes), ajudaChave: 'ehs.ant.quase_acidentes' },
+              { rotulo: 'Diálogos de segurança', valor: num(t!.dds_sessoes), ajudaChave: 'ehs.ant.dds_sessoes', apoio: `${num(t!.dds_minutos)} min` },
+              { rotulo: 'Participantes nos DDS', valor: num(t!.dds_participantes), ajudaChave: 'ehs.ant.dds_participantes' },
             ]}
           />
 
           <TabelaPremium<LinhaMes>
             colunas={[
-              { chave: 'mes', titulo: 'Mês', ajudaChave: 'ehs_ant_por_mes', render: (l) => mesBR(l.mes) },
-              { chave: 'quase_acidentes', titulo: 'Quase-acidentes', alinhar: 'fim', ajudaChave: 'ehs_ant_quase_acidentes', render: (l) => num(l.quase_acidentes) },
-              { chave: 'dds_sessoes', titulo: 'DDS', alinhar: 'fim', ajudaChave: 'ehs_ant_dds_sessoes', render: (l) => num(l.dds_sessoes) },
-              { chave: 'dds_participantes', titulo: 'Participantes', alinhar: 'fim', ajudaChave: 'ehs_ant_dds_participantes', render: (l) => num(l.dds_participantes) },
+              { chave: 'mes', titulo: 'Mês', ajudaChave: 'ehs.ant.por_mes', render: (l) => mesBR(l.mes) },
+              { chave: 'quase_acidentes', titulo: 'Quase-acidentes', alinhar: 'fim', ajudaChave: 'ehs.ant.quase_acidentes', render: (l) => num(l.quase_acidentes) },
+              { chave: 'dds_sessoes', titulo: 'DDS', alinhar: 'fim', ajudaChave: 'ehs.ant.dds_sessoes', render: (l) => num(l.dds_sessoes) },
+              { chave: 'dds_participantes', titulo: 'Participantes', alinhar: 'fim', ajudaChave: 'ehs.ant.dds_participantes', render: (l) => num(l.dds_participantes) },
             ]}
             linhas={dados!.por_mes}
             chaveLinha={(l) => l.mes}
