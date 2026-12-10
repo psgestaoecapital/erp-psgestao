@@ -41,7 +41,7 @@ type Campanha = {
   id: string; nome: string; cliente_id: string | null; cliente_nome: string | null
   inicio: string | null; fim: string | null; status: string; objetivo: string | null; orcamento: number
   contato: string | null; responsavel_id: string | null; responsavel_nome: string | null
-  n_jobs: number; receita: number; custo: number; resultado: number
+  n_jobs: number; n_pis: number; pi_comissao: number; receita: number; custo: number; resultado: number
 }
 type Cliente = { id: string; nome: string }
 type Pessoa = { id: string; nome: string }
@@ -263,7 +263,14 @@ export default function CampanhasPage() {
                     <tr key={c.id} style={{ borderTop: `1px solid ${BORDA}` }} data-testid={`campanha-${c.id}`}>
                       <Td><strong style={{ color: TEXTO }}>{c.nome}</strong>{c.cliente_nome && <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>{c.cliente_nome}</div>}</Td>
                       <Td>{dataL(c.inicio)} → {dataL(c.fim)}</Td>
-                      <Td>{c.n_jobs}</Td>
+                      <Td>
+                        {c.n_jobs}
+                        {Number(c.n_pis ?? 0) > 0 && (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginLeft: 6 }}>
+                            · {c.n_pis} PI<AjudaCampo chave="pm.campanhas.col_pis" rota={ROTA} />
+                          </span>
+                        )}
+                      </Td>
                       <Td>{brl(Number(c.receita ?? 0))}</Td>
                       <Td>{brl(Number(c.custo ?? 0))}</Td>
                       <Td style={{ fontWeight: 700, color: Number(c.resultado ?? 0) < 0 ? VERMELHO : TEXTO }}>{brl(Number(c.resultado ?? 0))}</Td>
@@ -284,6 +291,7 @@ export default function CampanhasPage() {
         )}
       <p style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 'var(--ps-space-4)', fontStyle: 'italic' }}>
         Receita e custo saem dos <strong>jobs ligados</strong> à campanha (valor do job e custo real/estimado).
+        A receita inclui também a <strong>comissão de agência dos PIs de mídia</strong> ligados à campanha (ligue o PI na tela de Mídia).
         Use <strong>“Ligar jobs”</strong> para incluir ou remover jobs — nenhum job é apagado ao sair da campanha.
       </p>
 
