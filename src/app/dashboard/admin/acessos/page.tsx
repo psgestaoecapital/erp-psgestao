@@ -5,8 +5,9 @@
 import { useEffect, useState, useCallback, type CSSProperties } from "react";
 import { supabase } from "@/lib/supabase";
 import { useCompanyIds } from "@/lib/useCompanyIds";
-import { Users, Building2, Shield, Factory, Clock, Save, ChevronDown, ChevronRight, Crown, Lock, UserPlus, Link2, Plus, Send } from "lucide-react";
+import { Users, Building2, Shield, Factory, Clock, Save, ChevronDown, ChevronRight, Crown, Lock, UserPlus, Plus, Send } from "lucide-react";
 import { textoUltimoEnvio, type UltimoEnvio } from "@/lib/acessos/enviarLink";
+import ProximoPasso from "@/components/acessos/ProximoPasso";
 import NovaEmpresaWizard from "./_components/NovaEmpresaWizard";
 import EquipePsSection from "./_components/EquipePsSection";
 import { SeletorPapelReal, nivelSugerido, type PapelRbac } from "./_components/SeletorPapelReal";
@@ -63,18 +64,9 @@ type Contexto = { empresa: Empresa; areas_contratadas: Area[]; plantas: Planta[]
 type ConvitePendente = { id: string; email: string; created_at: string; expires_at: string | null; invite_code?: string | null; vendedor_codigo?: string | null; papel_slug?: string | null };
 type Envios = { convites_pendentes: ConvitePendente[]; ultimos_envios: Record<string, UltimoEnvio> };
 
-// "Enviar link de acesso" (CEO 29/09): convite pendente → reenvia o convite; tem conta e nunca entrou → convite com
-// link para criar a senha; já entrou → e-mail de criar senha nova. Regra e registro no servidor (/api/acessos/enviar-link).
-async function chamarEnviarLink(companyId: string, alvo: { user_id: string } | { invite_id: string }) {
-  const { data: { session } } = await supabase.auth.getSession();
-  const r = await fetch("/api/acessos/enviar-link", {
-    method: "POST", headers: { "content-type": "application/json", authorization: session ? `Bearer ${session.access_token}` : "" },
-    body: JSON.stringify({ company_id: companyId, ...alvo }),
-  });
-  const j = (await r.json().catch(() => ({}))) as { ok?: boolean; rotulo?: string; destino?: string; enviado_em?: string; por?: string | null; erro?: string; error?: string };
-  return j.ok ? { ok: true as const, t: `${j.rotulo} para ${j.destino}.`, envio: { em: j.enviado_em || new Date().toISOString(), por: j.por ?? null } }
-    : { ok: false as const, t: j.erro || j.error || "Não foi possível enviar." };
-}
+// "Enviar link de acesso" / "Próximo passo": o envio de e-mail (convite ou senha nova) está no componente
+// ProximoPasso (src/components/acessos/ProximoPasso.tsx) e no cliente src/lib/acessos/enviarLinkClient.ts.
+// Regra do que sai para cada situação e o registro ficam no servidor (/api/acessos/enviar-link).
 
 export default function AcessosCascataPage() {
   // Empresa do seletor global do topo (RD-52: Acessos sempre na empresa do contexto, nunca uma stale).
@@ -242,7 +234,8 @@ export default function AcessosCascataPage() {
           </div>
           {addOpen && (
             <AdicionarPessoa areasContratadas={ctx.areas_contratadas} plantas={ctx.plantas} companyId={companyId} papeisRbac={papeisRbac} equipeVend={equipeVend}
-              onClose={() => setAddOpen(false)} onSaved={() => { setAddOpen(false); void carregar(companyId); void carregarEnvios(companyId); }} />
+              pessoas={ctx.pessoas} empresaNome={ctx.empresa.nome_fantasia || ctx.empresa.razao_social || "sua empresa"}
+              onClose={() => setAddOpen(false)} onReload={() => { void carregar(companyId); void carregarEnvios(companyId); }} />
           )}
           {/* Atribuir função em lote (PARTE 2): uma função para várias pessoas de uma vez (reusa a RPC com guarda). */}
           {ctx.pessoas.length > 0 && (
@@ -258,7 +251,7 @@ export default function AcessosCascataPage() {
                 areasContratadas={ctx.areas_contratadas} plantas={ctx.plantas}
                 papeisRbac={papeisRbac} papelAtualSlug={papelAtual[p.user_id] ?? null}
                 equipeVend={equipeVend} categorias={categorias[p.user_id] ?? []}
-                companyId={companyId} onSaved={() => carregar(companyId)}
+                companyId={companyId} empresaNome={ctx.empresa.nome_fantasia || ctx.empresa.razao_social || "sua empresa"} onSaved={() => carregar(companyId)}
                 ultimoEnvio={envios.ultimos_envios[p.user_id]} onEnviado={(e) => registrarEnvio(p.user_id, e)} />
             ))}
           </div>
@@ -269,7 +262,7 @@ export default function AcessosCascataPage() {
               <div style={{ marginTop: 18 }}><Secao icon={<Send size={15} color={GO} />} titulo={`Convites pendentes · ${envios.convites_pendentes.length}`} /></div>
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 {envios.convites_pendentes.map((c) => (
-                  <ConviteRow key={c.id} c={c} companyId={companyId} ultimoEnvio={envios.ultimos_envios[c.id]} equipeVend={equipeVend}
+                  <ConviteRow key={c.id} c={c} companyId={companyId} empresaNome={ctx.empresa.nome_fantasia || ctx.empresa.razao_social || "sua empresa"} ultimoEnvio={envios.ultimos_envios[c.id]} equipeVend={equipeVend}
                     onEnviado={(e) => { registrarEnvio(c.id, e); void carregarEnvios(companyId); }} onTrocado={() => void carregarEnvios(companyId)} />
                 ))}
               </div>
@@ -387,9 +380,9 @@ type MembroVend = { codigo: string; nome: string; cargo: string; superior: strin
 const codigoAtualDe = (equipe: MembroVend[], uid: string) => equipe.find((m) => m.user_id === uid && m.ativo)?.codigo ?? "";
 const veEquipeDe = (equipe: MembroVend[], uid: string) => !!equipe.find((m) => m.user_id === uid && m.ativo)?.ve_equipe;
 
-function PessoaRow({ p, aberto, onToggle, areasContratadas, plantas, papeisRbac, papelAtualSlug, equipeVend, categorias, companyId, onSaved, ultimoEnvio, onEnviado }: {
+function PessoaRow({ p, aberto, onToggle, areasContratadas, plantas, papeisRbac, papelAtualSlug, equipeVend, categorias, companyId, empresaNome, onSaved, ultimoEnvio, onEnviado }: {
   p: Pessoa; aberto: boolean; onToggle: () => void; areasContratadas: Area[]; plantas: Planta[];
-  papeisRbac: PapelRbac[]; papelAtualSlug: string | null; equipeVend: MembroVend[]; categorias: string[]; companyId: string; onSaved: () => void;
+  papeisRbac: PapelRbac[]; papelAtualSlug: string | null; equipeVend: MembroVend[]; categorias: string[]; companyId: string; empresaNome: string; onSaved: () => void;
   ultimoEnvio?: UltimoEnvio; onEnviado: (e: UltimoEnvio) => void;
 }) {
   const [nome, setNome] = useState(p.nome ?? "");
@@ -469,7 +462,7 @@ function PessoaRow({ p, aberto, onToggle, areasContratadas, plantas, papeisRbac,
     onSaved();
   }
   async function removerPessoa() {
-    if (!confirm(`Remover "${p.nome || p.email}" desta empresa?\n\nPerde o acesso a ESTA empresa (continua existindo se estiver em outras). O usuário NAO e apagado.`)) return;
+    if (!confirm(`Para trocar senha, função ou código NÃO precisa excluir: use "Próximo passo" (abaixo) ou "Salvar". Se o problema é o e-mail errado, use "Corrigir e-mail".\n\nRemover "${p.nome || p.email}" desta empresa?\n\nPerde o acesso a ESTA empresa (continua existindo se estiver em outras). O usuário NAO e apagado.`)) return;
     setAcaoBusy(true); setMsg(null);
     const { data, error } = await supabase.rpc("fn_acessos_remover_pessoa", {
       p_company_id: companyId, p_user_id: p.user_id, p_modo: "desvincular",
@@ -479,15 +472,6 @@ function PessoaRow({ p, aberto, onToggle, areasContratadas, plantas, papeisRbac,
     if (error || !res?.ok) { setMsg({ ok: false, t: error?.message || res?.erro || "Falha." }); return; }
     setMsg({ ok: true, t: "Removido da empresa." });
     onSaved();
-  }
-  async function enviarLink() {
-    const acao = p.situacao === "NUNCA_LOGOU" ? "reenviar o convite (com link para criar a senha)" : "enviar o e-mail para criar uma senha nova";
-    if (!confirm(`Enviar link de acesso para ${p.email}?\n\nVai ${acao}.`)) return;
-    setAcaoBusy(true); setMsg(null);
-    const r = await chamarEnviarLink(companyId, { user_id: p.user_id });
-    setAcaoBusy(false);
-    setMsg({ ok: r.ok, t: r.t });
-    if (r.ok) onEnviado(r.envio);
   }
   const toggle = <T,>(set: React.Dispatch<React.SetStateAction<Set<T>>>, v: T) =>
     set((prev) => { const n = new Set(prev); n.has(v) ? n.delete(v) : n.add(v); return n; });
@@ -662,42 +646,32 @@ function PessoaRow({ p, aberto, onToggle, areasContratadas, plantas, papeisRbac,
               style={{ display: "inline-flex", alignItems: "center", gap: 6, background: BG2, color: TX, border: `1px solid ${GO}`, borderRadius: 8, padding: "9px 14px", fontWeight: 700, cursor: acaoBusy ? "default" : "pointer", opacity: acaoBusy ? 0.6 : 1 }}>
               <Crown size={14} color={GO} /> {p.is_master ? "Remover master" : "Tornar master"}
             </button>
-            <button data-testid="enviar-link" disabled={acaoBusy} onClick={() => void enviarLink()}
-              title={p.situacao === "NUNCA_LOGOU" ? "Nunca entrou: reenvia o convite com link para criar a senha" : "Já tem conta: envia o e-mail para criar uma senha nova"}
-              style={{ display: "inline-flex", alignItems: "center", gap: 6, background: BG2, color: TX, border: `1px solid ${GO}`, borderRadius: 8, padding: "9px 14px", fontWeight: 700, cursor: acaoBusy ? "default" : "pointer", opacity: acaoBusy ? 0.6 : 1 }}>
-              <Send size={14} color={GO} /> Enviar link de acesso
-            </button>
             <button disabled={acaoBusy} onClick={() => void removerPessoa()}
               style={{ background: "#fff", color: R, border: `1px solid #E5C2C2`, borderRadius: 8, padding: "9px 14px", fontWeight: 700, cursor: acaoBusy ? "default" : "pointer", opacity: acaoBusy ? 0.6 : 1 }}>
               Excluir
             </button>
             {msg && <span style={{ fontSize: 13, fontWeight: 600, color: msg.ok ? G : R }}>{msg.t}</span>}
           </div>
+
+          {/* "O sistema diz o próximo passo" (CEO 09/12): reenviar acesso com o texto e os botões certos para a
+              situação desta pessoa (nunca entrou → criar senha; já entrou → senha nova; nunca expõe link de recuperação). */}
+          <ProximoPasso companyId={companyId} empresaNome={empresaNome} nome={p.nome} email={p.email}
+            vendedorCodigo={codigoAtual}
+            situacao={{ tipo: "conta", userId: p.user_id, jaEntrou: p.situacao !== "NUNCA_LOGOU" }}
+            ultimoEnvio={ultimoEnvio} onEnviado={onEnviado} onMudou={onSaved} />
         </div>
       )}
     </div>
   );
 }
 
-function ConviteRow({ c, companyId, ultimoEnvio, equipeVend, onEnviado, onTrocado }: { c: ConvitePendente; companyId: string; ultimoEnvio?: UltimoEnvio; equipeVend: MembroVend[]; onEnviado: (e: UltimoEnvio) => void; onTrocado: () => void }) {
-  const [busy, setBusy] = useState(false);
+function ConviteRow({ c, companyId, empresaNome, ultimoEnvio, equipeVend, onEnviado, onTrocado }: { c: ConvitePendente; companyId: string; empresaNome: string; ultimoEnvio?: UltimoEnvio; equipeVend: MembroVend[]; onEnviado: (e: UltimoEnvio) => void; onTrocado: () => void }) {
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const [trocando, setTrocando] = useState(false);
   const expira = c.expires_at ? new Date(c.expires_at) : null;
   const [agora] = useState(() => Date.now());
   const vencido = !!expira && expira.getTime() < agora;
-  const link = typeof window !== "undefined" && c.invite_code ? `${window.location.origin}/convite?code=${c.invite_code}` : "";
-  async function reenviar() {
-    if (!confirm(`Reenviar o convite para ${c.email}?${vencido ? "\n\nO convite está vencido — a validade é renovada por 14 dias." : ""}`)) return;
-    setBusy(true); setMsg(null);
-    const r = await chamarEnviarLink(companyId, { invite_id: c.id });
-    setBusy(false); setMsg({ ok: r.ok, t: r.t });
-    if (r.ok) onEnviado(r.envio);
-  }
-  async function copiarLink() {
-    if (!link) { setMsg({ ok: false, t: "Sem link para copiar." }); return; }
-    try { await navigator.clipboard.writeText(link); setMsg({ ok: true, t: "Link copiado." }); } catch { setMsg({ ok: true, t: link }); }
-  }
+  const link = typeof window !== "undefined" && c.invite_code ? `${window.location.origin}/convite?code=${c.invite_code}` : null;
   async function trocarCodigo(cod: string) {
     setTrocando(true); setMsg(null);
     const { data, error } = await supabase.rpc("fn_acessos_convite_trocar_codigo", { p_invite_id: c.id, p_codigo: cod || null });
@@ -706,33 +680,30 @@ function ConviteRow({ c, companyId, ultimoEnvio, equipeVend, onEnviado, onTrocad
     if (error || !r?.ok) { setMsg({ ok: false, t: r?.erro === "codigo_inexistente" ? "Código não existe nesta empresa." : (error?.message || "Não foi possível trocar o código.") }); return; }
     setMsg({ ok: true, t: cod ? `Código ${cod} ligado ao convite.` : "Código removido do convite." }); onTrocado();
   }
-  const ultimo = textoUltimoEnvio(ultimoEnvio);
   return (
-    <div data-testid={`convite-${c.email}`} style={{ border: `1px dashed ${BD}`, borderRadius: 10, background: BG2, padding: "10px 14px", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-      <div style={{ flex: 1, minWidth: 200 }}>
+    <div data-testid={`convite-${c.email}`} style={{ border: `1px dashed ${BD}`, borderRadius: 10, background: BG2, padding: "10px 14px", display: "flex", flexDirection: "column", gap: 10 }}>
+      <div>
         <div style={{ fontWeight: 700, color: TX, fontSize: 14 }}>{c.email}</div>
         <div style={{ fontSize: 11, color: vencido ? R : TXD }}>
           Convidado em {new Date(c.created_at).toLocaleDateString("pt-BR")}{expira ? ` · ${vencido ? "venceu" : "vale até"} ${expira.toLocaleDateString("pt-BR")}` : ""}
         </div>
-        {c.vendedor_codigo && <div style={{ fontSize: 11.5, color: TX, fontWeight: 600 }}>Vendedor {c.vendedor_codigo} · e-mail enviado · aguardando aceite</div>}
-        {ultimo && <div data-testid="ultimo-envio" style={{ fontSize: 11, color: TXM }}>{ultimo}</div>}
+        {c.vendedor_codigo && <div style={{ fontSize: 11.5, color: TX, fontWeight: 600 }}>Vendedor {c.vendedor_codigo} · aguardando aceite</div>}
       </div>
-      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-        <button data-testid="enviar-link" disabled={busy} onClick={() => void reenviar()}
-          style={{ display: "inline-flex", alignItems: "center", gap: 6, background: BG2, color: TX, border: `1px solid ${GO}`, borderRadius: 8, padding: "8px 12px", fontWeight: 700, cursor: busy ? "default" : "pointer", opacity: busy ? 0.6 : 1 }}>
-          <Send size={14} color={GO} /> {busy ? "Enviando…" : "Reenviar e-mail"}
-        </button>
-        {link && <button type="button" data-testid="convite-copiar" onClick={() => void copiarLink()}
-          style={{ display: "inline-flex", alignItems: "center", gap: 6, background: BG2, color: TX, border: `1px solid ${BD}`, borderRadius: 8, padding: "8px 12px", fontWeight: 600, cursor: "pointer" }}>Copiar link</button>}
-        <label data-ajuda="acessos.vendedor_codigo" style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, color: TXM }}>Trocar código
-          <select data-testid="convite-trocar-codigo" value={c.vendedor_codigo ?? ""} disabled={trocando} onChange={(e) => void trocarCodigo(e.target.value)}
-            style={{ padding: "6px 8px", borderRadius: 8, border: `1px solid ${BD}`, background: BG, color: TX, maxWidth: 180 }}>
-            <option value="">— sem código —</option>
-            {equipeVend.filter((m, i, arr) => arr.findIndex((x) => x.codigo === m.codigo) === i).map((m) => <option key={m.codigo} value={m.codigo}>{m.codigo}{m.nome && !m.nome.endsWith(m.codigo) ? ` · ${m.nome}` : ""}</option>)}
-          </select>
-        </label>
-      </div>
-      {msg && <span style={{ fontSize: 12.5, fontWeight: 600, color: msg.ok ? G : R, width: "100%" }}>{msg.t}</span>}
+
+      {/* "O sistema diz o próximo passo" (SIT 1 — convite pendente): reenviar e-mail, WhatsApp ou copiar o link do convite. */}
+      <ProximoPasso companyId={companyId} empresaNome={empresaNome} nome={null} email={c.email}
+        vendedorCodigo={c.vendedor_codigo ?? null}
+        situacao={{ tipo: "convite", inviteId: c.id, link, validadeAte: c.expires_at ?? null }}
+        ultimoEnvio={ultimoEnvio} onEnviado={onEnviado} onMudou={onTrocado} />
+
+      <label data-ajuda="acessos.vendedor_codigo" style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, color: TXM }}>Trocar código
+        <select data-testid="convite-trocar-codigo" value={c.vendedor_codigo ?? ""} disabled={trocando} onChange={(e) => void trocarCodigo(e.target.value)}
+          style={{ padding: "6px 8px", borderRadius: 8, border: `1px solid ${BD}`, background: BG, color: TX, maxWidth: 180 }}>
+          <option value="">— sem código —</option>
+          {equipeVend.filter((m, i, arr) => arr.findIndex((x) => x.codigo === m.codigo) === i).map((m) => <option key={m.codigo} value={m.codigo}>{m.codigo}{m.nome && !m.nome.endsWith(m.codigo) ? ` · ${m.nome}` : ""}</option>)}
+        </select>
+      </label>
+      {msg && <span style={{ fontSize: 12.5, fontWeight: 600, color: msg.ok ? G : R }}>{msg.t}</span>}
     </div>
   );
 }
@@ -747,8 +718,8 @@ const PAPEIS_GESTAO: { v: string; l: string }[] = [
 
 // GAP 1 · incluir pessoa nova (genérico p/ qualquer empresa/áreas). Vincula direto se o e-mail já
 // existe; senão gera convite por link. Backend: fn_acessos_convidar_pessoa (guards no servidor).
-function AdicionarPessoa({ areasContratadas, plantas, companyId, papeisRbac, equipeVend, onClose, onSaved }: {
-  areasContratadas: Area[]; plantas: Planta[]; companyId: string; papeisRbac: PapelRbac[]; equipeVend: MembroVend[]; onClose: () => void; onSaved: () => void;
+function AdicionarPessoa({ areasContratadas, plantas, companyId, pessoas, empresaNome, papeisRbac, equipeVend, onClose, onReload }: {
+  areasContratadas: Area[]; plantas: Planta[]; companyId: string; pessoas: Pessoa[]; empresaNome: string; papeisRbac: PapelRbac[]; equipeVend: MembroVend[]; onClose: () => void; onReload: () => void;
 }) {
   const [email, setEmail] = useState("");
   const [nome, setNome] = useState("");
@@ -775,7 +746,12 @@ function AdicionarPessoa({ areasContratadas, plantas, companyId, papeisRbac, equ
   const [fim, setFim] = useState("");
   const [salvando, setSalvando] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
-  const [link, setLink] = useState<string | null>(null);
+  // O resultado do "Adicionar": vira o cartão "Próximo passo" (SIT 1 convite / SIT 2-3 conta já existente).
+  const [resultado, setResultado] = useState<
+    | { tipo: "convite"; email: string; nome: string | null; inviteId: string; link: string | null; validadeAte: string | null }
+    | { tipo: "vinculado"; email: string; nome: string | null; userId: string; vendedorCodigo: string | null }
+    | null
+  >(null);
   const toggle = <T,>(set: React.Dispatch<React.SetStateAction<Set<T>>>, v: T) =>
     set((prev) => { const n = new Set(prev); n.has(v) ? n.delete(v) : n.add(v); return n; });
 
@@ -785,7 +761,7 @@ function AdicionarPessoa({ areasContratadas, plantas, companyId, papeisRbac, equ
     if (funcaoObrigatoria && !papelSlug) { setMsg({ ok: false, t: "Escolha a Função (obrigatória nesta vertical) — é ela que define o que a pessoa vê." }); return; }
     // Um passo: Vendedor Comercial exige o código já aqui (nada de "escolha depois").
     if (ehVendedor && !codigoVend) { setMsg({ ok: false, t: "Escolha o código do vendedor: sem ele o painel não sabe qual carteira mostrar." }); return; }
-    setSalvando(true); setMsg(null); setLink(null);
+    setSalvando(true); setMsg(null); setResultado(null);
     const horario = (dias.size || ini || fim)
       ? { dias_semana: Array.from(dias).sort(), hora_inicio: ini || null, hora_fim: fim || null, timezone: "America/Sao_Paulo", ativo: true }
       : null;
@@ -805,25 +781,37 @@ function AdicionarPessoa({ areasContratadas, plantas, companyId, papeisRbac, equ
       if (papelSlug && uid) {
         const { data: pd, error: pe } = await supabase.rpc("fn_acessos_definir_papel_rbac", { p_company_id: companyId, p_user_id: uid, p_papel_slug: papelSlug });
         const pr = pd as { ok?: boolean; erro?: string } | null;
-        if (pe || !pr?.ok) { setMsg({ ok: false, t: `Pessoa vinculada, mas a função não foi aplicada: ${pe?.message || pr?.erro || "falha"}. Abra a pessoa na lista e salve a função.` }); onSaved(); return; }
+        if (pe || !pr?.ok) { setMsg({ ok: false, t: `Pessoa vinculada, mas a função não foi aplicada: ${pe?.message || pr?.erro || "falha"}. Abra a pessoa na lista e salve a função.` }); onReload(); return; }
       }
       let tCod = "";
       if (ehVendedor && codigoVend && uid) {
         const { data: cd, error: ce } = await supabase.rpc("fn_com_vendedor_acesso_salvar", { p_company_id: companyId, p_codigo: codigoVend, p_user_id: uid });
         const cr = cd as { ok?: boolean; erro?: string } | null;
-        if (ce || !cr?.ok) { setMsg({ ok: false, t: `Pessoa vinculada e função aplicada, mas o código ${codigoVend} não ligou: ${ce?.message || cr?.erro || "falha"}. Ligue em Administração › Vendedores.` }); onSaved(); return; }
+        if (ce || !cr?.ok) { setMsg({ ok: false, t: `Pessoa vinculada e função aplicada, mas o código ${codigoVend} não ligou: ${ce?.message || cr?.erro || "falha"}. Ligue em Administração › Vendedores.` }); onReload(); return; }
         tCod = ` Código ${codigoVend} ligado.`;
       }
-      setMsg({ ok: true, t: `Pronto: ${nome || email} já acessa como ${ehVendedor ? `vendedor ${codigoVend}` : "usuário"}.${papelSlug ? " Função aplicada." : ""}${tCod}` });
-      onSaved();
+      // acao='vinculado' = a pessoa JÁ TEM conta (o furo do caso Frioeste: a tela não dizia nada). Mostra o próximo passo.
+      setMsg({ ok: true, t: `Pronto: ${nome || email} já está nesta empresa${ehVendedor ? ` como vendedor ${codigoVend}` : ""}.${papelSlug ? " Função aplicada." : ""}${tCod} Veja o próximo passo abaixo.` });
+      setResultado({ tipo: "vinculado", email, nome: nome || null, userId: uid || "", vendedorCodigo: ehVendedor ? codigoVend : null });
+      onReload();
     } else {
       // Convite: papel e código ficam guardados no convite e são aplicados SOZINHOS ao aceitar (um passo).
       const full = origin + (res.link || "");
       const aplica = ehVendedor ? ` A função e o código ${codigoVend} são aplicados sozinhos quando a pessoa aceitar.` : (papelSlug ? " A função é aplicada sozinha quando a pessoa aceitar." : "");
-      setMsg({ ok: true, t: (res.email_enviado
-        ? `Convite enviado para ${email}. O link também está aqui — pode copiar ou mandar no WhatsApp.`
-        : "Convite criado. O e-mail não saiu (provedor não configurado) — copie o link ou mande no WhatsApp.") + aplica });
-      setLink(full);
+      // chamado #14622: o banco reaproveita o convite pendente do mesmo e-mail (não cria outro) e devolve
+      // acao = 'convite_reenviado' — a tela diz isso, em vez de parecer que nasceu um convite novo.
+      const r2 = res as { invite_id?: string; validade_ate?: string; outros_pendentes?: number };
+      const reenviado = res.acao === "convite_reenviado";
+      const sobra = reenviado && (r2.outros_pendentes ?? 0) > 0
+        ? ` Há ${r2.outros_pendentes} convite(s) antigo(s) repetido(s) para este e-mail na lista abaixo — cancele-os.` : "";
+      setMsg({ ok: true, t: (reenviado
+        ? `Já havia um convite pendente para ${email}: renovamos a validade por 14 dias, atualizamos as áreas e a função e ${res.email_enviado ? "reenviamos o e-mail" : "o e-mail não saiu (provedor não configurado)"}. O link continua o mesmo.`
+        : res.email_enviado
+          ? `Convite enviado para ${email}.`
+          : "Convite criado. O e-mail não saiu (provedor não configurado).") + aplica + sobra });
+      setResultado({ tipo: "convite", email, nome: nome || null, inviteId: r2.invite_id || "", link: full, validadeAte: r2.validade_ate || new Date(Date.now() + 14 * 86400000).toISOString() });
+      // a lista "Convites pendentes" recarrega na hora (antes só recarregava no vínculo direto — o convite não aparecia)
+      onReload();
     }
   }
 
@@ -924,16 +912,20 @@ function AdicionarPessoa({ areasContratadas, plantas, companyId, papeisRbac, equ
         <button onClick={onClose} style={{ background: "none", border: `1px solid ${BD}`, borderRadius: 8, padding: "9px 16px", color: TXM, cursor: "pointer", fontWeight: 600 }}>Cancelar</button>
         {msg && <span style={{ fontSize: 13, fontWeight: 600, color: msg.ok ? G : R }}>{msg.t}</span>}
       </div>
-      {link && (
-        <div style={{ display: "flex", alignItems: "center", gap: 8, background: BG3, border: `1px solid ${BD}`, borderRadius: 8, padding: "10px 12px", flexWrap: "wrap" }}>
-          <Link2 size={15} color={GO} />
-          <input readOnly value={link} onFocus={(e) => e.currentTarget.select()} style={{ ...inp, flex: 1, minWidth: 220, fontSize: 12 }} />
-          <button onClick={() => { if (typeof navigator !== "undefined" && navigator.clipboard) void navigator.clipboard.writeText(link); }}
-            style={{ background: GO, color: "#fff", border: "none", borderRadius: 8, padding: "8px 14px", fontWeight: 700, cursor: "pointer", fontSize: 12 }}>Copiar</button>
-          <a href={`https://wa.me/?text=${encodeURIComponent(`Seu acesso ao PS Gestão: ${link}`)}`} target="_blank" rel="noreferrer"
-            style={{ background: BG2, color: TX, border: `1px solid ${BD}`, borderRadius: 8, padding: "8px 14px", fontWeight: 700, cursor: "pointer", fontSize: 12, textDecoration: "none" }}>WhatsApp</a>
-        </div>
-      )}
+      {/* "O sistema diz o próximo passo" (CEO 09/12): logo depois de adicionar, a tela diz o que fazer agora.
+          Convite → SIT 1 (falta aceitar). Pessoa que já tinha conta (acao='vinculado') → SIT 2 (nunca entrou,
+          precisa criar senha) ou SIT 3 (já entrou, só religar / mandar senha nova). jaEntrou vem da lista recém-recarregada. */}
+      {resultado && (resultado.tipo === "convite" ? (
+        <ProximoPasso companyId={companyId} empresaNome={empresaNome} nome={resultado.nome} email={resultado.email}
+          situacao={{ tipo: "convite", inviteId: resultado.inviteId, link: resultado.link, validadeAte: resultado.validadeAte }} onMudou={onReload} />
+      ) : (() => {
+        const pes = pessoas.find((x) => x.email.toLowerCase() === resultado.email.toLowerCase());
+        return (
+          <ProximoPasso companyId={companyId} empresaNome={empresaNome} nome={resultado.nome ?? pes?.nome ?? null} email={resultado.email}
+            vendedorCodigo={resultado.vendedorCodigo}
+            situacao={{ tipo: "conta", userId: pes?.user_id ?? resultado.userId, jaEntrou: pes ? pes.situacao !== "NUNCA_LOGOU" : true }} onMudou={onReload} />
+        );
+      })())}
     </div>
   );
 }

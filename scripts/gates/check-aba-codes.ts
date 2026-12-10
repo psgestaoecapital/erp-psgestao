@@ -198,11 +198,13 @@ async function main() {
   const ordem = ['card-agora-', 'card-entregue-', 'card-teste-', 'card-fila-'].map((k) => painel.indexOf(k))
   ok(ordem.every((i, k) => i > 0 && (k === 0 || i > ordem[k - 1])), 'cartão na ordem: trabalhando agora, entregue 24 h, em teste, fila')
   ok(/grid-cols-1 md:grid-cols-2/.test(painel), 'grade de 2 colunas (1 no celular)')
+  // Aba Codes REMOVIDA (CEO 10/12): a Central não renderiza mais PainelCodes; a rota /dashboard/dev/codes redireciona
+  // para /dashboard/dev. O componente PainelCodes.tsx segue existindo (conferido acima e pelos gates do Canal PS).
   const dev = ler('src/app/dashboard/dev/page.tsx')
-  ok(/import PainelCodes from '@\/components\/dev\/PainelCodes'/.test(dev) && /view==='codes' && <div style=\{\{ padding:16 \}\}><PainelCodes\/>/.test(dev),
-    'aba Codes dentro da Central de Desenvolvimento (não é tela solta)')
-  ok(existsSync('src/app/dashboard/dev/codes/page.tsx') && /export \{ default \} from '\.\.\/page'/.test(ler('src/app/dashboard/dev/codes/page.tsx')),
-    'rota /dashboard/dev/codes é a mesma Central')
+  ok(!/PainelCodes/.test(dev) && !/view==='codes'/.test(dev),
+    'aba Codes removida da Central: page.tsx não importa nem renderiza PainelCodes')
+  ok(existsSync('src/app/dashboard/dev/codes/page.tsx') && /redirect\('\/dashboard\/dev'\)/.test(ler('src/app/dashboard/dev/codes/page.tsx')),
+    'rota /dashboard/dev/codes redireciona para a Central')
   ok(/Code: <nome da rotina>/.test(ler('AGENTS.md')), 'AGENTS.md: toda PR leva a linha "Code: <nome da rotina>"')
 
   // (6) topo da aba (CEO 08/10): faixa da esteira e resumo por Code — RD-83

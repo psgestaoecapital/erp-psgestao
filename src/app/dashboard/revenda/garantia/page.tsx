@@ -47,6 +47,9 @@ function Inner() {
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
   const [erro, setErro] = useState<string | null>(null)
+  // RD-106: o motivo/descrição do acionamento é coletado num modal do kit — nunca window.prompt do navegador.
+  const [acionarAlvo, setAcionarAlvo] = useState<Gar | null>(null)
+  const [acionarDesc, setAcionarDesc] = useState('')
 
   async function userId() { const { data: { session } } = await supabase.auth.getSession(); return session?.user?.id ?? null }
 
@@ -82,14 +85,18 @@ function Inner() {
     setMsg('Garantia registrada.'); setNova({ venda_id: '', prazo: '', km: '', termo: '' }); void carregar()
   }
 
-  async function acionar(g: Gar) {
-    const desc = window.prompt('Descreva o problema do acionamento (abre uma OS de preparação):', '')
-    if (desc === null) return
+  function abrirAcionar(g: Gar) { setErro(null); setAcionarDesc(''); setAcionarAlvo(g) }
+
+  async function confirmarAcionar() {
+    const g = acionarAlvo
+    if (!g) return
+    const desc = acionarDesc.trim()
     setBusy(true); setErro(null)
     const { data } = await supabase.rpc('fn_veic_garantia_acionar', { p_garantia_id: g.id, p_descricao: desc || null, p_user: await userId() })
     setBusy(false)
     const r = data as { ok?: boolean; erro?: string; numero?: string } | null
     if (!r?.ok) { setErro(r?.erro || 'Falha ao acionar a garantia.'); return }
+    setAcionarAlvo(null); setAcionarDesc('')
     setMsg(`Acionamento aberto — OS ${r.numero}. O custo entra na conta do veículo.`); void carregar()
   }
 
@@ -174,13 +181,51 @@ function Inner() {
                   <td style={{ padding: '5px 6px', color: g.provisao_ativa ? C.esp : C.espL }}>{g.provisao_ativa ? brl(g.provisao_valor) : 'não provisiona'}</td>
                   <td style={{ padding: '5px 6px' }}>{g.acionamentos}</td>
                   <td style={{ padding: '5px 6px', color: g.custo_acionamentos > 0 ? C.red : C.espL }}>{g.custo_acionamentos > 0 ? brl(g.custo_acionamentos) : '—'}</td>
-                  <td style={{ padding: '5px 6px' }}><button disabled={busy} onClick={() => void acionar(g)} style={{ border: `1px solid ${C.gold}`, background: C.white, color: C.gold, borderRadius: 7, padding: '4px 10px', cursor: 'pointer', fontSize: 11.5, fontWeight: 700 }}>acionar</button></td>
+                  <td style={{ padding: '5px 6px' }}><button disabled={busy} onClick={() => abrirAcionar(g)} style={{ border: `1px solid ${C.gold}`, background: C.white, color: C.gold, borderRadius: 7, padding: '4px 10px', cursor: 'pointer', fontSize: 11.5, fontWeight: 700 }}>acionar</button></td>
                 </tr>
               ))}</tbody>
             </table>
           </div>
         )}
       </div>
+
+      {/* Acionar garantia — motivo coletado em MODAL do kit (RD-106, sem window.prompt do navegador) */}
+      {acionarAlvo && (
+        <Modal titulo="Acionar garantia" onClose={() => { setAcionarAlvo(null); setAcionarDesc('') }}>
+          <div style={{ fontSize: 13, color: C.espM, marginBottom: 10 }}>
+            Abre uma OS de preparação para {[acionarAlvo.marca, acionarAlvo.modelo].filter(Boolean).join(' ') || 'o veículo'}
+            {acionarAlvo.cliente_nome ? ` · ${acionarAlvo.cliente_nome}` : ''}. O custo volta ao veículo e ao lucro real da venda.
+          </div>
+          <label style={{ display: 'block', fontSize: 11, color: C.espM, marginBottom: 6 }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center' }}>Problema do acionamento<AjudaCampo chave="revenda.garantia.acionar_descricao" rota={ROTA} /></span>
+            <textarea value={acionarDesc} onChange={(e) => setAcionarDesc(e.target.value)} rows={3} autoFocus
+              placeholder="Descreva o problema (opcional)…"
+              style={{ ...inp, display: 'block', width: '100%', boxSizing: 'border-box', resize: 'vertical', fontFamily: 'inherit', minHeight: 72, marginTop: 6 }} />
+          </label>
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
+            <button onClick={() => { setAcionarAlvo(null); setAcionarDesc('') }} style={btnGhost}>Voltar</button>
+            <button disabled={busy} onClick={() => void confirmarAcionar()} style={btnGold}>Acionar garantia</button>
+          </div>
+        </Modal>
+      )}
     </div>
   )
 }
+
+// Modal do kit (padrão da tela de Vendas): NÃO fecha no clique-fora, só pelo X/Voltar; em tela pequena vira painel inferior.
+function Modal({ titulo, children, onClose }: { titulo: string; children: React.ReactNode; onClose: () => void }) {
+  return (
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50, padding: 16 }}>
+      <div onClick={(e) => e.stopPropagation()} style={{ background: C.white, width: '100%', maxWidth: 520, borderRadius: 16, padding: 18, maxHeight: '88vh', overflow: 'auto', boxShadow: '0 20px 60px rgba(0,0,0,0.25)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+          <div style={{ fontWeight: 700, fontSize: 16 }}>{titulo}</div>
+          <button onClick={onClose} aria-label="Fechar" style={{ ...btnGhost, padding: '4px 10px' }}>✕</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  )
+}
+
+const btnGold: React.CSSProperties = { padding: '8px 14px', border: 'none', borderRadius: 8, background: C.gold, color: C.white, fontWeight: 700, cursor: 'pointer', fontSize: 13 }
+const btnGhost: React.CSSProperties = { padding: '8px 12px', border: `1px solid ${C.border}`, borderRadius: 8, background: C.white, color: C.gold, cursor: 'pointer', fontSize: 13 }

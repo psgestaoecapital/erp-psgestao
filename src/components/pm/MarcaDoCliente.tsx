@@ -3,8 +3,9 @@
 // P&M · Kit da marca do cliente (PRIORIDADE 01/07 · fatia 2 — UI). Aba "Marca" no cadastro do cliente da P&M
 // (tela de Produção). Fonte única de identidade da marca usada por criação, legenda e revisão das peças:
 // tom de voz, cores, fontes, termos proibidos/obrigatórios e exemplos aprovados (links).
-// Dados pela fundação (migration 20261201150045): fn_agency_marca_ler / fn_agency_marca_salvar (SECURITY DEFINER,
-// RLS por company_id). Upload de arquivos de logo vem na fatia seguinte. RD-95 ("?" por campo) / RD-106 (tokens).
+// Dados pela fundação (migration 20261201160145): fn_agency_marca_ler / fn_agency_marca_salvar (SECURITY DEFINER,
+// RLS por company_id). Logos entram como lista {nome, url} (referência ao arquivo na nuvem do cliente); o upload
+// do arquivo em si fica para uma fatia seguinte. RD-95 ("?" por campo) / RD-106 (tokens).
 
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
@@ -16,6 +17,7 @@ const MUT = 'var(--ps-texto-suave)', VERDE = 'var(--ps-verde)', VERM = 'var(--ps
 
 type Cor = { nome: string; hex: string }
 type Fonte = { nome: string; uso: string }
+type Logo = { nome: string; url: string }
 type Exemplo = { titulo: string; url: string }
 
 const ROTA = '/dashboard/producao'
@@ -28,6 +30,7 @@ export function MarcaDoCliente({ clienteId }: { clienteId: string }) {
   const [tomDeVoz, setTomDeVoz] = useState('')
   const [cores, setCores] = useState<Cor[]>([])
   const [fontes, setFontes] = useState<Fonte[]>([])
+  const [logos, setLogos] = useState<Logo[]>([])
   const [proibidos, setProibidos] = useState('')   // um termo por linha
   const [obrigatorios, setObrigatorios] = useState('')
   const [exemplos, setExemplos] = useState<Exemplo[]>([])
@@ -44,6 +47,7 @@ export function MarcaDoCliente({ clienteId }: { clienteId: string }) {
     setTomDeVoz((d.tom_de_voz as string) || '')
     setCores(Array.isArray(d.cores) ? (d.cores as Cor[]) : [])
     setFontes(Array.isArray(d.fontes) ? (d.fontes as Fonte[]) : [])
+    setLogos(Array.isArray(d.logos) ? (d.logos as Logo[]) : [])
     setProibidos(Array.isArray(d.termos_proibidos) ? (d.termos_proibidos as string[]).join('\n') : '')
     setObrigatorios(Array.isArray(d.termos_obrigatorios) ? (d.termos_obrigatorios as string[]).join('\n') : '')
     setExemplos(Array.isArray(d.exemplos_aprovados) ? (d.exemplos_aprovados as Exemplo[]) : [])
@@ -62,7 +66,7 @@ export function MarcaDoCliente({ clienteId }: { clienteId: string }) {
       p_tom_de_voz: tomDeVoz,
       p_cores: cores.filter((c) => (c.nome || c.hex)),
       p_fontes: fontes.filter((f) => (f.nome || f.uso)),
-      p_logos: [],
+      p_logos: logos.filter((l) => (l.nome || l.url)),
       p_termos_proibidos: linhasParaLista(proibidos),
       p_termos_obrigatorios: linhasParaLista(obrigatorios),
       p_exemplos_aprovados: exemplos.filter((e) => (e.titulo || e.url)),
@@ -125,6 +129,23 @@ export function MarcaDoCliente({ clienteId }: { clienteId: string }) {
             </div>
           ))}
           <button type="button" onClick={() => setFontes([...fontes, { nome: '', uso: '' }])} style={btnAdd}>+ Adicionar fonte</button>
+        </div>
+      </div>
+
+      {/* Logos (req 4b6149b2): lista de {nome, url} — o arquivo vive na nuvem do cliente, aqui fica a referência */}
+      <div style={bloco} data-ajuda="pm.marca.logos">
+        <span style={lbl}>Logos<AjudaCampo chave="pm.marca.logos" rota={ROTA} /></span>
+        <div style={{ display: 'grid', gap: 8 }}>
+          {logos.map((l, i) => (
+            <div key={i} style={linha}>
+              <input value={l.nome} onChange={(e) => setLogos(logos.map((x, j) => j === i ? { ...x, nome: e.target.value } : x))}
+                placeholder="Nome (ex.: Logo principal)" style={inp} />
+              <input value={l.url} onChange={(e) => setLogos(logos.map((x, j) => j === i ? { ...x, url: e.target.value } : x))}
+                placeholder="https://…" style={inp} />
+              <button type="button" onClick={() => setLogos(logos.filter((_, j) => j !== i))} style={btnRemover} aria-label="Remover logo">×</button>
+            </div>
+          ))}
+          <button type="button" onClick={() => setLogos([...logos, { nome: '', url: '' }])} style={btnAdd}>+ Adicionar logo</button>
         </div>
       </div>
 

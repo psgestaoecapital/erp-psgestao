@@ -359,6 +359,19 @@ export default function ContratosPage() {
           ]}
         />
 
+        {/* tela 102 · req 724550c6 — fronteira P&M × GE na tela de Fees (mesmo padrão de #8214/#8223):
+            a tela diz o que é produção (P&M) e o que é faturamento/cobrança (GE), para não confundir o
+            fee (contrato recorrente na GE) com a produção que ele paga. Nenhum número muda nem o dinheiro
+            se move aqui. RD-106: tinta do token sobre a superfície, sem hex. RD-95: "?" com texto do banco. */}
+        <div style={{ margin: '0 0 12px', border: `1px solid ${BORDA}`, borderLeft: `3px solid ${DOURADO}`, borderRadius: 'var(--ps-raio-cartao, 12px)', background: 'var(--ps-superficie)', padding: '10px 12px' }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: 'var(--ps-texto)', marginBottom: 2 }}>
+            O fee é da GE; a produção é da P&M<AjudaCampo chave="pm.contratos.fronteira_ge" />
+          </div>
+          <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>
+            O <strong>fee</strong> (contrato recorrente e a <strong>cobrança</strong> ao cliente) nasce e é faturado na <strong>Gestão Empresarial</strong>. Aqui na P&M você acompanha a <strong>produção</strong> de cada fee — Briefing → Planejamento do mês → Jobs, contratado × realizado. O MRR mostrado é o valor do contrato na GE (leitura), não é cobrado por esta tela.
+          </div>
+        </div>
+
         {/* tela 124 · req 2f0014b0 · Modelo pronto de contrato escolhido na Cobrança: ponto de partida read-only com as
             cláusulas prontas (o dado CARREGA para cá) + atalho para elaborar o contrato na Gestão Empresarial. Como o
             contrato de fee nasce na GE, o modelo não cria nada aqui — ele mostra o que copiar. Dispensável (X). RD-106:
@@ -672,6 +685,8 @@ function EscopoModal({ contrato, servicos, onClose, onChanged, onToast }: { cont
   // valor_unitario é relido do item e reenviado para NÃO zerar o valor extraído do contrato (a RPC grava NULL
   // quando a chave não vem no payload). RLS do item já restringe por company_id.
   const [editId, setEditId] = useState<string | null>(null); const [valorUnit, setValorUnit] = useState('')
+  // RD-106: confirmação de exclusão por modal do kit (nada de window.confirm). Guarda o item a excluir.
+  const [confirmarItem, setConfirmarItem] = useState<string | null>(null)
 
   const load = async () => {
     setLoading(true)
@@ -702,8 +717,11 @@ function EscopoModal({ contrato, servicos, onClose, onChanged, onToast }: { cont
     setEditId(null); setValorUnit('')
     setNovo({ servico_id: '', tipo_servico: '', quantidade_contratada: '', unidade: '', periodicidade: 'mensal' }); onToast(eraEdicao ? 'Item ALTERADO.' : 'Item adicionado.'); void load(); onChanged()
   }
-  async function excluir(item_id: string) {
-    if (!confirm('Excluir este item do escopo?\n\nEle sai da lista e fica o registro de quem e quando (auditoria). Dá para desfazer.')) return
+  // O botão "excluir" só abre o modal de confirmação; a exclusão de fato (com desfazer) roda ao confirmar.
+  // Mesmo padrão aprovado em pm/comissao (RD-106: sem window.confirm/alert/prompt).
+  function excluir(item_id: string) { setConfirmarItem(item_id) }
+  async function confirmarExclusao(item_id: string) {
+    setConfirmarItem(null)
     const { data: { user } } = await supabase.auth.getUser()
     const { data } = await supabase.rpc('fn_agency_contrato_item_excluir', { p_item_id: item_id, p_user: user?.id ?? null })
     if ((data as { ok?: boolean } | null)?.ok) { setDesfazer(item_id); onToast('Item EXCLUÍDO.'); void load(); onChanged() }
@@ -800,6 +818,17 @@ function EscopoModal({ contrato, servicos, onClose, onChanged, onToast }: { cont
           <AjudaCampo chave="pm.contratos.escopo_adicionar" alinhar="fim" />
         </div>
       </div>
+      {confirmarItem && (
+        <Modal titulo="Excluir item do escopo" onClose={() => setConfirmarItem(null)}>
+          <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, margin: 0 }}>
+            O item sai da lista e fica o registro de quem excluiu e quando (auditoria). Dá para desfazer logo depois.
+          </p>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
+            <button onClick={() => setConfirmarItem(null)} style={btnSec}>Cancelar</button>
+            <button onClick={() => void confirmarExclusao(confirmarItem)} data-testid="contrato-escopo-excluir-confirmar" style={{ ...btnOk, border: 'none', background: RED, color: 'var(--ps-superficie)', fontWeight: 700 }}>Excluir item</button>
+          </div>
+        </Modal>
+      )}
     </Modal>
   )
 }
