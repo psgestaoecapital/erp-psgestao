@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { NotaMaturidadePainel } from './NotaMaturidadePainel'
 import { IndicadoresAntecedentesPainel } from './IndicadoresAntecedentesPainel'
 
 const C = {
@@ -261,6 +262,8 @@ export default function CockpitSstPage() {
             </div>
           </>
         )}
+
+        {alvo && <NotaMaturidadePainel empresaId={alvo} />}
 
         <IndicadoresAntecedentesPainel empresaId={alvo} />
       </div>
