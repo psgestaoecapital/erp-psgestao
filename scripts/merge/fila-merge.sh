@@ -1128,7 +1128,7 @@ if [ "$FILA_INATIVA_DIAS" -gt 0 ] 2> /dev/null && [ -n "$CACHE" ]; then
     n=$(jq -r .number <<< "$linha")
     [ "$(date -u -d "$(jq -r .created_at <<< "$linha")" +%s 2> /dev/null || echo "$agora_ep")" -lt "$limite_ep" ] || continue
     jq -e '(.labels | map(.name) | index("conserto-main")) != null or (((.title // "") + " " + (.body // "")) | test("RD-?107|RADAR"; "i")) or ((.title // "") | test("\\bNR-?[0-9]|e-?Social|NF-?e|NFS-?e|NFC-?e|SPED|Reforma"; "i"))' <<< "$linha" > /dev/null 2>&1 && continue
-    grep -qw "$n" <<< "${FILA_FRENTE:-6453 7421 7497 7535 7537 7538 7542}" && continue
+    grep -qw "$n" <<< "${FILA_FRENTE:-8280 8284 8286 8281 6453 7421 7497 7535 7537 7538 7542}" && continue
     ativa_ate=$(cache_ler "ativ-$n" || true)
     [ -n "$ativa_ate" ] && [ "$ativa_ate" -gt "$agora_ep" ] 2> /dev/null && continue
     fp="$(jq -r '.updated_at + "|" + .head.sha' <<< "$linha")|$estado_main_fp"
@@ -1184,7 +1184,8 @@ fila=$(while read -r linha; do
 # = regra que não existe" (lição da esteira). Desligar: FILA_RD107=0.
 FILA_RD107=${FILA_RD107:-1}
 _rd107=''; [ "$FILA_RD107" = 1 ] && for rn in $fila; do jq -e --argjson rn "$rn" 'select(.number==$rn) | ((.title // "") + " " + (.body // "")) | test("RD-?107|RADAR"; "i")' "$TMPF/lista" >/dev/null 2>&1 && _rd107="$_rd107 $rn"; done
-FILA_FRENTE=${FILA_FRENTE:-'6453 7421 7497 7535 7537 7538 7542'}
+# CHAMADOS DA AGÊNCIA PILOTO P&M NA FRENTE (CEO 10/12 06:47): #8280 (#14617), #8284 (#14616/#14618), #8286 (#14613), #8281 (#14622).
+FILA_FRENTE=${FILA_FRENTE:-'8280 8284 8286 8281 6453 7421 7497 7535 7537 7538 7542'}
 _frente=''; for f in $FILA_FRENTE; do grep -qw "$f" <<< "$fila" && ! grep -qw "$f" <<< "$_rd107" && _frente="$_frente $f"; done
 _hub=''; for hn in $fila; do grep -qw "$hn" <<< "$_rd107" && continue; grep -qw "$hn" <<< "$_frente" && continue; jq -e --argjson hn "$hn" 'select(.number==$hn)|.labels|map(.name)|index("hub")' "$TMPF/lista" >/dev/null 2>&1 && _hub="$_hub $hn"; done
 # Prioridade SEM bypass (CEO 29/11 07:56, FOCO P&M — "veja por que a esteira está vazia"): a label 'prioridade' coloca a
