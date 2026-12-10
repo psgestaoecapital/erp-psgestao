@@ -44,7 +44,23 @@ aplica() {
 if [ -n "$SCHEMA_SQL" ]; then
   [ -f "$SCHEMA_SQL" ] || { resumo "❌ dump de esquema não encontrado: $SCHEMA_SQL"; exit 1; }
   echo "restaurando esquema de produção (tolerante): $SCHEMA_SQL"
-  aplica "$SCHEMA_SQL" "restaurar esquema" 0 || true
+  # O `supabase db dump` comenta só a 1ª linha de `COMMENT ON EXTENSION` (sed '-- &'); comentário de extensão em várias
+  # linhas (o do pg_cron em prod) vaza o resto do literal como SQL e dessincroniza as aspas do arquivo inteiro — nada do
+  # public é criado (CEO 10/12, run 48464608829). Remove o comentário de extensão órfão inteiro antes de restaurar.
+  limpo=$(mktemp); restlog=$(mktemp)
+  awk -v q="'" 'pula { if ($0 ~ q";[[:space:]]*$") pula = 0; next }
+    /^-- COMMENT ON EXTENSION / { if ($0 !~ q";[[:space:]]*$") pula = 1; next } { print }' "$SCHEMA_SQL" > "$limpo"
+  psql "$PGURL" --no-psqlrc -q -f "$limpo" > "$restlog" 2>&1 || true
+  # GUARDA: sem o esquema de produção, a prova não prova nada — falha de infra da prova, não da migration.
+  conf=$(psql "$PGURL" --no-psqlrc -tA -c "SELECT (SELECT count(*) FROM information_schema.tables WHERE table_schema='public') >= 100 AND to_regclass('public.module_catalog') IS NOT NULL" 2>&1)
+  if [ "$conf" != t ]; then
+    echo "::warning::prova INCONCLUSIVA — o esquema de produção não foi restaurado no Postgres efêmero (falha de infra da prova, não da migration)"
+    resumo "⚠️ prova INCONCLUSIVA — esquema de produção não restaurado (falha de infra da prova, não da migration)"
+    resumo '```'
+    grep -iE 'erro|error|fatal' "$restlog" | tail -15
+    resumo '```'
+    exit 0
+  fi
 fi
 
 # 2) migrations novas da PR.

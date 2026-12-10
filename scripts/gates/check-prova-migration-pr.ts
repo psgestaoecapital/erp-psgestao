@@ -46,6 +46,11 @@ ok(existsSync(script), 'scripts/ci/prova-migration-aplicar.sh existe')
 const sh = existsSync(script) ? readFileSync(script, 'utf8') : ''
 ok(/ON_ERROR_STOP=1/.test(sh), 'o script aplica as migrations com ON_ERROR_STOP=1')
 ok(/GITHUB_STEP_SUMMARY/.test(sh), 'o script escreve o erro no resumo do job (GITHUB_STEP_SUMMARY)')
+// GUARDA (CEO 10/12): restauração vazia = INCONCLUSIVA + exit 0 (infra da prova), nunca reprova a migration.
+ok(/table_schema='public'\) >= 100/.test(sh) && /to_regclass\('public\.module_catalog'\)/.test(sh),
+  'guarda confere o esquema restaurado (>= 100 tabelas no public e public.module_catalog) antes das migrations')
+ok(/::warning::prova INCONCLUSIVA[\s\S]{0,400}exit 0/.test(sh), 'restauração vazia → ::warning:: INCONCLUSIVA e exit 0')
+ok(/COMMENT ON EXTENSION/.test(sh), 'remove o COMMENT ON EXTENSION multilinha que o supabase db dump deixa órfão')
 
 // ---- (2) cenários contra um Postgres, se houver ----
 function pgDisponivel(): string | null {
@@ -72,6 +77,25 @@ if (!pg) {
   limpa(); ok(!roda(`select '{invalido}'::jsonb;`), '(b) JSON inválido FALHA')
   limpa(); ok(!roda('create table t2 (id int); insert into t2 values (1) on conflict do update set id = 1;'),
     '(c) ON CONFLICT sem alvo FALHA')
+  // (d)/(e) guarda da restauração: dump que não cria o public → INCONCLUSIVA e exit 0; esquema restaurado → reprova.
+  const comEsquema = (schema: string, sql: string): { rc: number; out: string } => {
+    const s = join(dir, 's.sql'); writeFileSync(s, schema); const f = join(dir, 'm.sql'); writeFileSync(f, sql)
+    try {
+      const out = execFileSync('bash', [script], { env: { ...process.env, PGURL: pg, SCHEMA_SQL: s, MIGRACOES: f }, stdio: 'pipe' })
+      return { rc: 0, out: String(out) }
+    } catch (e: any) { return { rc: e.status ?? 1, out: String(e.stdout ?? '') } }
+  }
+  const migRuim = 'insert into public.module_catalog values (1) on conflict do update set id = 1;'
+  // dump como o do CLI: COMMENT ON EXTENSION multilinha comentado só na 1ª linha (com aspa no meio) + 100 tabelas.
+  const dump = "CREATE EXTENSION IF NOT EXISTS plpgsql;\n-- COMMENT ON EXTENSION plpgsql IS 'linha 1\n2) job do d'' a; x\nfim';\n" +
+    'create table public.module_catalog (id int primary key);\n' +
+    "do $$ begin for i in 1..100 loop execute format('create table public.t_%s (id int)', i); end loop; end $$;\n"
+  limpa(); const d = comEsquema("select 1;\ncreate table public.so_uma (id int;\n", migRuim)
+  ok(d.rc === 0 && /INCONCLUSIVA/.test(d.out), '(d) restauração vazia → INCONCLUSIVA e exit 0 (não reprova a PR)')
+  limpa(); const e = comEsquema(dump, migRuim)
+  ok(e.rc !== 0 && !/INCONCLUSIVA/.test(e.out), '(e) migration que falha COM o esquema restaurado REPROVA')
+  limpa(); ok(comEsquema(dump, 'insert into public.module_catalog values (1);').rc === 0,
+    '(f) COMMENT ON EXTENSION multilinha órfão do dump é removido e o esquema restaura')
   limpa()
   rmSync(dir, { recursive: true, force: true })
 }
