@@ -354,7 +354,12 @@ export function MontarProdutoView() {
                           data-testid={`montar-rend-${o.codigo}`} />
                       </Campo>
                       <Campo rotulo="Sala" chave="producao.montar.sala" largura="160px">
+                        {/* Opção neutra: sem ela, quando a origem não tem sala (setor_id null) o value='' não casa
+                            com nenhuma option e o navegador exibe a 1ª sala como se estivesse escolhida, mas o estado
+                            fica vazio — escolher essa 1ª sala não dispara onChange e a troca "não salva sozinha"
+                            (P0 Frioeste 10/12, item C). Com a opção neutra toda escolha de sala salva. */}
                         <select style={campo} value={o.setor_id ?? ''} onChange={(e) => void ajustarOrigem(o, { setor: e.target.value || null })}>
+                          <option value="">Sem sala</option>
                           {dados.setores.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}
                         </select>
                       </Campo>
