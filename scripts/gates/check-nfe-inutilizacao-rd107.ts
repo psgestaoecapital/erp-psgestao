@@ -171,7 +171,10 @@ provar().then(() => {
   // ── migration ──
   const arq = readdirSync('supabase/migrations').find((f) => f.endsWith('_fiscal_inutilizacao_envio_tela.sql')) ?? ''
   const mig = arq ? ler(`supabase/migrations/${arq}`) : ''
-  ok(/^202612111300[0-9]{2}_/.test(arq) || /^2026121113[0-9]{4}_/.test(arq), `migration na faixa do agente (${arq})`)
+  // conserto-main 09/12: a fila RENUMERA a migration acima da main (conteúdo idêntico) — a versão não é fixa; o gate confere
+  // só que o arquivo existe com versão válida (14 dígitos). Antes exigia a faixa 2026121113xxxx e a main ficou vermelha
+  // quando a fila renumerou para 20261211170145 (#8285).
+  ok(/^[0-9]{14}_fiscal_inutilizacao_envio_tela\.sql$/.test(arq), `migration de envio/tela presente com versão válida (${arq})`)
   ok(/REVOKE ALL ON FUNCTION public\.fn_fiscal_inutilizacao_marcar_enviada\(uuid, uuid\) FROM PUBLIC, anon, authenticated/.test(mig)
     && /REVOKE ALL ON FUNCTION public\.fn_fiscal_inutilizacao_registrar_retorno\([^)]*\) FROM PUBLIC, anon, authenticated/.test(mig),
     'banco: transições só com service_role (navegador não marca "inutilizada")')
