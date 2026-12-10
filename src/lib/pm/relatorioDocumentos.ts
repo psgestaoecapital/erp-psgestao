@@ -2,7 +2,7 @@
 // Valores do DOCUMENTO comercial; nada é lançado no financeiro. O REALIZADO lido da GE entra numa fatia posterior
 // (toca financeiro de cliente = núcleo). Colunas configuráveis (máx. 25), lembradas por pessoa neste navegador.
 // Regras puras, sem rede. Code: desenvolvedor_5_g.
-export const MAX_COLUNAS = 25
+export const MAX_COLUNAS = 27
 export type TipoDoc = 'fee' | 'orcamento'
 export interface Documento {
   id: string; tipo: TipoDoc; numero: string | null; titulo: string | null; cliente_id: string | null
@@ -12,11 +12,28 @@ export interface Documento {
   criado_em: string | null; fee_mensal: number | null; valor_projeto: number | null
   numero_parcelas: number | null; dia_vencimento: number | null; condicao_pagamento: string | null
   prazo_execucao: string | null; data_envio: string | null; data_aprovacao: string | null; observacoes: string | null
+  // REALIZADO lido da GE (fatia 2 · req 1b542419): só leitura, por vínculo de contrato. null = sem título ligado.
+  realizado_faturado: number | null; realizado_recebido: number | null
+}
+/** Realizado da GE por documento (fn_pm_documentos_realizado). Chave = doc_id (id do fee / da proposta). */
+export interface RealizadoDoc { origem: 'fee' | 'orcamento'; doc_id: string; faturado: number | null; recebido: number | null }
+/** Mapa doc_id -> { faturado, recebido } a partir da RPC, para casar com cada linha sem nova consulta. */
+export function indexarRealizado(linhas: RealizadoDoc[] | null | undefined): Record<string, { faturado: number | null; recebido: number | null }> {
+  const m: Record<string, { faturado: number | null; recebido: number | null }> = {}
+  for (const l of linhas ?? []) if (l && l.doc_id) m[l.doc_id] = { faturado: l.faturado, recebido: l.recebido }
+  return m
+}
+/** Aplica o realizado da GE sobre os documentos já montados (casa pelo id). Puro: sem rede, não muda a ordem. */
+export function aplicarRealizado(docs: Documento[], realizado: Record<string, { faturado: number | null; recebido: number | null }>): Documento[] {
+  return docs.map((d) => {
+    const r = realizado[d.id]
+    return r ? { ...d, realizado_faturado: r.faturado, realizado_recebido: r.recebido } : d
+  })
 }
 /** 'tipo' da coluna decide formatação e alinhamento (moeda/num/pct à direita). */
 export type TipoColuna = 'texto' | 'moeda' | 'data' | 'num' | 'pct'
 export interface Coluna { chave: keyof Documento | 'cliente' | 'responsavel' | 'desconto_pct' | 'duracao_dias' | 'dias_aberto' | 'vigencia'; rotulo: string; padrao: boolean; tipo: TipoColuna }
-// Catálogo de 25 colunas (tela × PDF × Excel). Ordem = ordem exibida quando todas marcadas.
+// Catálogo de 27 colunas (tela × PDF × Excel): 25 do documento + 2 do realizado da GE (fatia 2). Ordem = ordem exibida.
 export const COLUNAS: Coluna[] = [
   { chave: 'tipo', rotulo: 'Tipo', padrao: true, tipo: 'texto' },
   { chave: 'numero', rotulo: 'Número', padrao: true, tipo: 'texto' },
@@ -28,6 +45,8 @@ export const COLUNAS: Coluna[] = [
   { chave: 'desconto', rotulo: 'Desconto', padrao: false, tipo: 'moeda' },
   { chave: 'desconto_pct', rotulo: 'Desconto %', padrao: false, tipo: 'pct' },
   { chave: 'valor_a_faturar', rotulo: 'Valor a faturar', padrao: true, tipo: 'moeda' },
+  { chave: 'realizado_faturado', rotulo: 'Faturado (realizado)', padrao: false, tipo: 'moeda' },
+  { chave: 'realizado_recebido', rotulo: 'Recebido (realizado)', padrao: false, tipo: 'moeda' },
   { chave: 'fee_mensal', rotulo: 'Fee mensal', padrao: false, tipo: 'moeda' },
   { chave: 'valor_projeto', rotulo: 'Valor do projeto', padrao: false, tipo: 'moeda' },
   { chave: 'numero_parcelas', rotulo: 'Parcelas', padrao: false, tipo: 'num' },
@@ -74,6 +93,7 @@ export function deContrato(c: { id: string; tipo: string | null; fee_mensal: num
     criado_em: c.criado_em ?? null, fee_mensal: c.fee_mensal, valor_projeto: c.valor_projeto,
     numero_parcelas: c.numero_parcelas ?? null, dia_vencimento: c.dia_vencimento ?? null, condicao_pagamento: null,
     prazo_execucao: null, data_envio: null, data_aprovacao: null, observacoes: c.observacoes ?? null,
+    realizado_faturado: null, realizado_recebido: null,
   }
 }
 export function dePropostas(p: { id: string; numero: string | null; titulo: string | null; cliente_id: string | null; valor_total: number | null; desconto: number | null; valor_final: number | null; status: string | null; created_at: string | null; validade_proposta: string | null; responsavel_id: string | null; condicao_pagamento?: string | null; prazo_execucao?: string | null; data_envio?: string | null; data_aprovacao?: string | null; observacoes?: string | null }): Documento {
@@ -83,6 +103,7 @@ export function dePropostas(p: { id: string; numero: string | null; titulo: stri
     criado_em: p.created_at, fee_mensal: null, valor_projeto: null, numero_parcelas: null, dia_vencimento: null,
     condicao_pagamento: p.condicao_pagamento ?? null, prazo_execucao: p.prazo_execucao ?? null,
     data_envio: p.data_envio ?? null, data_aprovacao: p.data_aprovacao ?? null, observacoes: p.observacoes ?? null,
+    realizado_faturado: null, realizado_recebido: null,
   }
 }
 
@@ -106,6 +127,8 @@ export function valorCelula(d: Documento, chave: string, nomes: { clientes: Reco
     case 'valor': return brl(num(d.valor))
     case 'desconto': return d.desconto === null || d.desconto === undefined ? '—' : brl(num(d.desconto))
     case 'valor_a_faturar': return brl(num(d.valor_a_faturar))
+    case 'realizado_faturado': return d.realizado_faturado === null || d.realizado_faturado === undefined ? '—' : brl(num(d.realizado_faturado))
+    case 'realizado_recebido': return d.realizado_recebido === null || d.realizado_recebido === undefined ? '—' : brl(num(d.realizado_recebido))
     case 'fee_mensal': return d.fee_mensal === null ? '—' : brl(num(d.fee_mensal))
     case 'valor_projeto': return d.valor_projeto === null ? '—' : brl(num(d.valor_projeto))
     case 'desconto_pct': {
