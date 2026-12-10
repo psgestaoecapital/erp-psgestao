@@ -114,7 +114,7 @@ export function NotaMaturidadePainel({ empresaId }: { empresaId: string | null }
           }}
         >
           Nota de maturidade
-          <AjudaCampo chave="ehs_mat_nota" />
+          <AjudaCampo chave="ehs.mat.nota" />
         </h2>
         <p style={{ margin: '2px 0 0', fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto-suave, #6B5D50)' }}>
           Onde a empresa está no caminho de <strong>Reativo</strong> para <strong>Preventivo</strong>, a partir do que já está registrado no sistema.
@@ -136,7 +136,7 @@ export function NotaMaturidadePainel({ empresaId }: { empresaId: string | null }
           <div style={{ ...cartao, display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', gap: 'var(--ps-space-2, 8px)', textAlign: 'center' }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--ps-space-1, 4px)', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, color: 'var(--ps-texto-suave, #6B5D50)' }}>
               Nota (0 a 100)
-              <AjudaCampo chave="ehs_mat_nota" />
+              <AjudaCampo chave="ehs.mat.nota" />
             </span>
             <span style={{ fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans"), system-ui, sans-serif', fontSize: 'var(--ps-fs-xl, 32px)', fontWeight: 700, lineHeight: 1, color: corNivel(dados!.nivel) }}>
               {num(dados!.nota)}
@@ -155,7 +155,7 @@ export function NotaMaturidadePainel({ empresaId }: { empresaId: string | null }
               }}
             >
               {dados!.nivel_rotulo}
-              <AjudaCampo chave="ehs_mat_nivel" />
+              <AjudaCampo chave="ehs.mat.nivel" />
             </span>
           </div>
 
@@ -166,7 +166,7 @@ export function NotaMaturidadePainel({ empresaId }: { empresaId: string | null }
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 'var(--ps-space-2, 8px)', fontSize: 'var(--ps-fs-sm, 14px)' }}>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--ps-space-1, 4px)', color: 'var(--ps-texto, #2A1E16)', fontWeight: 600 }}>
                     {p.rotulo}
-                    <AjudaCampo chave={`ehs_mat_${p.chave}`} />
+                    <AjudaCampo chave={`ehs.mat.${p.chave}`} />
                   </span>
                   <span style={{ color: 'var(--ps-texto-suave, #6B5D50)', fontWeight: 600 }}>
                     {p.base ? `${num(p.score)} · peso ${num(p.peso)}` : 'sem base'}
@@ -184,10 +184,10 @@ export function NotaMaturidadePainel({ empresaId }: { empresaId: string | null }
 
       {/* Pontos de atenção (reativos) */}
       {!semBase && dados && (
-        <div style={{ ...cartao, display: 'flex', flexWrap: 'wrap', gap: 'var(--ps-space-5, 24px)' }} data-ajuda="ehs_mat_reativos">
+        <div style={{ ...cartao, display: 'flex', flexWrap: 'wrap', gap: 'var(--ps-space-5, 24px)' }} data-ajuda="ehs.mat.reativos">
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--ps-space-1, 4px)', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, color: 'var(--ps-texto, #2A1E16)' }}>
             Pontos de atenção
-            <AjudaCampo chave="ehs_mat_reativos" />
+            <AjudaCampo chave="ehs.mat.reativos" />
           </span>
           <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: dados.reativos.epis_ca_vencido > 0 ? 'var(--ps-vermelho, #F87171)' : 'var(--ps-texto-suave, #6B5D50)' }}>
             <strong>{num(dados.reativos.epis_ca_vencido)}</strong> EPIs com CA vencido
