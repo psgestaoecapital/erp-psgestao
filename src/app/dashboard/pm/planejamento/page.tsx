@@ -27,11 +27,12 @@ import {
 type Planejamento = {
   id: string; company_id: string; cliente_id: string; mes: string; campanha: string | null; titulo: string;
   status: StatusPlanejamento; responsavel_id: string | null; observacoes: string | null; created_at: string;
-  fee_id: string | null;
+  fee_id: string | null; campanha_id: string | null;
 };
 type Job = { id: string; numero: string | null; data_prazo: string | null; status: string | null };
 type Contagem = { posts: number; aprovados: number; emAprovacao: number };
-type FormPlan = { id?: string; cliente_id: string; cliente_nome: string; mes: string; campanha: string; titulo: string; status: StatusPlanejamento; responsavel_id: string; observacoes: string };
+type CampanhaOpc = { id: string; nome: string };
+type FormPlan = { id?: string; cliente_id: string; cliente_nome: string; mes: string; campanha: string; campanha_id: string; titulo: string; status: StatusPlanejamento; responsavel_id: string; observacoes: string };
 
 const inp = "w-full rounded-xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 py-2.5 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto)] focus:border-[color:var(--ps-destaque)] focus:outline-none";
 const rot = "mb-1 flex items-center text-[length:var(--ps-fs-xs)] font-semibold text-[color:var(--ps-texto)]";
@@ -87,6 +88,7 @@ export default function PlanejamentoPage() {
   const [redes, setRedes] = useState<Opcao[]>([]);
   const [pecas, setPecas] = useState<Peca[]>([]);
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
+  const [campanhasOpc, setCampanhasOpc] = useState<CampanhaOpc[]>([]);
 
   const [aberto, setAberto] = useState<Planejamento | null>(null);
   const [form, setForm] = useState<FormPlan | null>(null);
@@ -115,6 +117,9 @@ export default function PlanejamentoPage() {
     void supabase.rpc("fn_usuarios_da_empresa", { p_company_id: empresa }).then(({ data }) =>
       setUsuarios(((data ?? []) as { id: string; full_name: string | null; email: string | null; is_active: boolean }[])
         .filter((u) => u.is_active).map((u) => ({ id: u.id, nome: u.full_name || u.email || "Usuário" })).sort((a, b) => a.nome.localeCompare(b.nome))));
+    // Campanhas cadastradas (tela 118) para vincular o planejamento — entra na visão por campanha.
+    void supabase.from("agency_campanhas").select("id, nome").eq("company_id", empresa).is("excluido_em", null).order("nome")
+      .then(({ data }) => setCampanhasOpc((data ?? []) as CampanhaOpc[]));
   }, [empresa]);
 
   const carregar = useCallback(async () => {
@@ -157,7 +162,7 @@ export default function PlanejamentoPage() {
 
   const abrir = useCallback(async (p: Planejamento, postId?: string | null) => {
     setAberto(p); setErroPlan(null);
-    setForm({ id: p.id, cliente_id: p.cliente_id, cliente_nome: nomesCli[p.cliente_id] ?? "", mes: p.mes.slice(0, 7), campanha: p.campanha ?? "", titulo: p.titulo, status: p.status, responsavel_id: p.responsavel_id ?? "", observacoes: p.observacoes ?? "" });
+    setForm({ id: p.id, cliente_id: p.cliente_id, cliente_nome: nomesCli[p.cliente_id] ?? "", mes: p.mes.slice(0, 7), campanha: p.campanha ?? "", campanha_id: p.campanha_id ?? "", titulo: p.titulo, status: p.status, responsavel_id: p.responsavel_id ?? "", observacoes: p.observacoes ?? "" });
     try { window.history.replaceState(null, "", `/dashboard/pm/planejamento?p=${p.id}`); } catch { /* noop */ }
     const lista = await carregarPosts(p.id);
     if (!nomesCli[p.cliente_id]) {
@@ -189,7 +194,7 @@ export default function PlanejamentoPage() {
   function novo() {
     setAberto(null); setPosts([]); setJobs({}); setErroPlan(null);
     setFeesCliente([]); setFeeSel("");
-    setForm({ cliente_id: "", cliente_nome: "", mes, campanha: "", titulo: "", status: "rascunho", responsavel_id: "", observacoes: "" });
+    setForm({ cliente_id: "", cliente_nome: "", mes, campanha: "", campanha_id: "", titulo: "", status: "rascunho", responsavel_id: "", observacoes: "" });
   }
 
   // Fees ativos do cliente escolhido (filtro pelo cliente, Z1 · e65d58a6). RLS já limita à empresa.
@@ -229,7 +234,7 @@ export default function PlanejamentoPage() {
     if (!form.cliente_id) { setErroPlan("Escolha o cliente."); return; }
     if (!form.titulo.trim()) { setErroPlan("Dê um título ao planejamento."); return; }
     setBusy(true); setErroPlan(null);
-    const campos = { cliente_id: form.cliente_id, mes: `${form.mes}-01`, campanha: form.campanha.trim() || null, titulo: form.titulo.trim(), status: form.status, responsavel_id: form.responsavel_id || null, observacoes: form.observacoes.trim() || null };
+    const campos = { cliente_id: form.cliente_id, mes: `${form.mes}-01`, campanha: form.campanha.trim() || null, campanha_id: form.campanha_id || null, titulo: form.titulo.trim(), status: form.status, responsavel_id: form.responsavel_id || null, observacoes: form.observacoes.trim() || null };
     const r = form.id
       ? await supabase.from("agency_planejamentos").update(campos).eq("id", form.id).select("*").single()
       : await supabase.from("agency_planejamentos").insert({ ...campos, company_id: empresa }).select("*").single();
@@ -485,7 +490,23 @@ export default function PlanejamentoPage() {
                       <input type="month" className={inp} value={form.mes} onChange={(e) => e.target.value && setForm({ ...form, mes: e.target.value })} data-testid="planejamento-mes" />
                     </Campo>
                     <Campo texto="Campanha" ajuda="pm.planejamento.campanha">
-                      <input className={inp} value={form.campanha} onChange={(e) => setForm({ ...form, campanha: e.target.value })} placeholder="Ex.: Outubro Rosa (opcional)" data-testid="planejamento-campanha" />
+                      <select
+                        className={inp}
+                        value={form.campanha_id || (form.campanha && !form.campanha_id ? "__texto__" : "")}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          if (v === "") setForm({ ...form, campanha_id: "", campanha: "" });
+                          else if (v === "__texto__") { /* mantém o texto livre antigo */ }
+                          else { const c = campanhasOpc.find((x) => x.id === v); setForm({ ...form, campanha_id: v, campanha: c?.nome ?? form.campanha }); }
+                        }}
+                        data-testid="planejamento-campanha"
+                      >
+                        <option value="">— sem campanha —</option>
+                        {form.campanha && !form.campanha_id && !campanhasOpc.some((c) => c.nome.trim().toLowerCase() === form.campanha.trim().toLowerCase()) && (
+                          <option value="__texto__">{form.campanha} (texto antigo)</option>
+                        )}
+                        {campanhasOpc.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+                      </select>
                     </Campo>
                   </div>
                   <Campo texto="Título *" ajuda="pm.planejamento.titulo">
