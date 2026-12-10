@@ -20,6 +20,7 @@ import { CampoDecimal } from '@/components/comum/CampoDecimal'
 import { rotuloTempoPadrao, type TempoPadrao } from '@/lib/pm/painel'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
+import { EstadoVazio } from '@/components/comum/EstadosTela'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { parseNumBR } from '@/lib/num'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
@@ -783,9 +784,21 @@ export default function PropostasPage() {
 
         {loading ? <div style={{ padding: 40, textAlign: 'center', color: TEXTM }}>Carregando…</div>
           : propostas.length === 0 ? (
-            <div style={{ padding: 40, textAlign: 'center', color: TEXTM, background: 'var(--ps-superficie)', border: `1px dashed ${BORDA}`, borderRadius: 12 }}>
-              Crie a primeira proposta a partir de um lead.
-            </div>
+            // req 4968ba7f (tela 4 · auditoria 09/12) — estado vazio do kit (RD-106/RD-95 d):
+            // diz o que fazer E traz o botão para fazer, em vez do texto sem ação.
+            <EstadoVazio
+              icone={<Receipt size={28} strokeWidth={1.5} aria-hidden />}
+              titulo="Nenhuma proposta ainda"
+              descricao="A proposta é o orçamento de produção do job. Monte a primeira agora — ou gere a partir de um lead ganho no funil comercial."
+              acao={
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
+                  <button onClick={() => abrirNovo()} style={btnPri}>+ Criar primeira proposta</button>
+                  <a href="/dashboard/pm/leads" style={{ ...btnSec, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <ArrowRight size={14} strokeWidth={1.75} aria-hidden />Ir para o funil
+                  </a>
+                </span>
+              }
+            />
           ) : (
             <div style={{ display: 'grid', gap: 8 }}>
               <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, display: 'flex', alignItems: 'center', gap: 4, padding: '0 2px' }}>

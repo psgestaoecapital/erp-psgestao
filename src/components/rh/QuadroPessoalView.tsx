@@ -9,6 +9,7 @@ import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { Lock } from 'lucide-react'
+import { JornadaEsocialLote } from '@/components/rh/JornadaEsocialLote'
 
 const ROTA = '/dashboard/industrial/rh/quadro'
 const ESP = 'var(--ps-estrutura)', BG = 'var(--ps-fundo)', GOLD = 'var(--ps-destaque)', LINE = 'var(--ps-borda)', MUT = 'color-mix(in srgb, var(--ps-estrutura) 55%, transparent)'
@@ -221,6 +222,11 @@ export function QuadroPessoalView() {
         </div>
         {!pode && <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, marginTop: 10, display: 'flex', alignItems: 'center', gap: 6 }}><Lock size={13} aria-hidden style={{ flexShrink: 0 }} />Salário, custo e CPF ocultos — visíveis só para o perfil de RH, diretoria ou admin (LGPD).</div>}
       </div>
+
+      {/* RD-107 · EC 141/2026: tipo de jornada (eSocial) em lote + sugestão pelo ponto — mesmo componente da lista do EHS */}
+      {aba === 'quadro' && (
+        <JornadaEsocialLote empresas={[{ id: empresa, nome: selInfo.nome || 'Empresa' }]} rota={ROTA} prefixoAjuda="rh.quadro.jornada_lote" />
+      )}
 
       {/* Abas */}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>

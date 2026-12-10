@@ -25,6 +25,9 @@ const VERMELHO = 'var(--ps-vermelho)'
 // Semáforo FIXO do status do indicador (em_cálculo = neutro, nunca zero falso — RD-51).
 const SEM: Record<string, string> = { verde: VERDE, amarelo: AMARELO, vermelho: VERMELHO, em_calculo: TEXTM }
 const nf = (n: number) => Number(n).toLocaleString('pt-BR', { maximumFractionDigits: 1 })
+// 'YYYY-MM' → 'set/2026' sem passar por Date (evita deslocamento de fuso no limite do mês).
+const MESES_BR = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
+const mesBR = (ym: string) => { const [y, m] = (ym || '').split('-'); const i = Number(m) - 1; return i >= 0 && i < 12 ? `${MESES_BR[i]}/${y}` : (ym || '') }
 // Progresso (0–100) do indicador rumo à meta — OKR que "atualiza com o trabalho" (req 57ada1ce).
 // Respeita a direção boa: 'maior' = realizado/meta; 'menor' = meta/realizado (atingiu quando está no teto ou abaixo).
 // Sem meta, meta zero ou direção neutra → null (não desenha barra, nunca inventa progresso — RD-38/RD-51).
@@ -106,6 +109,12 @@ export default function PmBiPage() {
   // estado-vazio honesto (consistência com os outros 2 cards): série vazia OU toda zerada não vira
   // um gráfico de barras achatado sem explicação — mostra o Vazinho, como Top clientes e Margem por cliente.
   const semReceita12m = (serie?.receita_12m ?? []).every((x) => (x.valor ?? 0) <= 0)
+  // Histórico esparso (RD-38): meses sem título a receber lançado são "sem lançamentos", não um faturamento zero.
+  // Quando só os meses mais recentes têm dado, uma nota honesta diz desde quando há faturamento — para o gráfico
+  // de 12 meses com barras só no fim não parecer quebrado (achado da auditoria P&M: "Receita 12 meses quase vazio").
+  const r12 = serie?.receita_12m ?? []
+  const mesesComDado = r12.filter((x) => (x.valor ?? 0) > 0).length
+  const primeiroComDado = r12.find((x) => (x.valor ?? 0) > 0)?.mes ?? null
   const maxMrr = Math.max(1, ...(serie?.top_clientes ?? []).map((x) => x.mrr))
   const maxMargem = Math.max(1, ...(serie?.margem_clientes ?? []).map((x) => Math.abs(x.margem)))
   const al = serie?.alertas
@@ -197,14 +206,25 @@ export default function PmBiPage() {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px,1fr))', gap: 'var(--ps-space-3)', marginTop: 'var(--ps-space-2)' }}>
               <Card titulo="Receita (12 meses)" ajuda="pm.painel.grafico_receita">
                 {semReceita12m ? <Vazinho /> : (
-                  <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 120 }}>
-                    {(serie?.receita_12m ?? []).map((x) => (
-                      <div key={x.mes} title={`${x.mes}: ${fmtR(x.valor)}`} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3 }}>
-                        <div style={{ width: '100%', height: `${(x.valor / maxReceita) * 100}%`, minHeight: x.valor > 0 ? 3 : 0, background: 'var(--ps-grafico-1)', borderRadius: 3 }} />
-                        <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>{x.mes.slice(5)}</span>
+                  <>
+                    <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 120 }}>
+                      {r12.map((x) => {
+                        const temDado = (x.valor ?? 0) > 0
+                        return (
+                          <div key={x.mes} title={temDado ? `${mesBR(x.mes)}: ${fmtR(x.valor)}` : `${mesBR(x.mes)}: sem lançamentos`} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3 }}>
+                            {/* mês sem título lançado: traço de base esmaecido (= "sem dado"), nunca uma barra de zero real (RD-38) */}
+                            <div style={{ width: '100%', height: temDado ? `${(x.valor / maxReceita) * 100}%` : 2, minHeight: temDado ? 3 : 2, background: temDado ? 'var(--ps-grafico-1)' : 'color-mix(in srgb, var(--ps-texto-suave) 25%, transparent)', borderRadius: 3 }} />
+                            <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>{x.mes.slice(5)}</span>
+                          </div>
+                        )
+                      })}
+                    </div>
+                    {mesesComDado > 0 && mesesComDado < 12 && primeiroComDado && (
+                      <div data-testid="pm-bi-receita-12m-nota" style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 6 }}>
+                        Faturamento lançado a partir de {mesBR(primeiroComDado)}. Os meses anteriores estão sem títulos a receber na base — não é faturamento zero.
                       </div>
-                    ))}
-                  </div>
+                    )}
+                  </>
                 )}
               </Card>
               <Card titulo="Top clientes por MRR" ajuda="pm.painel.grafico_top_clientes">

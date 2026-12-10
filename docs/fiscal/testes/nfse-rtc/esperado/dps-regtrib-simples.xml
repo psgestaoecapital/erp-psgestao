@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Fragmento esperado: NFSe/infNFSe/DPS/infDPS/prest/regTrib (regime do prestador — Simples Nacional).
+     Marca o prestador optante do Simples; o grupo IBS/CBS do Simples e totalizado em
+     NFSe/infNFSe/IBSCBS/totCIBS/gTribSN (pIBSSN/vIBSSN/pCBSSN/vCBSSN), gerado pelo sistema.
+     Dominios CONFIRMADOS no catalogo public.fiscal_nfse_rtc_leiaute (NT 009 v1.02):
+       opSimpNac: 1=Nao Optante, 2=MEI, 3=ME/EPP, 4=Optante Pendente
+       regApIBSCBSSN: 1=IBS e CBS pelo SN, 2=CBS pelo SN e IBS regime regular, 3=IBS e CBS regime regular
+     Exemplo: ME/EPP (opSimpNac=3) com IBS e CBS apurados pelo proprio SN (regApIBSCBSSN=1). -->
+<regTrib>
+  <opSimpNac>3</opSimpNac>
+  <regApIBSCBSSN>1</regApIBSCBSSN>
+</regTrib>
