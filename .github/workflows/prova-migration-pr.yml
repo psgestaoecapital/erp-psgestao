@@ -44,10 +44,18 @@ jobs:
           fetch-depth: 0 # precisa do histórico para achar as migrations NOVAS da PR (diff contra a base)
 
       # Client 17 (pg_dump exige client >= server; o ubuntu-24.04 traz o 16). Usado para dump e para aplicar.
+      # Pula a instalação quando o pg_dump 17 já existe no runner (economiza minutos). O gpg roda com
+      # --batch --yes: sem terminal no runner, sobrescrever o chaveiro já existente pedia confirmação em
+      # /dev/tty e falhava ("gpg: cannot open '/dev/tty'"), deixando toda PR com migration vermelha (CEO 10/12).
       - name: Instalar postgresql-client-17
         run: |
+          if [ -x /usr/lib/postgresql/17/bin/pg_dump ]; then
+            echo "pg_dump 17 já presente no runner — pula a instalação"
+            echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+            exit 0
+          fi
           sudo install -d /usr/share/postgresql-common/pgdg
-          curl -fsS https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --dearmor -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg
+          curl -fsS https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --batch --yes --dearmor -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg
           echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg] http://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
           sudo apt-get update -qq
           sudo apt-get install -y -qq postgresql-client-17
