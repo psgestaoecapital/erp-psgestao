@@ -10,6 +10,9 @@ import { parseNumBR } from '@/lib/num'
 import { comPrazo, MSG_CARREGAMENTO_FALHOU } from '@/lib/comPrazo'
 import { useEmpresaSelecionada, usePropriedade } from '@/lib/agro/usePecuaria'
 import { erroAmigavel } from '@/lib/erroAmigavel'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+
+const AJ_ROTA = '/dashboard/agro/custo-arroba'
 
 const ESP = '#3D2314'
 const BG = '#FAF7F2'
@@ -163,8 +166,8 @@ export default function CustoProducaoPage() {
       {/* período global (rateio + indicadores) */}
       {(aba === 'rateio' || aba === 'indicadores') && (
         <div style={{ display: 'flex', gap: 12, alignItems: 'end', marginBottom: 16, flexWrap: 'wrap' }}>
-          <label style={{ fontSize: 12, color: ESP60 }}>De<br /><input type="date" value={ini} onChange={(e) => setIni(e.target.value)} style={inp} /></label>
-          <label style={{ fontSize: 12, color: ESP60 }}>Até<br /><input type="date" value={fim} onChange={(e) => setFim(e.target.value)} style={inp} /></label>
+          <label style={{ fontSize: 12, color: ESP60 }}>De<AjudaCampo chave="agro.custo.periodo_de" rota={AJ_ROTA} /><br /><input type="date" value={ini} onChange={(e) => setIni(e.target.value)} style={inp} /></label>
+          <label style={{ fontSize: 12, color: ESP60 }}>Até<AjudaCampo chave="agro.custo.periodo_ate" rota={AJ_ROTA} /><br /><input type="date" value={fim} onChange={(e) => setFim(e.target.value)} style={inp} /></label>
           {aba === 'rateio' && <button onClick={() => void rodarRateio()} disabled={busy} style={btnPri}>{busy ? 'Rodando…' : 'Rodar rateio'}</button>}
           {aba === 'indicadores' && <button onClick={() => void carregarIndicadores()} disabled={busy} style={btnPri}>{busy ? 'Calculando…' : 'Calcular indicadores'}</button>}
         </div>
@@ -178,27 +181,27 @@ export default function CustoProducaoPage() {
           <div style={card}>
             <div style={{ fontWeight: 700, marginBottom: 10 }}>Novo lançamento</div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 10 }}>
-              <label style={lbl}>Apropriação
+              <label style={lbl}>Apropriação<AjudaCampo chave="agro.custo.apropriacao" rota={AJ_ROTA} />
                 <select value={fTipo} onChange={(e) => setFTipo(e.target.value)} style={inp}>
                   {TIPOS.map((t) => <option key={t} value={t}>{t === 'direto' ? 'Direto (1 lote)' : t === 'comum' ? 'Comum (rateável)' : 'Extra (fora do indicador)'}</option>)}
                 </select>
               </label>
-              <label style={lbl}>Lote {fTipo === 'comum' && <span style={{ color: ESP60 }}>(n/a)</span>}
+              <label style={lbl}>Lote {fTipo === 'comum' && <span style={{ color: ESP60 }}>(n/a)</span>}<AjudaCampo chave="agro.custo.lote" rota={AJ_ROTA} />
                 <select value={fLote} onChange={(e) => setFLote(e.target.value)} disabled={fTipo === 'comum'} style={inp}>
                   <option value="">— selecione —</option>
                   {lotes.map((l) => <option key={l.id} value={l.id}>{l.codigo} ({l.fase})</option>)}
                 </select>
               </label>
-              <label style={lbl}>Categoria
+              <label style={lbl}>Categoria<AjudaCampo chave="agro.custo.categoria" rota={AJ_ROTA} />
                 <select value={fCat} onChange={(e) => setFCat(e.target.value)} style={inp}>
                   {CATEGORIAS.map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
               </label>
-              <label style={lbl}>Valor (R$)<input value={fValor} onChange={(e) => setFValor(e.target.value)} placeholder="0,00" style={inp} /></label>
-              <label style={lbl}>Competência<input type="date" value={fComp} onChange={(e) => setFComp(e.target.value)} style={inp} /></label>
-              <label style={lbl}>Diluir (meses)<input value={fDilui} onChange={(e) => setFDilui(e.target.value)} style={inp} /></label>
-              <label style={lbl}>Ciclo (opcional)<input value={fCiclo} onChange={(e) => setFCiclo(e.target.value)} placeholder="estacao_monta_2026" style={inp} /></label>
-              <label style={lbl}>Descrição<input value={fDesc} onChange={(e) => setFDesc(e.target.value)} style={inp} /></label>
+              <label style={lbl}>Valor (R$)<AjudaCampo chave="agro.custo.valor" rota={AJ_ROTA} /><input value={fValor} onChange={(e) => setFValor(e.target.value)} placeholder="0,00" style={inp} /></label>
+              <label style={lbl}>Competência<AjudaCampo chave="agro.custo.competencia" rota={AJ_ROTA} /><input type="date" value={fComp} onChange={(e) => setFComp(e.target.value)} style={inp} /></label>
+              <label style={lbl}>Diluir (meses)<AjudaCampo chave="agro.custo.diluicao" rota={AJ_ROTA} /><input value={fDilui} onChange={(e) => setFDilui(e.target.value)} style={inp} /></label>
+              <label style={lbl}>Ciclo (opcional)<AjudaCampo chave="agro.custo.ciclo" rota={AJ_ROTA} /><input value={fCiclo} onChange={(e) => setFCiclo(e.target.value)} placeholder="estacao_monta_2026" style={inp} /></label>
+              <label style={lbl}>Descrição<AjudaCampo chave="agro.custo.descricao" rota={AJ_ROTA} /><input value={fDesc} onChange={(e) => setFDesc(e.target.value)} style={inp} /></label>
             </div>
             <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
               <button onClick={() => void salvarLancamento()} disabled={busy} style={btnPri}>Salvar lançamento</button>
