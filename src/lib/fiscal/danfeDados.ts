@@ -194,10 +194,15 @@ function emitenteDeXml(xml: string): (Partial<Emitente> & { razaoSocial: string 
 function destDeXml(xml: string): DanfeDados['destinatario'] | null {
   const dest = bloco(xml, 'dest'); if (!dest) return null
   const end = bloco(dest, 'enderDest')
+  // Inscrição Estadual do destinatário: a DANFE oficial imprime "ISENTO" quando o destinatário é
+  // não-contribuinte (indIEDest=9) ou quando não há IE no XML; com IE informada, mostra o número.
+  const ieRaw = tagXml(dest, 'IE')
+  const indIEDest = tagXml(dest, 'indIEDest')
+  const ie = (indIEDest === '9' || !ieRaw) ? 'ISENTO' : ieRaw
   return {
     nome: tagXml(dest, 'xNome') ?? '',
     documento: tagXml(dest, 'CNPJ') ?? tagXml(dest, 'CPF') ?? null,
-    ie: tagXml(dest, 'IE'),
+    ie,
     endereco: endLinha(end), bairro: tagXml(end, 'xBairro'), cep: tagXml(end, 'CEP'),
     municipio: tagXml(end, 'xMun'), uf: tagXml(end, 'UF'), fone: tagXml(end, 'fone'),
   }
