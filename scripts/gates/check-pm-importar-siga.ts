@@ -2,7 +2,7 @@
 // Regra do CEO (05/10, blueprint): últimos 180 dias + em aberto; "em aprovação" antigo fica de fora; nada gravado sem prévia; não duplica.
 import { readFileSync, readdirSync } from 'node:fs'
 import * as XLSX from 'xlsx'
-import { adivinharMapa, dataSiga, ehCsv, numeroSiga, selecionar, situacaoSiga, textoCsv, tituloSemData } from '../../src/lib/pm/importSiga'
+import { adivinharMapa, colunaBriefing, dataSiga, ehCsv, linhasCompletarBriefing, numeroSiga, selecionar, situacaoSiga, textoCsv, tituloSemData } from '../../src/lib/pm/importSiga'
 
 let falhas = 0
 const ok = (c: boolean, m: string) => { if (c) console.log('✓', m); else { falhas++; console.error('✗', m) } }
@@ -110,6 +110,40 @@ ok(readFileSync('src/app/dashboard/pm/pauta/page.tsx', 'utf8').includes('href="/
   ok(ehCsv('jobs.CSV') && ehCsv('x', 'text/csv') && !ehCsv('jobs.xlsx'), 'reconhece o CSV pelo nome ou tipo')
   const tela = readFileSync('src/app/dashboard/pm/importar-sistema-anterior/page.tsx', 'utf8')
   ok(/ehCsv\(f\.name, f\.type\)/.test(tela) && /XLSX\.read\(textoCsv\(/.test(tela) && /type: "string", raw: true/.test(tela), 'tela lê CSV como texto, sem converter datas')
+}
+
+// chamado #14617 (agência piloto): o briefing da planilha não era reconhecido e 409 jobs ficaram sem briefing.
+{
+  for (const h of ['Briefing do drop', 'Texto', 'Conteúdo', 'Pedido', 'Orientação', 'Descrição do job', 'Drop']) {
+    const m14617 = adivinharMapa(['Job', 'Título', h])
+    ok(m14617.briefing === 2, `sinônimo de briefing reconhecido: "${h}"`)
+  }
+  const cab14617 = ['Início', 'Prazo', 'Criado em', 'Job', 'Cliente', 'Título', 'Peça', 'Responsáveis', 'Situação']
+  const m14617b = adivinharMapa(cab14617)
+  ok(m14617b.briefing == null && colunaBriefing(cab14617, m14617b) === null, 'planilha SEM coluna de briefing: a prévia avisa que nenhuma coluna virou briefing')
+  ok(colunaBriefing(['Job', 'Título', 'Briefing do drop'], adivinharMapa(['Job', 'Título', 'Briefing do drop'])) === 'Briefing do drop', 'a prévia mostra qual coluna virou briefing')
+  const c = linhasCompletarBriefing([
+    ['113541A', 'Carrossel', 'Texto do briefing 1'],
+    ['113541', 'Repetido', 'não entra (número repetido)'],
+    ['113542', 'Sem briefing', '   '],
+    ['JOB-X', 'sem número', 'x'],
+    ['', '', ''],
+  ], { numero: 0, titulo: 1, briefing: 2 })
+  ok(c.linhas.length === 1 && c.linhas[0].numero === '113541' && c.linhas[0].briefing === 'Texto do briefing 1' && c.semBriefing === 1 && c.semNumero === 1,
+    'completar: só número + briefing não vazio, número repetido vale a 1ª linha, linha vazia ignorada')
+  ok(linhasCompletarBriefing([['1', 'x', 'y']], { numero: 0, titulo: 1 }).linhas.length === 0, 'completar sem coluna de briefing não manda nada')
+  const migNome = readdirSync('supabase/migrations').find((f) => f.endsWith('_pm_siga_completar_briefing.sql'))
+  ok(!!migNome, 'existe a migration *_pm_siga_completar_briefing.sql')
+  const migC = readFileSync(`supabase/migrations/${migNome}`, 'utf8')
+  ok(/length\(btrim\(COALESCE\(j\.descricao, ''\)\)\) = 0 AND j\.briefing_id IS NULL\s+-- nunca sobrescreve/.test(migC), 'completar: o UPDATE re-confere briefing vazio (nunca sobrescreve)')
+  ok(/IF p_gravar THEN/.test(migC) && /p_gravar boolean DEFAULT false/.test(migC), 'completar: prévia por padrão, grava só com confirmação')
+  ok(/'completar_briefing'/.test(migC) && /fn__pm_job_registrar/.test(migC), 'completar: registra quem/quando no histórico e no feed do job')
+  ok(/REVOKE ALL ON FUNCTION public\.fn_pm_siga_completar_briefing\(uuid, jsonb, boolean\) FROM PUBLIC, anon;/.test(migC)
+    && /REVOKE ALL ON FUNCTION public\.fn_pm_job_briefing_preencher\(uuid, text\) FROM PUBLIC, anon;/.test(migC), 'funções novas fechadas a anônimo')
+  ok(/fn__guarda_empresa\(p_company_id\)/.test(migC) && /fn_acessos_pode_gerir\(p_company_id\)/.test(migC), 'completar: só gestor da empresa')
+  const telaC = readFileSync('src/app/dashboard/pm/importar-sistema-anterior/page.tsx', 'utf8')
+  ok(telaC.includes('fn_pm_siga_completar_briefing') && telaC.includes('data-testid="siga-coluna-briefing"') && telaC.includes('siga-completar-gravar'), 'tela: modo completar + coluna do briefing na prévia')
+  ok(readFileSync('src/app/dashboard/pm/pauta/page.tsx', 'utf8').includes('<BriefingFaltando'), 'job sem briefing mostra o aviso com o campo editável')
 }
 
 if (falhas) { console.error(`\ncheck-pm-importar-siga: ${falhas} falha(s)`); process.exit(1) }

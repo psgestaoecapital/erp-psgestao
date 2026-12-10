@@ -29,7 +29,11 @@ const SINONIMOS: Record<CampoSiga, string[]> = {
   prazo: ['prazo', 'data prazo', 'data de entrega', 'entrega', 'vencimento', 'deadline'],
   criacao: ['data', 'data de criacao', 'criado em', 'abertura', 'data de abertura', 'data cadastro', 'cadastro'],
   peca: ['peca', 'tipo', 'tipo de peca', 'servico', 'tipo de servico', 'formato'],
-  briefing: ['briefing', 'descricao', 'observacao', 'observacoes', 'detalhes'],
+  // chamado #14617 (agência piloto): a exportação do sistema anterior chama o briefing de várias formas ("Briefing do
+  // drop", "Texto", "Conteúdo", "Pedido", "Orientação"…). Ampliados os sinônimos; a prévia mostra qual coluna virou o
+  // briefing (colunaBriefing) e avisa quando nenhuma virou. Ordem importa: o mais específico primeiro.
+  briefing: ['briefing', 'briefing do drop', 'briefing do job', 'descricao do job', 'descricao', 'descritivo', 'texto', 'texto do job',
+    'conteudo', 'pauta', 'pedido', 'orientacao', 'orientacoes', 'instrucoes', 'drop', 'observacao', 'observacoes', 'detalhes'],
   // PM-Q · regra 00.3 (doc V32): quem fornece/produz a peça e quem são os terceiros envolvidos vêm em colunas próprias
   // no sistema anterior. Sinônimos já normalizados (sem acento, minúsculo) — igual aos demais campos.
   fornecedor: ['fornecedor', 'fornecedores', 'grafica', 'produtora', 'parceiro'],
@@ -158,3 +162,33 @@ export function textoCsv(bytes: Uint8Array): string {
   return t.replace(/^﻿/, '')
 }
 export const ehCsv = (nome: string, tipo = '') => /\.csv$/i.test(nome) || /csv/i.test(tipo)
+
+// chamado #14617 · qual coluna da planilha virou o "Briefing / descrição" (para a prévia mostrar à pessoa). null = nenhuma.
+export function colunaBriefing(cabecalho: string[], mapa: Partial<Record<CampoSiga, number>>): string | null {
+  const i = mapa.briefing
+  if (i == null) return null
+  const nome = String(cabecalho[i] ?? '').trim()
+  return nome || `coluna ${i + 1}`
+}
+
+// chamado #14617 · modo "Completar jobs já importados": da planilha reimportada, tira só número + briefing (sem a janela
+// de 180 dias — o job já existe; quem decide se ganha o briefing é o banco, que só preenche o que está VAZIO). Número
+// repetido vale a primeira linha com briefing. Nunca devolve briefing vazio.
+export type LinhaBriefing = { numero: string; briefing: string }
+export function linhasCompletarBriefing(linhas: unknown[][], mapa: Partial<Record<CampoSiga, number>>): { linhas: LinhaBriefing[]; semBriefing: number; semNumero: number } {
+  const out: LinhaBriefing[] = []
+  const vistos = new Set<string>()
+  let semBriefing = 0; let semNumero = 0
+  if (mapa.numero == null || mapa.briefing == null) return { linhas: out, semBriefing, semNumero }
+  for (const r of linhas) {
+    if (!r.some((x) => String(x ?? '').trim())) continue
+    const num = numeroSiga(r[mapa.numero])
+    if (!num) { semNumero++; continue }
+    const briefing = String(r[mapa.briefing] ?? '').replace(/\r\n?/g, '\n').trim()
+    if (!briefing) { semBriefing++; continue }
+    if (vistos.has(num.numero)) continue
+    vistos.add(num.numero)
+    out.push({ numero: num.numero, briefing: briefing.slice(0, 20000) })
+  }
+  return { linhas: out, semBriefing, semNumero }
+}

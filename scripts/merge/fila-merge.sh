@@ -1249,6 +1249,18 @@ renumerar_migrations() {
   local n=$1 pj=$2 ult=$3 baixas=$4 via=$5 ref head tree tree_novo commit piso f v rest novo c fsha lista='' resumo='' entradas='[]'
   ref=$(jq -r .head.ref <<< "$pj"); head=$(jq -r .head.sha <<< "$pj"); piso=$ult
   { [ -n "$head" ] && [ "$head" != null ]; } || return 1
+  # Eng. Chefe 10/12 (inanição por renumeração): a PR da FILA_FRENTE renumerada ganha FOLGA de 30 min acima do piso.
+  # Sem folga, cada aditiva que publica enquanto os checks da frente rodam de novo (~15 min) leva a "última da main" para
+  # cima da versão recém-renumerada e a frente é renumerada outra vez (#8280: 3 vezes em 3,5 h, sem publicar). Com folga,
+  # as próximas ~30 renumerações/aditivas ficam ABAIXO dela. Respeita o teto RD-52 (now+2d): sem espaço, usa o piso normal.
+  if grep -qw "$n" <<< "${FILA_FRENTE:-}"; then
+    local piso_folga piso_ep
+    piso_ep=$(date -u -d "${piso:0:4}-${piso:4:2}-${piso:6:2} ${piso:8:2}:${piso:10:2}:${piso:12:2} UTC" +%s 2> /dev/null) || piso_ep=''
+    piso_folga=''; [ -n "$piso_ep" ] && piso_folga=$(date -u -d "@$((piso_ep + 1800))" +%Y%m%d%H%M%S)
+    if [ -n "$piso_folga" ] && [ "$piso_folga" -lt "$(date -u -d '+2 days -5 minutes' +%Y%m%d%H%M%S)" ]; then
+      log "#$n está na FILA_FRENTE: renumera com folga de 30 min acima da última da main ($piso → $piso_folga)"; piso=$piso_folga
+    fi
+  fi
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     v=${f:0:14}
