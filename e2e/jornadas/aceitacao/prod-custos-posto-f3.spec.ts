@@ -50,12 +50,15 @@ test.describe('Custos do posto — fatia F3 @pos-migration', () => {
     await page.goto('/dashboard/produtividade/custos-posto')
     await aguardarConteudo(page)
 
-    // escolher o posto do teste na lista — seleção determinística pelo data-testid do posto
-    // (a lista pode assentar logo depois do conteúdo; espera o posto do teste aparecer antes de clicar)
+    // escolher o posto do teste na lista — a planta DEMO Indústria tem dezenas de postos (numerados 01..30)
+    // e o criado pelo teste (sem ordem_linha) assenta no FIM da lista rolável (max-height 480, overflow auto).
+    // Usa a busca da própria tela para isolá-lo — como o usuário faria — tornando a seleção determinística,
+    // sem depender de rolagem nem da posição na lista. O número do posto é único (timestamp), então a busca
+    // devolve exatamente um resultado.
     await expect(page.getByTestId('cp-lista'), 'a lista de postos carregou').toBeVisible()
     // busca pelo número do posto do teste: deixa a lista com um item só (determinístico mesmo
     // com dezenas de postos na planta), como o usuário faria para achar um posto
-    await page.getByPlaceholder('Buscar posto…').fill(numero)
+    await page.getByPlaceholder(/Buscar posto/).fill(numero)
     const btnPosto = page.getByTestId(`cp-posto-${numero}`)
     await expect(btnPosto, 'o posto criado pelo teste aparece na lista da planta').toBeVisible()
     await btnPosto.click()

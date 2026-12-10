@@ -9,7 +9,7 @@
 // sensível — NÃO entra aqui: esta tela só registra o contrato e seus itens (sem movimento financeiro).
 // RD-95: "?" em todo campo / filtro / indicador / ação. RD-96/RD-100: linguagem e layout próprios.
 
-import { use, useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, use, useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
@@ -87,6 +87,22 @@ const medFormVazio = (contratoId: string): MedForm => ({
   inss_pct: '', iss_pct: '',
 })
 
+// Checklist documental do subempreiteiro, por medição (camada de dados #8235:
+// fn_obra_subempreiteiro_documento_catalogo/_listar/_salvar/_excluir). A listagem já devolve
+// os 11 tipos do catálogo (preenchidos ou não) com situação, validade e alerta de vencimento.
+type DocAlerta = 'vencido' | 'a_vencer' | null
+type DocLinha = {
+  tipo: string; rotulo: string; exige_validade: boolean
+  situacao: string; validade: string | null; observacao: string | null
+  anexo_url: string | null; alerta: DocAlerta; atualizado_em: string | null
+}
+type DocResumo = { total: number; aprovados: number; nao_aprovados: number; pendentes: number; vencidos: number; completo: boolean }
+const DOC_SIT: Record<string, { l: string; cor: string }> = {
+  pendente: { l: 'Pendente', cor: GOLD },
+  aprovado: { l: 'Aprovado', cor: VERDE },
+  nao_aprovado: { l: 'Não aprovado', cor: VERM },
+}
+
 type FormState = {
   contrato_id: string | null
   fornecedor_id: string
@@ -125,6 +141,13 @@ export default function SubempreiteirosObraPage({ params }: { params: Promise<{ 
   const [medCarregando, setMedCarregando] = useState<string | null>(null)
   const [medForm, setMedForm] = useState<MedForm | null>(null)
   const [medSalvando, setMedSalvando] = useState(false)
+
+  // Checklist documental por medição (slice 2b: camada de dados #8235).
+  const [docExpandido, setDocExpandido] = useState<string | null>(null)
+  const [docs, setDocs] = useState<Record<string, DocLinha[]>>({})
+  const [docResumo, setDocResumo] = useState<Record<string, DocResumo>>({})
+  const [docCarregando, setDocCarregando] = useState<string | null>(null)
+  const [docSalvando, setDocSalvando] = useState<string | null>(null)
 
   const carregar = useCallback(async () => {
     setCarregando(true); setErro(null); setEmLiberacao(false)
@@ -336,12 +359,114 @@ export default function SubempreiteirosObraPage({ params }: { params: Promise<{ 
     await carregarMedicoes(contratoId)
   }
 
+  // ---- Checklist documental da medição (slice 2b) -----------------------------------------------
+  const carregarDocs = useCallback(async (medicaoId: string) => {
+    setDocCarregando(medicaoId); setErro(null)
+    const { data, error } = await supabase.rpc('fn_obra_subempreiteiro_documento_listar', { p_medicao_id: medicaoId })
+    setDocCarregando(null)
+    if (error) {
+      if (recursoEmLiberacao(error)) { setDocs((d) => ({ ...d, [medicaoId]: [] })); return }
+      setErro(erroAmigavel(error, 'Não foi possível carregar a documentação.')); return
+    }
+    const r = (data ?? {}) as { ok?: boolean; erro?: string; documentos?: DocLinha[]; resumo?: DocResumo }
+    if (r.ok === false) { setErro(r.erro ?? 'Não foi possível carregar a documentação.'); return }
+    setDocs((d) => ({ ...d, [medicaoId]: r.documentos ?? [] }))
+    if (r.resumo) setDocResumo((x) => ({ ...x, [medicaoId]: r.resumo as DocResumo }))
+  }, [])
+
+  function alternarDocs(medicaoId: string) {
+    if (docExpandido === medicaoId) { setDocExpandido(null); return }
+    setDocExpandido(medicaoId)
+    if (!docs[medicaoId]) void carregarDocs(medicaoId)
+  }
+
+  async function salvarDoc(medicaoId: string, d: DocLinha, patch: Partial<Pick<DocLinha, 'situacao' | 'validade' | 'observacao'>>) {
+    const situacao = patch.situacao ?? d.situacao
+    const validade = patch.validade !== undefined ? patch.validade : d.validade
+    const observacao = patch.observacao !== undefined ? patch.observacao : d.observacao
+    setDocSalvando(`${medicaoId}:${d.tipo}`); setErro(null)
+    const { data, error } = await supabase.rpc('fn_obra_subempreiteiro_documento_salvar', {
+      p_medicao_id: medicaoId, p_tipo: d.tipo, p_situacao: situacao,
+      p_validade: validade || null, p_observacao: observacao || null,
+    })
+    setDocSalvando(null)
+    if (error) { setErro(erroAmigavel(error, 'Não foi possível salvar o documento.')); return }
+    const r = (data ?? {}) as { ok?: boolean; erro?: string }
+    if (r.ok === false) { setErro(r.erro ?? 'Não foi possível salvar o documento.'); return }
+    await carregarDocs(medicaoId)
+  }
+
   const card: React.CSSProperties = { background: '#fff', border: `1px solid ${LINE}`, borderRadius: 14, padding: 18 }
   const lbl: React.CSSProperties = { fontSize: 12, fontWeight: 700, color: ESP, display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }
   const inp: React.CSSProperties = { border: `1px solid ${LINE}`, borderRadius: 8, padding: '8px 10px', fontSize: 13, color: ESP, background: BG, width: '100%' }
   const btn = (bg: string, fg = '#fff'): React.CSSProperties => ({ background: bg, color: fg, border: 'none', borderRadius: 9, padding: '8px 16px', fontSize: 13, fontWeight: 700, cursor: 'pointer' })
 
   const totalSubs = useMemo(() => contratos.reduce((s, c) => s + (Number(c.valor_total) || 0), 0), [contratos])
+
+  // Painel de checklist documental de uma medição (slice 2b).
+  const docPainel = (medId: string) => {
+    const lista = docs[medId] ?? []
+    const res = docResumo[medId]
+    return (
+      <div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <strong style={{ color: ESP, fontSize: 13 }}>Documentação do subempreiteiro</strong>
+          <AjudaCampo chave="projetos.subempreiteiro.doc.resumo" rota={ROTA} />
+          {res && res.total > 0 && (
+            <span style={{ fontSize: 12, color: res.vencidos > 0 ? VERM : (res.completo ? VERDE : MUT) }}>
+              {res.aprovados} de {res.total} aprovados
+              {res.pendentes > 0 ? ` · ${res.pendentes} pendentes` : ''}
+              {res.vencidos > 0 ? ` · ${res.vencidos} vencidos` : ''}
+              {res.completo ? ' · documentação completa' : ''}
+            </span>
+          )}
+        </div>
+        <p style={{ fontSize: 12, color: MUT, margin: '4px 0 0' }}>
+          Marque a situação de cada documento de habilitação do subempreiteiro nesta medição. Documentos com validade avisam quando estão a vencer (até 15 dias) ou já vencidos. É indicador de leitura — não trava o pagamento.
+        </p>
+        {docCarregando === medId ? (
+          <div style={{ fontSize: 13, color: MUT, marginTop: 8 }}>Carregando documentação…</div>
+        ) : lista.length === 0 ? (
+          <div style={{ fontSize: 13, color: MUT, marginTop: 8 }}>Nenhum documento no catálogo.</div>
+        ) : (
+          <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ display: 'flex', gap: 10, fontSize: 11, color: MUT, fontWeight: 700, flexWrap: 'wrap' }}>
+              <span style={{ minWidth: 240, flex: 1, display: 'inline-flex', alignItems: 'center', gap: 4 }}>Documento <AjudaCampo chave="projetos.subempreiteiro.doc.tipo" rota={ROTA} /></span>
+              <span style={{ minWidth: 150, display: 'inline-flex', alignItems: 'center', gap: 4 }}>Situação <AjudaCampo chave="projetos.subempreiteiro.doc.situacao" rota={ROTA} /></span>
+              <span style={{ minWidth: 150, display: 'inline-flex', alignItems: 'center', gap: 4 }}>Validade <AjudaCampo chave="projetos.subempreiteiro.doc.validade" rota={ROTA} /></span>
+            </div>
+            {lista.map((d) => {
+              const salvandoEste = docSalvando === `${medId}:${d.tipo}`
+              const sit = DOC_SIT[d.situacao] ?? { l: d.situacao, cor: MUT }
+              return (
+                <div key={d.tipo} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', borderTop: `1px solid ${LINE}`, paddingTop: 6 }} data-testid={`sub-doc-row-${medId}-${d.tipo}`}>
+                  <span style={{ minWidth: 240, flex: 1, fontSize: 13, color: ESP }}>
+                    {d.rotulo}{d.exige_validade ? <span style={{ color: MUT }}> (com validade)</span> : null}
+                  </span>
+                  <select value={d.situacao} disabled={salvandoEste} onChange={(e) => void salvarDoc(medId, d, { situacao: e.target.value })} style={{ ...inp, width: 'auto', minWidth: 150, color: sit.cor, fontWeight: 700 }} data-testid={`sub-doc-situacao-${medId}-${d.tipo}`}>
+                    <option value="pendente">Pendente</option>
+                    <option value="aprovado">Aprovado</option>
+                    <option value="nao_aprovado">Não aprovado</option>
+                  </select>
+                  {d.exige_validade ? (
+                    <input type="date" value={d.validade ?? ''} disabled={salvandoEste} onChange={(e) => void salvarDoc(medId, d, { validade: e.target.value })} style={{ ...inp, width: 'auto', minWidth: 150 }} data-testid={`sub-doc-validade-${medId}-${d.tipo}`} />
+                  ) : (
+                    <span style={{ minWidth: 150, fontSize: 12, color: MUT }}>—</span>
+                  )}
+                  {d.alerta === 'vencido' ? (
+                    <span style={{ fontSize: 11, fontWeight: 700, color: VERM, border: `1px solid ${VERM}`, borderRadius: 999, padding: '1px 8px' }}>Vencido</span>
+                  ) : d.alerta === 'a_vencer' ? (
+                    <span style={{ fontSize: 11, fontWeight: 700, color: GOLD, border: `1px solid ${GOLD}`, borderRadius: 999, padding: '1px 8px' }}>A vencer</span>
+                  ) : null}
+                  {salvandoEste && <span style={{ fontSize: 11, color: MUT }}>salvando…</span>}
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </div>
+    )
+  }
 
   return (
     <div style={{ minHeight: '100vh', background: BG, padding: '20px 16px 80px' }}>
@@ -738,8 +863,10 @@ export default function SubempreiteirosObraPage({ params }: { params: Promise<{ 
                               <tbody>
                                 {(medicoes[c.id] ?? []).map((m) => {
                                   const mst = MED_STATUS[m.status] ?? { l: m.status, cor: MUT }
+                                  const dres = docResumo[m.id]
                                   return (
-                                    <tr key={m.id} style={{ borderTop: `1px solid ${LINE}` }} data-testid={`sub-medicao-row-${m.id}`}>
+                                    <Fragment key={m.id}>
+                                    <tr style={{ borderTop: `1px solid ${LINE}` }} data-testid={`sub-medicao-row-${m.id}`}>
                                       <td style={{ padding: '6px 8px', color: ESP }}>{fmtComp(m.competencia)}</td>
                                       <td style={{ padding: '6px 8px', color: ESP }}>{fmtData(m.data_medicao)}</td>
                                       <td style={{ padding: '6px 8px', textAlign: 'right', color: ESP }}>{brl(m.valor_bruto)}</td>
@@ -754,12 +881,25 @@ export default function SubempreiteirosObraPage({ params }: { params: Promise<{ 
                                           : (m.status === 'aprovada' ? '—' : '')}
                                       </td>
                                       <td style={{ padding: '6px 8px', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                                        <button onClick={() => abrirMedEdicao(c.id, m)} style={{ ...btn('transparent', ESP), padding: '4px 8px', border: `1px solid ${LINE}` }} data-testid={`sub-medicao-editar-${m.id}`}>Editar</button>
+                                        <button onClick={() => alternarDocs(m.id)} style={{ ...btn('transparent', GOLD), padding: '4px 8px', border: `1px solid ${LINE}` }} data-testid={`sub-doc-abrir-${m.id}`}>
+                                          {docExpandido === m.id ? 'Ocultar docs' : 'Documentos'}
+                                          {dres && dres.vencidos > 0 ? <span style={{ color: VERM, marginLeft: 4 }}>({dres.vencidos} venc.)</span> : dres && dres.total > 0 ? <span style={{ color: MUT, marginLeft: 4 }}>({dres.aprovados}/{dres.total})</span> : null}
+                                        </button>
+                                        <AjudaCampo chave="projetos.subempreiteiro.doc.resumo" rota={ROTA} />
+                                        <button onClick={() => abrirMedEdicao(c.id, m)} style={{ ...btn('transparent', ESP), padding: '4px 8px', border: `1px solid ${LINE}`, marginLeft: 6 }} data-testid={`sub-medicao-editar-${m.id}`}>Editar</button>
                                         <AjudaCampo chave="projetos.subempreiteiro.medicao_editar" rota={ROTA} />
                                         <button onClick={() => void excluirMedicao(c.id, m)} style={{ ...btn('transparent', VERM), padding: '4px 8px', border: `1px solid ${VERM}`, marginLeft: 6 }} data-testid={`sub-medicao-excluir-${m.id}`}>Excluir</button>
                                         <AjudaCampo chave="projetos.subempreiteiro.medicao_excluir" rota={ROTA} />
                                       </td>
                                     </tr>
+                                    {docExpandido === m.id && (
+                                      <tr data-testid={`sub-doc-painel-${m.id}`}>
+                                        <td colSpan={10} style={{ padding: '4px 8px 12px', background: BG }}>
+                                          {docPainel(m.id)}
+                                        </td>
+                                      </tr>
+                                    )}
+                                    </Fragment>
                                   )
                                 })}
                               </tbody>
