@@ -260,10 +260,13 @@ export default function AreasPropriedadePage() {
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                 <thead><tr style={{ color: ESP60, textAlign: 'left' }}>
                   <th style={{ ...th, textAlign: 'center' }}>
-                    <input type="checkbox"
-                      checked={nAtivas > 0 && areas.filter((a) => a.ativo).every((a) => selec.has(a.id))}
-                      onChange={(e) => selecTodas(areas.filter((a) => a.ativo).map((a) => a.id), e.target.checked)}
-                      aria-label="Selecionar todas" />
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <input type="checkbox"
+                        checked={nAtivas > 0 && areas.filter((a) => a.ativo).every((a) => selec.has(a.id))}
+                        onChange={(e) => selecTodas(areas.filter((a) => a.ativo).map((a) => a.id), e.target.checked)}
+                        aria-label="Selecionar todas" />
+                      <AjudaCampo chave="agro.areas.selecionar" />
+                    </span>
                   </th>
                   <th style={th}>Nome</th><th style={th}>Uso</th><th style={{ ...th, textAlign: 'right' }}>ha</th><th style={th}>Linha</th><th style={th}>Posse</th><th style={{ ...th, textAlign: 'center' }}>Rateio</th><th style={th}></th>
                 </tr></thead>
