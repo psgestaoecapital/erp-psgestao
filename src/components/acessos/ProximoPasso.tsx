@@ -220,12 +220,14 @@ export default function ProximoPasso(props: ProximoPassoProps) {
 
       {editandoEmail && !isSit3 && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", background: BG2, border: `1px solid ${BD}`, borderRadius: 8, padding: "8px 10px" }}>
-          <label data-ajuda="acessos.corrigir_email" style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, color: TXM, fontWeight: 600 }}>
-            E-mail certo <AjudaCampo chave="acessos.corrigir_email" rota="/dashboard/admin/acessos" />
+          <label data-ajuda="acessos.corrigir_email" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, flex: "1 1 320px", minWidth: 0 }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, color: TXM, fontWeight: 600 }}>
+              E-mail certo <AjudaCampo chave="acessos.corrigir_email" rota="/dashboard/admin/acessos" />
+            </span>
+            <input data-testid="pp-email-novo" type="email" value={emailNovo} onChange={(e) => setEmailNovo(e.target.value)}
+              placeholder="email@empresa.com.br" autoComplete="off"
+              style={{ flex: "1 1 220px", minWidth: 200, border: `1px solid ${BD}`, borderRadius: 7, padding: "7px 10px", fontSize: 13, color: TX, background: BG }} />
           </label>
-          <input data-testid="pp-email-novo" type="email" value={emailNovo} onChange={(e) => setEmailNovo(e.target.value)}
-            placeholder="email@empresa.com.br" autoComplete="off"
-            style={{ flex: "1 1 220px", minWidth: 200, border: `1px solid ${BD}`, borderRadius: 7, padding: "7px 10px", fontSize: 13, color: TX, background: BG }} />
           <button data-testid="pp-email-salvar" type="button" disabled={busy} onClick={() => void salvarEmail()}
             style={{ ...btnBase, background: GO, color: "#fff", border: `1px solid ${GO}`, opacity: busy ? 0.6 : 1 }}>
             {busy ? "Salvando…" : "Salvar e-mail"}
