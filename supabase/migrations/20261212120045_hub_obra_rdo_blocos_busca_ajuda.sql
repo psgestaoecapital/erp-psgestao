@@ -1,4 +1,4 @@
--- 20261211064545 · code-desenvolvedor-3 · PDCA Hub RDO (tela 321, msg 3f5bbae1)
+-- 20261212120045 · code-desenvolvedor-3 · PDCA Hub RDO (tela 321, msg 3f5bbae1)
 -- Diário de Obra / Livro de Ordem (CONFEA 1.094/2017) — critério h do PDCA:
 --   item 1 · blocos ESTRUTURADOS do diário (equipamentos, materiais recebidos/usados + fornecedor,
 --            serviços iniciados/em andamento/concluídos) — blueprint 32e5bdfb;
@@ -13,9 +13,10 @@
 --       EXISTS — idempotente, não conflita com a #7835 (mesmo ADD COLUMN IF NOT EXISTS em arquivo diferente);
 --     • a fn_obra_rdo_salvar vira SUPERSET: grava os campos de texto (equipamentos/materiais) da #7835 E os blocos
 --       estruturados + atualizado_por + trilha desta PR; a trilha antes/depois inclui equipamentos/materiais texto;
---     • a VERSÃO desta migration (064545) é MAIOR que a da #7835 (060345) e que a última da main — então, se as duas
---       entrarem, o SUPERSET aplica por ÚLTIMO e nada é perdido. (Esta PR só mergeia após re-autorização do revisor,
---       que ocorre depois da #7835 — a trava AJUSTES garante a ordem.)
+--     • a VERSÃO desta migration (20261212120045) é MAIOR que a da #7835 (20261211195245) e que a última da main —
+--       então, se as duas entrarem, o SUPERSET aplica por ÚLTIMO e nada é perdido. (Esta PR só mergeia após
+--       re-autorização do revisor, que ocorre depois da #7835 — a trava AJUSTES garante a ordem; a fila ainda
+--       renumera para "agora" caso a main avance, o que só reforça o "aplica por último".)
 --   UI (página do RDO): os blocos estruturados (equipamentos[]/materiais[]/serviços[]) SUPERSEDEM os dois campos de
 --   texto livre da #7835 no formulário novo; as colunas de texto seguem válidas e graváveis por telas antigas
 --   (retrocompatibilidade, sem perda de dado). A reconciliação final do page.tsx é feita no rebase, após a #7835 na main.
