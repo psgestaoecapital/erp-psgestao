@@ -60,7 +60,7 @@ function MobileDrawerInner() {
         }`}
         aria-hidden={!open}
       >
-        <div className="flex items-center justify-end px-3 py-2 border-b border-[#4D2E1D]">
+        <div className="flex items-center justify-end px-3 py-2 border-b border-[color-mix(in_srgb,var(--ps-estrutura-texto)_15%,transparent)]">
           <button
             type="button"
             onClick={closeDrawer}
@@ -97,7 +97,7 @@ function MobileDrawerInner() {
         </nav>
 
         {modulosRodape.length > 0 && (
-          <div className="border-t border-[#4D2E1D] py-2">
+          <div className="border-t border-[color-mix(in_srgb,var(--ps-estrutura-texto)_15%,transparent)] py-2">
             {modulosRodape.map((modulo) => (
               <SidebarModule
                 key={modulo.id}
