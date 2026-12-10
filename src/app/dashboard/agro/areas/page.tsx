@@ -235,7 +235,7 @@ export default function AreasPropriedadePage() {
 
             {/* atribuição em lote — destrava alocar dezenas de áreas de uma vez */}
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10, padding: 10, background: '#FBF7EF', border: `1px solid ${LINE}`, borderRadius: 8 }}>
-              <span style={{ fontSize: 12, color: ESP60 }}>Selecionar por uso:</span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, color: ESP60 }}>Selecionar por uso: <AjudaCampo chave="agro.areas.selecionar_por_uso" /></span>
               {USOS.filter((u) => areas.some((a) => a.uso === u && a.ativo)).map((u) => (
                 <button key={u} onClick={() => selecTodas(areas.filter((a) => a.uso === u && a.ativo).map((a) => a.id), true)} style={{ ...chip, background: '#EDE5D6', color: ESP }}>
                   todas {u}
