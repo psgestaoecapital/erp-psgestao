@@ -4,7 +4,7 @@
 //   1) prévia obrigatória (nada é gravado): Σ pago + saldo = contrato (0,0001) e cotação × série do índice, por unidade;
 //   2) "Importar" só fica ativo sem erro, e o banco confere de novo antes de gravar (tudo ou nada).
 // Os itens entram "aguardando o financeiro". Dado de cliente entra só por aqui, pelo usuário (nunca por migration).
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { AlertTriangle, ArrowLeft, CircleCheck, Download, FileSpreadsheet, Upload, XCircle } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { erroAmigavel } from '@/lib/erroAmigavel'
@@ -36,6 +36,7 @@ const ABAS: Record<'unidades' | 'pagamentos' | 'aditivos' | 'parcelas', { nome: 
     { titulo: 'Unidade*', chave: 'ref', largura: 12 }, { titulo: 'Nº*', chave: 'ordem', tipo: 'int', largura: 6 }, { titulo: 'Descrição', chave: 'descricao', largura: 26 },
     { titulo: 'Tipo', chave: 'tipo', largura: 10 }, { titulo: 'Data', chave: 'data', tipo: 'data', largura: 12 }, { titulo: 'Valor R$*', chave: 'valor', tipo: 'num', largura: 14 },
     { titulo: 'Pago por', chave: 'pago_por', largura: 22 },
+    { titulo: 'Unidades do aditivo', chave: 'unidades', tipo: 'num', largura: 18 }, { titulo: 'Saldo em unidades', chave: 'saldo_unidades', tipo: 'num', largura: 16 },
   ] },
   parcelas: { nome: 'Parcelas', cols: [
     { titulo: 'Unidade*', chave: 'ref', largura: 12 }, { titulo: 'Aditivo nº', chave: 'aditivo', tipo: 'int', largura: 10 }, { titulo: 'Parcela nº', chave: 'numero', tipo: 'int', largura: 10 },
@@ -52,6 +53,7 @@ const COMO_PREENCHER = [
   'Pagamentos: uma linha por nota/pagamento. "Aditivo nº" vazio = pagamento do contrato; preenchido = quita aquele aditivo.',
   'Forma: serviço, material, dinheiro ou imóvel (vazio = serviço se tiver nota, senão dinheiro).',
   'Aditivos: tipo fixo (em R$) ou indexado (vira unidades do índice). Parcelas: "Paga" = sim/não.',
+  'Aditivo indexado fecha sozinho: os pagamentos com "Aditivo nº" dele abatem as unidades do aditivo, não as do contrato. "Unidades do aditivo" e "Saldo em unidades" (aba Aditivos) são opcionais e, se preenchidos, também são conferidos.',
   'Datas no formato dd/mm/aaaa. Valores com vírgula decimal (1.234,56) ou como número do Excel.',
 ]
 
@@ -124,12 +126,13 @@ async function lerPlanilha(arquivo: File): Promise<{ dados: Lida; faltando: stri
 }
 
 // ── resposta do banco ────────────────────────────────────────────────────────────────────────────────────────────────
+type AditivoPrevia = { ordem: number; descricao: string | null; unidades_planilha: number | null; unidades_calc: number | null; pago_unidades_planilha: number | null; pago_unidades_calc: number | null; saldo_unidades_planilha: number | null; saldo_unidades_calc: number | null; fecha: boolean | null }
 type PagPrevia = { data: string; historico: string | null; nota: string | null; valor: number; aditivo: number | null; cotacao_planilha: number | null; cotacao_serie: number | null; unidades_planilha: number | null; unidades_calc: number | null }
 type UnPrevia = {
   ref: string; rotulo: string; proprietario: string | null; indice: string | null; data_base: string | null; valor_contrato: number | null
   indice_base: number | null; cotacao_hoje: number | null; contrato_unidades_calc: number | null; contrato_unidades_planilha: number | null
   pago_unidades_planilha: number | null; pago_unidades_calc: number | null; saldo_unidades_planilha: number | null; saldo_unidades_calc: number | null
-  saldo_rs_hoje: number | null; fecha: boolean; pagamentos: PagPrevia[]; erros: string[]; avisos: string[]
+  saldo_rs_hoje: number | null; fecha: boolean; aditivos_indexados?: AditivoPrevia[]; pagamentos: PagPrevia[]; erros: string[]; avisos: string[]
 }
 type Resposta = {
   ok: boolean; previa?: boolean; gravado?: boolean; pode_importar?: boolean; erro?: string; porque?: string; o_que_fazer?: string
@@ -293,6 +296,14 @@ function CartaoPrevia({ u }: { u: UnPrevia }) {
               {linha('Contrato', u.contrato_unidades_planilha, u.contrato_unidades_calc)}
               {linha('Pago', u.pago_unidades_planilha, u.pago_unidades_calc)}
               {linha('Saldo', u.saldo_unidades_planilha, u.saldo_unidades_calc)}
+              {(u.aditivos_indexados ?? []).map(a => (
+                <Fragment key={a.ordem}>
+                  <tr><td colSpan={3} style={{ ...td, paddingTop: T.s2, color: T.suave, fontWeight: 600 }}>{a.descricao || `${a.ordem}º aditivo`} · indexado, fecha à parte</td></tr>
+                  {linha('Aditivo', a.unidades_planilha, a.unidades_calc)}
+                  {linha('Pago do aditivo', a.pago_unidades_planilha, a.pago_unidades_calc)}
+                  {linha('Saldo do aditivo', a.saldo_unidades_planilha, a.saldo_unidades_calc)}
+                </Fragment>
+              ))}
             </tbody>
           </table>
         </div>
