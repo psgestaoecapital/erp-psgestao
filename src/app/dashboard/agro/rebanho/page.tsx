@@ -772,6 +772,8 @@ function AcaoModal({
 }) {
   const [busy, setBusy] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
+  // RD-106: edição em lote confirma num painel do produto (antes era window.confirm nativo).
+  const [loteConfirmar, setLoteConfirmar] = useState(false)
   // mover
   const [loteDestId, setLoteDestId] = useState('')
   const [areaDestId, setAreaDestId] = useState('')
@@ -871,7 +873,7 @@ function AcaoModal({
       if (acao.tipo === 'editar_lote') {
         const rows = full ?? []
         if (rows.length === 0) { setErro('Carregando dados dos animais…'); return }
-        if (!window.confirm(`Editar ${rows.length} animais?`)) { return }
+        // A confirmação já foi dada no painel do modal (RD-106) — não usa window.confirm.
         const inicio = Math.trunc(Number(edLote.inicio)) || 1
         const prefixo = edLote.prefixo.trim()
         for (let i = 0; i < rows.length; i++) {
@@ -1127,17 +1129,32 @@ function AcaoModal({
           <div className="mt-2 text-xs rounded-lg p-2" style={{ background: '#FCEBEB', color: RED }}>{erro}</div>
         )}
 
-        <div className="mt-4 flex justify-end gap-2">
-          <button onClick={onClose} disabled={busy} className="px-4 py-2 rounded-xl text-sm" style={{ background: '#fff', border: `1px solid ${LINE}`, color: ESP }}>Cancelar</button>
-          {(() => {
-            const carregandoEdicao = (acao.tipo === 'editar' || acao.tipo === 'editar_lote') && full === null
-            return (
-              <button onClick={executar} disabled={busy || carregandoEdicao} className="px-4 py-2 rounded-xl text-sm font-semibold" style={{ background: GOLD, color: '#fff', opacity: busy || carregandoEdicao ? 0.6 : 1 }}>
-                {busy ? 'Salvando…' : 'Confirmar'}
+        {loteConfirmar && acao.tipo === 'editar_lote' ? (
+          <div className="mt-4">
+            <div className="text-sm rounded-lg p-2 mb-2" style={{ background: '#FBF4E4', border: `1px solid ${GOLD}`, color: ESP }}>
+              Aplicar as alterações a <b>{(full ?? []).length} animal(is)</b> selecionado(s)? Os campos preenchidos sobrescrevem; os deixados em branco se mantêm.
+            </div>
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setLoteConfirmar(false)} disabled={busy} className="px-4 py-2 rounded-xl text-sm" style={{ background: '#fff', border: `1px solid ${LINE}`, color: ESP }}>Voltar</button>
+              <button onClick={executar} disabled={busy} className="px-4 py-2 rounded-xl text-sm font-semibold" style={{ background: GOLD, color: '#fff', opacity: busy ? 0.6 : 1 }}>
+                {busy ? 'Salvando…' : `Editar ${(full ?? []).length} animal(is)`}
               </button>
-            )
-          })()}
-        </div>
+            </div>
+          </div>
+        ) : (
+          <div className="mt-4 flex justify-end gap-2">
+            <button onClick={onClose} disabled={busy} className="px-4 py-2 rounded-xl text-sm" style={{ background: '#fff', border: `1px solid ${LINE}`, color: ESP }}>Cancelar</button>
+            {(() => {
+              const carregandoEdicao = (acao.tipo === 'editar' || acao.tipo === 'editar_lote') && full === null
+              const onConfirmar = acao.tipo === 'editar_lote' ? () => setLoteConfirmar(true) : executar
+              return (
+                <button onClick={onConfirmar} disabled={busy || carregandoEdicao} className="px-4 py-2 rounded-xl text-sm font-semibold" style={{ background: GOLD, color: '#fff', opacity: busy || carregandoEdicao ? 0.6 : 1 }}>
+                  {busy ? 'Salvando…' : 'Confirmar'}
+                </button>
+              )
+            })()}
+          </div>
+        )}
       </div>
     </div>
   )
