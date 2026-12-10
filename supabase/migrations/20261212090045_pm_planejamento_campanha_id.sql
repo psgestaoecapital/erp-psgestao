@@ -130,19 +130,21 @@ END $function$;
 REVOKE ALL ON FUNCTION public.fn_agency_campanhas_rollup(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_agency_campanhas_rollup(uuid) TO authenticated, service_role;
 
--- 4) backfill conservador SÓ na DEMO (prova RD-38): liga o planejamento à campanha quando o texto livre bate
--- EXATO com o nome de uma campanha ativa da mesma empresa. Restrito a empresas DEMO (is_demo) para o UPDATE não
--- disparar o gatilho de validação em dado real sem sessão no deploy. Idempotente (só onde campanha_id é nulo).
+-- 4) Prova RD-38 SÓ-DEMO (is_demo): liga os planejamentos mensais do Café Serra Azul (cliente da DEMO P&M)
+-- à campanha agência-wide "Campanha de Verão 2026", para a visão por campanha mostrar a contagem na tela 118.
+-- Restrito à empresa DEMO (guarda is_demo + id b0700000-) e a ids b0cafe00- de catálogo DEMO; NÃO toca dado real.
+-- Idempotente (só onde campanha_id é nulo). A campanha é agência-wide (cliente_id null), então aceita qualquer cliente.
 UPDATE public.agency_planejamentos p
-   SET campanha_id = ca.id
-  FROM public.agency_campanhas ca, public.companies co
- WHERE p.campanha_id IS NULL
-   AND p.campanha IS NOT NULL
-   AND ca.company_id = p.company_id
-   AND ca.excluido_em IS NULL
-   AND lower(btrim(ca.nome)) = lower(btrim(p.campanha))
-   AND co.id = p.company_id
-   AND co.is_demo = true;
+   SET campanha_id = 'b0cafe00-0000-4000-a000-000000000c18'
+  FROM public.companies co
+ WHERE p.company_id = 'b0700000-0000-4000-a000-000000000002'
+   AND co.id = p.company_id AND co.is_demo = true
+   AND p.cliente_id = '30817fc8-5762-4a33-b5d1-b2206575c416'
+   AND p.excluido_em IS NULL
+   AND p.campanha_id IS NULL
+   AND EXISTS (SELECT 1 FROM public.agency_campanhas ca
+               WHERE ca.id = 'b0cafe00-0000-4000-a000-000000000c18'
+                 AND ca.company_id = p.company_id AND ca.excluido_em IS NULL);
 
 -- 5) RD-95: ajuda da nova coluna "planejamentos" na tela 118 (aditiva, idempotente).
 INSERT INTO public.erp_ajuda_campo (rota, chave, grupo, vertical, ordem, rotulo, status, versao, o_que_preencher, para_que_serve, exemplo, erro_comum)

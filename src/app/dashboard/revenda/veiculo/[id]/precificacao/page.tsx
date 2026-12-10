@@ -71,6 +71,10 @@ function Inner() {
   const [cen, setCen] = useState<Cenarios | null>(null)
   const [itens, setItens] = useState<Itens | null>(null)
   const [busyItem, setBusyItem] = useState(false)
+  // RD-106: recusar item pede o motivo num MODAL do produto (antes era window.prompt nativo, que trava
+  // o renderer e não dá "?" de ajuda). recusaModal guarda o item em recusa; recusaMotivo, o texto.
+  const [recusaModal, setRecusaModal] = useState<ItemAval | null>(null)
+  const [recusaMotivo, setRecusaMotivo] = useState('')
   // #115 (Fábio/Alliance): consignado não tem precificação (custo/piso/margem) — só valor de venda.
   const [consignado, setConsignado] = useState(false)
 
@@ -138,11 +142,14 @@ function Inner() {
     setMsg('Preço salvo.'); setObs(''); void carregar()
   }
 
-  async function recusarItem(it: ItemAval) {
-    const motivo = window.prompt(`Recusar "${it.item}" (${brl(it.gasto_previsto)})?\nMotivo (o cliente aceita sem consertar, etc.):`)
-    if (!motivo || !motivo.trim()) return
+  function abrirRecusa(it: ItemAval) { setRecusaMotivo(''); setRecusaModal(it) }
+  async function confirmarRecusa() {
+    const it = recusaModal
+    const motivo = recusaMotivo.trim()
+    if (!it || !motivo) return
     setBusyItem(true)
-    await supabase.rpc('fn_veic_avaliacao_recusar', { p_veiculo_id: veiculoId, p_resposta_id: it.resposta_id, p_motivo: motivo.trim() })
+    await supabase.rpc('fn_veic_avaliacao_recusar', { p_veiculo_id: veiculoId, p_resposta_id: it.resposta_id, p_motivo: motivo })
+    setRecusaModal(null); setRecusaMotivo('')
     await carregar(); setBusyItem(false)   // recarrega TUDO: o preço mínimo cai igual na ficha e aqui
   }
   async function reativarItem(it: ItemAval) {
@@ -282,7 +289,7 @@ function Inner() {
               <div><div style={{ fontSize: 13, textDecoration: it.recusado ? 'line-through' : 'none', color: C.esp }}>{it.item} — {brl(it.gasto_previsto)}</div>{it.recusado && it.motivo && <div style={{ fontSize: 11, color: C.amber }}>recusado: {it.motivo}</div>}</div>
               {it.recusado
                 ? <button disabled={busyItem} onClick={() => void reativarItem(it)} style={{ padding: '6px 12px', background: C.white, color: C.esp, border: `1px solid ${C.border}`, borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>Reativar</button>
-                : <button disabled={busyItem} onClick={() => void recusarItem(it)} style={{ padding: '6px 12px', background: C.white, color: C.red, border: `1px solid ${C.red}`, borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>Recusar</button>}
+                : <button disabled={busyItem} onClick={() => abrirRecusa(it)} style={{ padding: '6px 12px', background: C.white, color: C.red, border: `1px solid ${C.red}`, borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>Recusar</button>}
             </div>
           ))}
         </Bloco>
@@ -326,6 +333,28 @@ function Inner() {
             </div>
           ))}
         </Bloco>
+      )}
+
+      {/* RD-106 · modal próprio para recusar item (substitui window.prompt) — motivo obrigatório com "?" */}
+      {recusaModal && (
+        <div role="dialog" aria-modal="true" onClick={() => { if (!busyItem) setRecusaModal(null) }}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, zIndex: 50 }}>
+          <div onClick={(e) => e.stopPropagation()}
+            style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 12, padding: 18, width: '100%', maxWidth: 420 }}>
+            <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 4 }}>Recusar item da avaliação</div>
+            <div style={{ fontSize: 12.5, color: C.espM, marginBottom: 12 }}>{recusaModal.item} — {brl(recusaModal.gasto_previsto)}. Recusar derruba a previsão de gastos e o custo; o preço mínimo cai igual em todas as telas.</div>
+            <label style={{ display: 'block', fontSize: 12, color: C.espM }}><span style={{ display: 'inline-flex', alignItems: 'center' }}>Motivo da recusa<AjudaCampo chave="revenda.veiculo.precificacao.motivo_recusa" rota={ROTA_AJUDA} /></span>
+              <textarea value={recusaMotivo} onChange={(e) => setRecusaMotivo(e.target.value)} autoFocus rows={3}
+                placeholder="Ex.: o cliente aceita o carro sem consertar este item."
+                style={{ width: '100%', boxSizing: 'border-box', marginTop: 4, padding: 10, fontSize: 13, border: `1px solid ${C.border}`, borderRadius: 8, color: C.esp, resize: 'vertical' }} />
+            </label>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 14 }}>
+              <button disabled={busyItem} onClick={() => setRecusaModal(null)} style={{ padding: '9px 16px', background: C.white, color: C.esp, border: `1px solid ${C.border}`, borderRadius: 8, fontSize: 13, fontWeight: 700, cursor: busyItem ? 'not-allowed' : 'pointer' }}>Cancelar</button>
+              <button disabled={busyItem || !recusaMotivo.trim()} onClick={() => void confirmarRecusa()}
+                style={{ padding: '9px 16px', background: recusaMotivo.trim() && !busyItem ? C.red : C.espL, color: '#fff', border: 'none', borderRadius: 8, fontSize: 13, fontWeight: 700, cursor: recusaMotivo.trim() && !busyItem ? 'pointer' : 'not-allowed' }}>{busyItem ? 'Recusando…' : 'Recusar item'}</button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   )
