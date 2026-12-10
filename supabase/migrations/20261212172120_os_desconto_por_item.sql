@@ -944,4 +944,36 @@ ON CONFLICT (chave) DO UPDATE
       o_que_preencher = EXCLUDED.o_que_preencher, para_que_serve = EXCLUDED.para_que_serve,
       exemplo = EXCLUDED.exemplo, erro_comum = EXCLUDED.erro_comum;
 
+-- ─────────────────────────────────────────────────────────────────────────────
+-- Guardas das funções recriadas nesta migration (RD · check_fn_guards):
+-- toda função SECURITY DEFINER recriada com CREATE OR REPLACE precisa do REVOKE anon próprio.
+-- fn_os_item_aplicar_desconto já tem o seu bloco acima.
+-- ─────────────────────────────────────────────────────────────────────────────
+-- ci-sem-guarda: fn_os_recalcular_total_interno — recompute interno por id de OS, chamado só pelo trigger
+--   trg_os_item_recalcular_total e por funções irmãs já guardadas (fn_os_aplicar_desconto / fn_os_item_aplicar_desconto);
+--   grava só totais derivados das próprias linhas da OS, sem dado vindo do cliente.
+REVOKE ALL ON FUNCTION public.fn_os_recalcular_total_interno(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_os_recalcular_total_interno(uuid) TO authenticated, service_role;
+
+REVOKE ALL ON FUNCTION public.fn_os_item_recalcular_total() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_os_item_recalcular_total() TO authenticated, service_role;
+
+REVOKE ALL ON FUNCTION public.fn_os_aplicar_desconto(uuid,numeric,uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_os_aplicar_desconto(uuid,numeric,uuid) TO authenticated, service_role;
+
+REVOKE ALL ON FUNCTION public.fn_os_nfe_preparar(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_os_nfe_preparar(uuid) TO authenticated, service_role;
+
+REVOKE ALL ON FUNCTION public.fn_os_nfse_preparar(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_os_nfse_preparar(uuid) TO authenticated, service_role;
+
+REVOKE ALL ON FUNCTION public.fn_os_imprimir_dados(uuid, boolean) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_os_imprimir_dados(uuid, boolean) TO authenticated, service_role;
+
+REVOKE ALL ON FUNCTION public.fn_oficina_comparativo_os(uuid,uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_oficina_comparativo_os(uuid,uuid) TO authenticated, service_role;
+
+REVOKE ALL ON FUNCTION public.fn_oficina_comparativo_geral(uuid,date,date,text,text,text,uuid,int,int) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_oficina_comparativo_geral(uuid,date,date,text,text,text,uuid,int,int) TO authenticated, service_role;
+
 COMMIT;
