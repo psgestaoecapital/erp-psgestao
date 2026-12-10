@@ -58,9 +58,43 @@ jobs:
           WF: aceitacao-pos-migration.yml
         run: scripts/merge/pos-superado-cancelar.sh
 
-  producao:
-    # só depois de um deploy de migrations VERDE (vermelho lá já é o alarme do próprio deploy-migrations)
+  # JULGAR (CEO 09/12): o deploy-migrations — e, com ele, o @pos — roda em TODO push na main, inclusive em commit SEM
+  # migration, ocupando a raia demo-e2e ~20 min com as PRs críticas esperando atrás. A #8304 já fez a FILA não esperar
+  # nesse caso; aqui o próprio @pos não gasta a raia: este job decide FORA da raia (SEM concurrency) se há migration
+  # nova a julgar desde o último @pos VERDE. Se não houver (rodar=0), o `producao` é pulado pela condição do needs.
+  # continue-on-error + a condição do `producao` (result != success || rodar != '0') garantem o fail-safe: dúvida = roda.
+  julgar:
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    permissions:
+      actions: read
+      contents: read
+    timeout-minutes: 5
+    outputs:
+      rodar: ${{ steps.decide.outputs.rodar }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+          sparse-checkout: scripts/merge
+      - name: Decidir se roda a suíte (sem migration nova desde o último @pos verde → pula)
+        id: decide
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENTO: ${{ github.event_name }}
+          COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: bash scripts/merge/pos-julgar.sh
+
+  producao:
+    needs: julgar
+    # só depois de um deploy de migrations VERDE (vermelho lá já é o alarme do próprio deploy-migrations); e só quando o
+    # `julgar` NÃO disse que não há migration nova a julgar desde o último @pos verde (needs.julgar.outputs.rodar != '0').
+    # Fail-safe: se o `julgar` não concluiu com sucesso (result != 'success'), roda assim mesmo.
+    if: always() && !cancelled() && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success') && (needs.julgar.result != 'success' || needs.julgar.outputs.rodar != '0')
     runs-on: ubuntu-24.04 # Playwright 1.59 não suporta ubuntu-26.04 (latest)
     # Fila única da demo (CEO 30/09): todo workflow que roda Playwright na demonstração entra no MESMO grupo e espera
     # a vez em FIFO (queue: max, até 100), sem ocupar runner e sem estourar tempo. Antes, cada run pegava um runner e
