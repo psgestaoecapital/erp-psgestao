@@ -45,3 +45,8 @@ BEGIN
   END IF;
   RETURN jsonb_build_object('ok', true, 'cadastro', v_cad, 'producao', COALESCE(v_ext, '[]'::jsonb));
 END $function$;
+
+-- Guarda explícita exigida pelo check_fn_guards (regra 1 — IDOR por RPC direta):
+-- CREATE OR REPLACE preserva os grants, mas a cláusula tem de estar no arquivo da migration.
+REVOKE ALL ON FUNCTION public.fn_prod_montar_buscar(uuid, uuid, text) FROM anon, PUBLIC;
+GRANT EXECUTE ON FUNCTION public.fn_prod_montar_buscar(uuid, uuid, text) TO authenticated;
