@@ -8,8 +8,11 @@ import { supabase } from '@/lib/supabase'
 import { quando } from '@/lib/dev/painelCodes'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 
+// A ajuda (dev.aprovar.*) está cadastrada sob esta rota em erp_ajuda_campo — fn_ajuda_campo_listar busca por rota,
+// então a chave do pacote de ajuda continua '/dashboard/dev/codes' mesmo quando o bloco é mostrado na tela principal.
 const ROTA = '/dashboard/dev/codes'
-const ESP = '#3D2314', DOU = '#C8941A', BRANCO = '#FFFFFF', BD = '#E7DED3', TXM = '#6B5D4F', VERDE = '#3F7A2A', VERM = '#B23A2E'
+// RD-106: cores por TOKEN do tema vigente (ThemeApplier), nunca hex cravado — assim o bloco acompanha o tema do painel.
+const ESP = 'var(--ps-texto)', DOU = 'var(--ps-destaque)', BRANCO = 'var(--ps-superficie)', BD = 'var(--ps-borda)', TXM = 'var(--ps-texto-suave)', VERDE = 'var(--ps-verde)', VERM = 'var(--ps-vermelho)'
 
 type Item = { pr_numero: number; titulo: string; code: string | null; url: string | null; patch_id: string | null; motivo: string | null; entrou_em: string }
 type Decidida = { pr_numero: number; decisao: string; justificativa: string; aprovado_nome: string; aprovado_em: string; sincronizado_em: string | null; sincronizado_resultado: string | null; titulo: string | null }
@@ -78,7 +81,7 @@ export default function AprovacoesSocios() {
           </div>
           {aberto === it.pr_numero && (
             <div style={{ marginTop: 8 }}>
-              <div style={{ whiteSpace: 'pre-wrap', fontSize: 12.5, background: '#FAF7F2', border: `1px solid ${BD}`, borderRadius: 8, padding: 10, maxHeight: 260, overflowY: 'auto' }}>{it.motivo ?? 'Sem resumo do revisor.'}</div>
+              <div style={{ whiteSpace: 'pre-wrap', fontSize: 12.5, background: 'var(--ps-fundo)', border: `1px solid ${BD}`, borderRadius: 8, padding: 10, maxHeight: 260, overflowY: 'auto' }}>{it.motivo ?? 'Sem resumo do revisor.'}</div>
               <label style={{ display: 'grid', gap: 4, marginTop: 8 }}>
                 <span style={{ fontSize: 12, color: TXM, display: 'flex', alignItems: 'center', gap: 4 }}>Justificativa <AjudaCampo chave="dev.aprovar.justificativa" rota={ROTA} /></span>
                 <textarea rows={2} value={texto[it.pr_numero] ?? ''} onChange={(e) => setTexto({ ...texto, [it.pr_numero]: e.target.value })}
@@ -157,6 +160,6 @@ export default function AprovacoesSocios() {
   )
 }
 
-const btnPri: React.CSSProperties = { padding: '6px 14px', background: DOU, color: ESP, border: 'none', borderRadius: 6, fontWeight: 700, cursor: 'pointer', fontSize: 13 }
+const btnPri: React.CSSProperties = { padding: '6px 14px', background: DOU, color: 'var(--ps-sobre-destaque, #FFFFFF)', border: 'none', borderRadius: 6, fontWeight: 700, cursor: 'pointer', fontSize: 13 }
 const btnSec: React.CSSProperties = { padding: '4px 10px', background: 'transparent', color: ESP, border: `1px solid ${BD}`, borderRadius: 6, fontWeight: 600, cursor: 'pointer', fontSize: 12 }
-const btnDel: React.CSSProperties = { padding: '6px 14px', background: 'transparent', color: VERM, border: `1px solid ${VERM}55`, borderRadius: 6, fontWeight: 700, cursor: 'pointer', fontSize: 13 }
+const btnDel: React.CSSProperties = { padding: '6px 14px', background: 'transparent', color: VERM, border: '1px solid color-mix(in srgb, var(--ps-vermelho) 45%, transparent)', borderRadius: 6, fontWeight: 700, cursor: 'pointer', fontSize: 13 }

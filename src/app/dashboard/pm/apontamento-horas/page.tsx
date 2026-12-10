@@ -23,6 +23,14 @@ import Modal from '@/components/ui/Modal'
 const ESTRUT = 'var(--ps-texto)'; const SURF = 'var(--ps-superficie)'; const DOURADO = 'var(--ps-destaque)'
 const BORDA = 'var(--ps-borda)'; const TEXTM = 'var(--ps-texto-suave)'; const GREEN = 'var(--ps-verde)'; const RED = 'var(--ps-vermelho)'
 const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+// Quantos lançamentos a tabela carrega por vez (os mais recentes). O cartão mostra o recorte contra o total.
+const TS_LIMITE = 50
+// Data em pt-BR (dd/mm/aaaa). Parse por partes do 'YYYY-MM-DD' para não deslocar o dia por fuso (new Date('YYYY-MM-DD') é UTC).
+const fmtData = (d: string | null | undefined) => {
+  if (!d) return '—'
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d)
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : d
+}
 
 type JobOpt = { id: string; titulo: string; numero: string | null }
 type MembroOpt = { id: string; nome: string; custo_hora: number | null }
@@ -87,16 +95,20 @@ export default function ApontamentoHorasPage() {
   const [autoDia, setAutoDia] = useState<AutoDia | null>(null)
   const [fechamento, setFechamento] = useState<Fechamento | null>(null)
   const [tempoEtapa, setTempoEtapa] = useState<EtapaAgg[] | null>(null)
+  // A tabela mostra só os LIMITE mais recentes; guardamos o total para o cartão deixar o recorte honesto ("últimos N de TOTAL").
+  const [totalLancamentos, setTotalLancamentos] = useState<number | null>(null)
 
   const carregar = async () => {
     if (!empresa) { setLoading(false); return }
     setLoading(true)
-    const [j, e, t, c] = await Promise.all([
+    const [j, e, t, c, tot] = await Promise.all([
       supabase.from('agency_jobs').select('id, titulo, numero').eq('company_id', empresa).is('excluido_em', null).order('created_at', { ascending: false }),
       supabase.from('agency_equipe').select('id, nome').eq('company_id', empresa).eq('ativo', true).order('nome'),
-      supabase.from('agency_timesheet').select('id, job_id, data, horas, descricao, user_id, etapa_tipo, origem, confianca').eq('company_id', empresa).is('excluido_em', null).order('data', { ascending: false }).limit(50),
+      supabase.from('agency_timesheet').select('id, job_id, data, horas, descricao, user_id, etapa_tipo, origem, confianca').eq('company_id', empresa).is('excluido_em', null).order('data', { ascending: false }).limit(TS_LIMITE),
       carregarCustosEquipe(supabase, empresa),
+      supabase.from('agency_timesheet').select('id', { count: 'exact', head: true }).eq('company_id', empresa).is('excluido_em', null),
     ])
+    setTotalLancamentos(typeof tot.count === 'number' ? tot.count : null)
     // LGPD (20261005180000): custo por apontamento é custo por pessoa — só quem vê salário recebe (fn_pm_timesheet_custos)
     const custosTs = new Map<string, number>()
     if (c.podeVer) {
@@ -420,7 +432,10 @@ export default function ApontamentoHorasPage() {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px,1fr))', gap: 10, marginBottom: 14 }}>
           <Kpi l="Horas (últimas)" v={totalHorasMes.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} ajuda="pm.apontamento.kpi_horas" />
           {podeVerCusto && <Kpi l="Custo apontado" v={brl(custoMes)} ajuda="pm.apontamento.kpi_custo" />}
-          <Kpi l="Lançamentos" v={String(linhas.length)} sub={ruidoCount > 0 ? `${linhas.length - ruidoCount} reais · ${ruidoCount} de ruído` : undefined} ajuda="pm.apontamento.kpi_lancamentos" />
+          <Kpi l="Lançamentos" v={String(linhas.length)} sub={[
+            totalLancamentos != null && totalLancamentos > linhas.length ? `últimos ${linhas.length} de ${totalLancamentos.toLocaleString('pt-BR')}` : null,
+            ruidoCount > 0 ? `${linhas.length - ruidoCount} reais · ${ruidoCount} de ruído` : null,
+          ].filter(Boolean).join(' · ') || undefined} ajuda="pm.apontamento.kpi_lancamentos" />
         </div>
 
         {/* Relógio automático (fatia A + D): tempo medido pelo sistema hoje, sem clique, com a origem do dado. Só leitura. */}
@@ -591,7 +606,7 @@ export default function ApontamentoHorasPage() {
                     const ruido = ehRuido(l)
                     return (
                     <tr key={l.id} style={{ borderTop: `1px solid ${BORDA}`, opacity: ruido ? 0.6 : 1 }}>
-                      <Td>{l.data}</Td>
+                      <Td>{fmtData(l.data)}</Td>
                       <Td>{job
                         ? <>{job.titulo}{job.numero ? <span style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs)' }}> · {job.numero}</span> : null}</>
                         : <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: TEXTM, border: `1px dashed ${BORDA}`, borderRadius: 999, padding: '2px 8px' }}>sem job vinculado</span>}</Td>

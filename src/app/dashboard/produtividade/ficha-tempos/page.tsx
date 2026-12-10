@@ -189,6 +189,34 @@ export default function FichaTemposPage() {
 
   const origemAtual = ficha?.origens.find((o) => o.origem_produto_id === origemSel) ?? null
 
+  // Tempo total do produto = soma dos tempos das operações (postos), com memória de cálculo visível.
+  // Normaliza cada posto para seg/kg: usa o tempo PADRÃO quando aprovado (min_por_kg × 60, ou seg/kg direto),
+  // senão a média MEDIDA (que já é seg/kg). Posto sem padrão nem medição não entra na soma (fica marcado).
+  const resumoTempos = ficha
+    ? (() => {
+        const linhas = ficha.postos.map((p) => {
+          let segKg: number | null = null
+          let fonte: 'padrão' | 'medido' | null = null
+          if (p.padrao && p.padrao.tempo != null) {
+            const u = (p.padrao.unidade || '').toLowerCase()
+            if (u === 'min_por_kg' || u === 'min/kg') { segKg = p.padrao.tempo * 60; fonte = 'padrão' }
+            else if (u === 'seg_por_kg' || u === 'seg/kg') { segKg = p.padrao.tempo; fonte = 'padrão' }
+          }
+          if (segKg == null && p.media_seg_kg != null) { segKg = p.media_seg_kg; fonte = 'medido' }
+          return { numero: p.posto_numero, nome: p.posto_nome, segKg, fonte, custoKg: p.custo_kg }
+        })
+        const comTempo = linhas.filter((l) => l.segKg != null)
+        const comCusto = linhas.filter((l) => l.custoKg != null)
+        return {
+          linhas,
+          totalSegKg: comTempo.length ? comTempo.reduce((s, l) => s + (l.segKg as number), 0) : null,
+          semTempo: linhas.length - comTempo.length,
+          totalCustoKg: comCusto.length ? comCusto.reduce((s, l) => s + (l.custoKg as number), 0) : null,
+          semCusto: linhas.length - comCusto.length,
+        }
+      })()
+    : null
+
   return (
     <div style={{ padding: '16px', maxWidth: 1040, margin: '0 auto', color: C.esp }} data-testid="ficha-tempos-page">
       <header style={{ marginBottom: 14 }}>
@@ -346,6 +374,63 @@ export default function FichaTemposPage() {
                   </div>
                 ))}
               </div>
+
+              {/* Tempo total do produto = soma dos tempos das operações, com a memória de cálculo visível (req 42f91df6) */}
+              {resumoTempos && ficha.postos.length > 0 && (
+                <div style={{ background: C.cream, border: `1px solid ${C.border}`, borderRadius: 12, padding: 14, marginTop: 12 }} data-testid="ficha-tempos-total">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--ps-fs-sm)', fontWeight: 700, marginBottom: 8 }}>
+                    <Timer size={15} color={C.gold} /> Tempo total do produto<Aj k="produtividade.ficha_tempos.tempo_total" />
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, marginBottom: 10 }}>
+                    <div>
+                      <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>Tempo total (soma das operações)</div>
+                      <div style={{ fontSize: 'var(--ps-fs-xl)', fontWeight: 800, color: C.esp }} data-testid="ficha-tempos-total-segkg">
+                        {resumoTempos.totalSegKg == null ? '—' : `${n2(resumoTempos.totalSegKg)} seg/kg`}
+                      </div>
+                      {resumoTempos.totalSegKg != null && <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>= {n2(resumoTempos.totalSegKg / 60)} min/kg</div>}
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, display: 'flex', alignItems: 'center' }}>R$/kg total (mão de obra)<Aj k="produtividade.ficha_tempos.custo_total" /></div>
+                      <div style={{ fontSize: 'var(--ps-fs-xl)', fontWeight: 800, color: C.esp }} data-testid="ficha-tempos-total-custokg">
+                        {resumoTempos.totalCustoKg == null ? '—' : brl(resumoTempos.totalCustoKg)}
+                      </div>
+                    </div>
+                  </div>
+                  {resumoTempos.totalSegKg == null ? (
+                    <p style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }} data-testid="ficha-tempos-total-vazio">
+                      Nenhum posto tem tempo padrão ou medido ainda. Use o botão Medir em cada posto acima para ver o tempo total do produto.
+                    </p>
+                  ) : (
+                    <>
+                      <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, fontWeight: 600, marginBottom: 4 }}>Memória de cálculo (por operação)</div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }} data-testid="ficha-tempos-total-memoria">
+                        {resumoTempos.linhas.map((l) => (
+                          <div key={l.numero} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 'var(--ps-fs-xs)', color: l.segKg == null ? C.espM : C.esp }}>
+                            <span><b style={{ fontFamily: 'monospace', color: C.gold }}>{l.numero}</b> {l.nome}{l.fonte ? ` · ${l.fonte}` : ''}</span>
+                            <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+                              {l.segKg == null ? 'sem tempo' : `${n2(l.segKg)} seg/kg`}
+                              {l.custoKg != null ? ` · ${brl(l.custoKg)}` : ''}
+                            </span>
+                          </div>
+                        ))}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 'var(--ps-fs-sm)', fontWeight: 700, borderTop: `1px solid ${C.border}`, marginTop: 4, paddingTop: 4 }}>
+                          <span>Soma</span>
+                          <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+                            {n2(resumoTempos.totalSegKg)} seg/kg{resumoTempos.totalCustoKg != null ? ` · ${brl(resumoTempos.totalCustoKg)}` : ''}
+                          </span>
+                        </div>
+                      </div>
+                      {(resumoTempos.semTempo > 0 || resumoTempos.semCusto > 0) && (
+                        <p style={{ fontSize: 'var(--ps-fs-xs)', color: C.amber, marginTop: 6 }} data-testid="ficha-tempos-total-parcial">
+                          Soma parcial: {resumoTempos.semTempo > 0 ? `${resumoTempos.semTempo} posto(s) sem tempo` : ''}
+                          {resumoTempos.semTempo > 0 && resumoTempos.semCusto > 0 ? '; ' : ''}
+                          {resumoTempos.semCusto > 0 ? `${resumoTempos.semCusto} posto(s) sem R$/kg (defina cargo/custo)` : ''}.
+                        </p>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
             </section>
           )}
         </>
