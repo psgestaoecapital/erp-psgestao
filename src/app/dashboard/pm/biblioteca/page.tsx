@@ -4,8 +4,8 @@
 // produção; aqui a página passa de "em breve" a listar as peças finais aprovadas, todas as versões (v1, v2, …),
 // com o cliente e o job de origem e o link de nuvem como fonte. Busca por texto e marcação por IA vêm na fatia 09.
 // RD-106: casco PaginaPremium + kit (TabelaPremium, EstadoVazio, Esqueleto) + tokens --ps-*. RD-95: "?" nos campos.
-import { useEffect, useMemo, useState } from 'react'
-import { Images, ExternalLink, CheckCircle2 } from 'lucide-react'
+import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { Images, ExternalLink, CheckCircle2, Tag } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
@@ -26,6 +26,7 @@ type Peca = {
   arquivo_nome: string
   aprovado_por: string
   aprovado_em: string
+  tags: string[]
 }
 type Cliente = { id: string; nome: string }
 
@@ -55,6 +56,11 @@ export default function BibliotecaPage() {
   const [busca, setBusca] = useState<string>('')
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState(false)
+  // Marcação manual (req 34215aaf): modal para incluir/trocar as palavras-chave da peça (fn_agency_peca_tags_gravar).
+  const [marcando, setMarcando] = useState<Peca | null>(null)
+  const [tagsInput, setTagsInput] = useState('')
+  const [salvandoTags, setSalvandoTags] = useState(false)
+  const [msgTags, setMsgTags] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(null)
 
   useEffect(() => {
     let vivo = true
@@ -71,7 +77,7 @@ export default function BibliotecaPage() {
           setClientes([])
         } else {
           const d = data as { pecas: Peca[]; clientes: Cliente[] }
-          setPecas(Array.isArray(d.pecas) ? d.pecas : [])
+          setPecas(Array.isArray(d.pecas) ? d.pecas.map((p) => ({ ...p, tags: Array.isArray(p.tags) ? p.tags : [] })) : [])
           setClientes(Array.isArray(d.clientes) ? d.clientes : [])
         }
         setCarregando(false)
@@ -87,11 +93,41 @@ export default function BibliotecaPage() {
     if (!termo) return porCliente
     return porCliente.filter((p) => {
       const alvo = normaliza(
-        [p.titulo, p.descricao, p.cliente_nome, p.job_titulo, p.arquivo_nome].filter(Boolean).join(' '),
+        [p.titulo, p.descricao, p.cliente_nome, p.job_titulo, p.arquivo_nome, ...(p.tags ?? [])].filter(Boolean).join(' '),
       )
       return alvo.includes(termo)
     })
   }, [pecas, clienteSel, busca])
+
+  function abrirMarcar(p: Peca) {
+    setMarcando(p)
+    setTagsInput((p.tags ?? []).join(', '))
+    setMsgTags(null)
+  }
+
+  async function salvarMarcacoes() {
+    if (!marcando) return
+    const tags = tagsInput
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean)
+      .slice(0, 5)
+    setSalvandoTags(true)
+    setMsgTags(null)
+    const { data, error } = await supabase.rpc('fn_agency_peca_tags_gravar', {
+      p_peca_id: marcando.id,
+      p_tags: tags,
+    })
+    setSalvandoTags(false)
+    const j = data as { ok?: boolean; tags?: string[]; erro?: string } | null
+    if (error || !j?.ok) {
+      setMsgTags({ tipo: 'erro', texto: j?.erro ?? 'Não foi possível salvar as marcações. Confira e tente de novo.' })
+      return
+    }
+    const novas = Array.isArray(j.tags) ? j.tags : tags
+    setPecas((lista) => lista.map((p) => (p.id === marcando.id ? { ...p, tags: novas } : p)))
+    setMarcando(null)
+  }
 
   const colunas: ColunaTabela<Peca>[] = [
     {
@@ -132,6 +168,22 @@ export default function BibliotecaPage() {
         </div>
       ),
       larguraMin: 160,
+    },
+    {
+      chave: 'marcacoes',
+      titulo: 'Marcações',
+      ajudaChave: 'pm.biblioteca.col_marcacoes',
+      render: (p) =>
+        (p.tags ?? []).length === 0 ? (
+          <span style={{ fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-texto-suave)' }}>Sem marcação</span>
+        ) : (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+            {(p.tags ?? []).map((t) => (
+              <span key={t} style={chipTag}>{t}</span>
+            ))}
+          </div>
+        ),
+      larguraMin: 180,
     },
   ]
 
@@ -269,9 +321,80 @@ export default function BibliotecaPage() {
                 if (p.link_nuvem) window.open(p.link_nuvem, '_blank', 'noopener,noreferrer')
               },
             },
+            {
+              rotulo: 'Marcar',
+              icone: <Tag size={14} />,
+              onClick: (p) => abrirMarcar(p),
+            },
           ]}
         />
       )}
+
+      {marcando && (
+        <div role="dialog" aria-modal="true" aria-label="Marcações da peça" style={modalWrap} onClick={() => !salvandoTags && setMarcando(null)}>
+          <div style={modalBox} onClick={(e) => e.stopPropagation()} data-testid="biblioteca-marcar-modal">
+            <h2 style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, margin: '0 0 4px', color: 'var(--ps-texto)', display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Tag size={18} strokeWidth={1.75} aria-hidden style={{ color: 'var(--ps-icone)' }} />
+              Marcações de “{marcando.titulo}”
+            </h2>
+            <p style={{ fontSize: 'var(--ps-fs-sm)', color: 'var(--ps-texto-suave)', margin: '0 0 12px' }}>
+              Palavras-chave para achar a peça na busca e reaproveitar. Separe por vírgula, até 5.
+            </p>
+            <label style={{ display: 'block' }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: 'var(--ps-texto-suave)', marginBottom: 4 }}>
+                Marcar
+                <AjudaCampo chave="pm.biblioteca.marcar" />
+              </span>
+              <input
+                value={tagsInput}
+                onChange={(e) => setTagsInput(e.target.value)}
+                autoFocus
+                placeholder="Ex.: natal, promoção, feed"
+                data-testid="biblioteca-marcar-input"
+                style={{
+                  width: '100%', boxSizing: 'border-box',
+                  padding: 'var(--ps-space-2, 8px) var(--ps-space-3, 12px)',
+                  borderRadius: 'var(--ps-raio, 10px)', border: '1px solid var(--ps-borda)',
+                  background: 'var(--ps-superficie)', color: 'var(--ps-texto)', fontSize: 'var(--ps-fs-sm)',
+                }}
+              />
+            </label>
+            {msgTags && (
+              <div style={{ fontSize: 'var(--ps-fs-xs)', marginTop: 8, color: msgTags.tipo === 'ok' ? 'var(--ps-verde)' : 'var(--ps-vermelho)' }}>{msgTags.texto}</div>
+            )}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--ps-space-2, 8px)', marginTop: 'var(--ps-space-4, 16px)' }}>
+              <button disabled={salvandoTags} onClick={() => setMarcando(null)} style={btnGhost}>Cancelar</button>
+              <button disabled={salvandoTags} onClick={() => void salvarMarcacoes()} style={btnPri} data-testid="biblioteca-marcar-salvar">
+                {salvandoTags ? 'Salvando…' : 'Salvar marcações'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </PaginaPremium>
   )
+}
+
+const chipTag: CSSProperties = {
+  display: 'inline-flex', alignItems: 'center',
+  fontSize: 'var(--ps-fs-xs)', fontWeight: 600, color: 'var(--ps-texto)',
+  background: 'color-mix(in srgb, var(--ps-destaque) 12%, transparent)',
+  border: '1px solid var(--ps-borda)', borderRadius: 999, padding: '2px 8px',
+}
+const modalWrap: CSSProperties = {
+  position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-estrutura) 45%, transparent)',
+  display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--ps-space-4, 16px)', zIndex: 70,
+}
+const modalBox: CSSProperties = {
+  background: 'var(--ps-superficie)', border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-cartao, 12px)',
+  padding: 'var(--ps-space-5, 20px)', width: '100%', maxWidth: 'var(--ps-formulario-max, 440px)',
+  maxHeight: '90vh', overflowY: 'auto', boxShadow: 'var(--ps-sombra)',
+}
+const btnPri: CSSProperties = {
+  border: 'none', background: 'var(--ps-destaque)', color: 'var(--ps-destaque-contraste, var(--ps-contraste))',
+  borderRadius: 'var(--ps-raio-botao, 8px)', padding: '9px 16px', minHeight: 40, fontWeight: 700, cursor: 'pointer',
+}
+const btnGhost: CSSProperties = {
+  border: '1px solid var(--ps-borda)', color: 'var(--ps-texto)', background: 'var(--ps-superficie)',
+  borderRadius: 'var(--ps-raio-botao, 8px)', padding: '9px 14px', minHeight: 40, fontWeight: 600, cursor: 'pointer',
 }
