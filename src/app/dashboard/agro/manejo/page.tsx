@@ -761,22 +761,22 @@ function Reproducao({ companyId, propriedadeId, onDone }: { companyId: string; p
   return (
     <div className="space-y-3">
       <section className="rounded-2xl p-4 grid grid-cols-2 sm:grid-cols-3 gap-3" style={{ background: '#fff', border: `1px solid ${LINE}` }}>
-        <div>
-          <label className="block text-[11px] uppercase tracking-wider mb-1 font-semibold" style={{ color: ESP60 }}>Data</label>
+        <label className="block">
+          <span className="flex items-center gap-1 text-[11px] uppercase tracking-wider mb-1 font-semibold" style={{ color: ESP60 }}>Data <AjudaCampo chave="agro.manejo.reproducao.data" rota="/dashboard/agro/manejo" /></span>
           <input type="date" className={inp} value={data} onChange={(e) => setData(e.target.value)} />
-        </div>
-        <div>
-          <label className="block text-[11px] uppercase tracking-wider mb-1 font-semibold" style={{ color: ESP60 }}>DG método</label>
+        </label>
+        <label className="block">
+          <span className="flex items-center gap-1 text-[11px] uppercase tracking-wider mb-1 font-semibold" style={{ color: ESP60 }}>DG método <AjudaCampo chave="agro.manejo.reproducao.dg_metodo" rota="/dashboard/agro/manejo" /></span>
           <select className={inp} value={dgMetodo} onChange={(e) => setDgMetodo(e.target.value as typeof dgMetodo)}>
             <option value="toque">Toque</option>
             <option value="ecografia">Ecografia</option>
             <option value="visual">Visual</option>
           </select>
-        </div>
-        <div>
-          <label className="block text-[11px] uppercase tracking-wider mb-1 font-semibold" style={{ color: ESP60 }}>Previsão de parto</label>
+        </label>
+        <label className="block">
+          <span className="flex items-center gap-1 text-[11px] uppercase tracking-wider mb-1 font-semibold" style={{ color: ESP60 }}>Previsão de parto <AjudaCampo chave="agro.manejo.reproducao.previsao_parto" rota="/dashboard/agro/manejo" /></span>
           <input type="date" className={inp} value={previsao} onChange={(e) => setPrevisao(e.target.value)} />
-        </div>
+        </label>
       </section>
 
       {matrizes.length === 0 ? (
