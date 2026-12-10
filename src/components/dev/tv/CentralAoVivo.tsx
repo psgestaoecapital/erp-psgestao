@@ -23,6 +23,7 @@ import { BarrasCodes } from './BarrasCodes'
 import { PrazosLegais } from './PrazosLegais'
 import { AlertasTv } from './AlertasTv'
 import { AreaTecnica } from './AreaTecnica'
+import AprovacoesSocios from '@/components/dev/AprovacoesSocios'
 
 export const ESTILO_TV = `
 @keyframes tvPulso { 0%,100% { box-shadow: 0 0 0 0 transparent } 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--ps-vermelho) 35%, transparent) } }
@@ -280,6 +281,9 @@ export default function CentralAoVivo() {
           <FaixaMain dados={d} janela={tv.janela} onJanela={tv.setJanela} agora={agora} />
           <MostradoresTv dados={d} agora={agora} />
           <FaixaAcao acao={d.acao} />
+          {/* Aprovações dos sócios na tela principal (CEO 10/12): o sócio aprova/recusa aqui mesmo, sem a aba Codes.
+              O bloco se esconde sozinho para quem não é aprovador (fn_pr_bandeja_listar). */}
+          <AprovacoesSocios />
         </div>
         <div className="tv-col tv-col-b" data-testid="tv-col-graficos">
           <div data-testid="tv-graficos" style={{ display: 'contents' }}>
