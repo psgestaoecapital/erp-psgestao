@@ -24,6 +24,7 @@ type Peca = {
   descricao: string
   link_nuvem: string
   arquivo_nome: string
+  tags: string[]
   aprovado_por: string
   aprovado_em: string
 }
@@ -87,7 +88,9 @@ export default function BibliotecaPage() {
     if (!termo) return porCliente
     return porCliente.filter((p) => {
       const alvo = normaliza(
-        [p.titulo, p.descricao, p.cliente_nome, p.job_titulo, p.arquivo_nome].filter(Boolean).join(' '),
+        [p.titulo, p.descricao, p.cliente_nome, p.job_titulo, p.arquivo_nome, ...(p.tags ?? [])]
+          .filter(Boolean)
+          .join(' '),
       )
       return alvo.includes(termo)
     })
@@ -120,6 +123,36 @@ export default function BibliotecaPage() {
         </div>
       ),
       larguraMin: 200,
+    },
+    {
+      chave: 'tags',
+      titulo: 'Marcações',
+      ajudaChave: 'pm.biblioteca.col_tags',
+      render: (p) =>
+        p.tags && p.tags.length > 0 ? (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--ps-space-1, 4px)' }}>
+            {p.tags.map((t) => (
+              <span
+                key={t}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  padding: '2px var(--ps-space-2, 8px)',
+                  borderRadius: 'var(--ps-raio-pill, 999px)',
+                  border: '1px solid var(--ps-borda)',
+                  background: 'var(--ps-superficie-2, var(--ps-superficie))',
+                  color: 'var(--ps-texto-suave)',
+                  fontSize: 'var(--ps-fs-xs)',
+                }}
+              >
+                {t}
+              </span>
+            ))}
+          </div>
+        ) : (
+          <span style={{ color: 'var(--ps-texto-suave)', fontSize: 'var(--ps-fs-xs)' }}>—</span>
+        ),
+      larguraMin: 160,
     },
     {
       chave: 'aprovacao',
@@ -166,7 +199,7 @@ export default function BibliotecaPage() {
             type="search"
             value={busca}
             onChange={(e) => setBusca(e.target.value)}
-            placeholder="Peça, cliente, job ou descrição…"
+            placeholder="Peça, cliente, job, marcação ou descrição…"
             data-testid="biblioteca-busca"
             style={{
               minWidth: 220,
@@ -233,7 +266,7 @@ export default function BibliotecaPage() {
           }
           descricao={
             busca.trim()
-              ? 'Tente outras palavras ou limpe a busca. A busca olha peça, cliente, job e descrição.'
+              ? 'Tente outras palavras ou limpe a busca. A busca olha peça, cliente, job, marcação e descrição.'
               : 'Quando um job tiver uma peça aprovada marcada como final, ela aparece aqui — com todas as versões — para reaproveitar.'
           }
           /* req 4968ba7f · estado vazio diz o que fazer E tem o botão para fazer: o acervo é alimentado
