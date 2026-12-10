@@ -575,6 +575,19 @@ export default function RentabilidadePage() {
         </label>
       </div>
 
+      {/* tela 102 · req b5eef5f7 — fronteira P&M × GE na Rentabilidade (mesmo padrão de #8214/#8223/#8233):
+          a tela deixa claro que o faturamento (receita) e as despesas da empresa vivem na Gestão Empresarial;
+          aqui a P&M só LÊ esses números para calcular a margem por cliente × hora. Nenhum número muda nem o
+          dinheiro se move aqui. RD-106: tinta do token destaque sobre a superfície, sem hex. RD-95: "?" do banco. */}
+      <div style={{ margin: '0 0 var(--ps-space-4)', border: '1px solid var(--ps-borda)', borderLeft: '3px solid var(--ps-destaque)', borderRadius: 'var(--ps-raio-cartao, 12px)', background: 'var(--ps-superficie)', padding: '10px 12px' }}>
+        <div style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: 'var(--ps-texto)', marginBottom: 2 }}>
+          A receita e o custo vêm da GE; a margem por hora é da P&M<AjudaCampo chave="pm.rentab.fronteira_ge" rota={ROTA} />
+        </div>
+        <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>
+          A <strong>receita faturada</strong> ao cliente e as <strong>despesas da empresa</strong> nascem e são lançadas na <strong>Gestão Empresarial</strong>. Aqui na P&M a margem de cada cliente é <strong>calculada por leitura</strong>: receita menos o custo direto das horas apontadas e menos as despesas indiretas rateadas. Esta tela <strong>não fatura nem lança nada</strong> — para faturar ou registrar despesas, use a Gestão Empresarial.
+        </div>
+      </div>
+
       {erro && <div style={{ marginBottom: 'var(--ps-space-4)' }}><ErroAmigavel titulo="Não foi possível calcular a rentabilidade" descricao={erro} aoTentar={() => void carregar()} /></div>}
 
       {dados && !erro && (
