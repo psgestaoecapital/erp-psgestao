@@ -49,7 +49,7 @@ type Cliente = {
   id: string; nome: string; nome_fantasia: string; cnpj_cpf: string
   email: string; telefone: string; contato_principal: string; segmento: string
   fee_mensal: number; tipo_contrato: string; status: string; observacoes: string
-  contrato_id: string | null; responsavel_id: string | null
+  contrato_id: string | null; responsavel_id: string | null; grupo_id: string | null
 }
 type Job = {
   id: string; numero: string; titulo: string; tipo: string; status: string
@@ -152,6 +152,7 @@ function ProducaoPageInner() {
   const [jobs, setJobs] = useState<Job[]>([])
   const [timesheets, setTimesheets] = useState<Timesheet[]>([])
   const [contratos, setContratos] = useState<ContratoOpt[]>([])
+  const [grupos, setGrupos] = useState<Array<{ id: string; nome: string }>>([])   // grupos/segmentação da carteira (tela 17 · req 01cb4f46)
   // Fees ativos (agency_contratos) p/ o aviso "job de fee nasce do planejamento" (Z1 · tela 113)
   const [fees, setFees] = useState<Array<{ id: string; cliente_id: string | null; label: string }>>([])
   const [servicos, setServicos] = useState<ServicoOpt[]>([])   // catálogo p/ irrigar o job (horas/responsável/valor)
@@ -263,7 +264,7 @@ function ProducaoPageInner() {
     const prox = new Date(now.getFullYear(), now.getMonth() + 1, 1)
     const inicioProxMes = `${prox.getFullYear()}-${String(prox.getMonth() + 1).padStart(2, '0')}-01`
 
-    const [cl, jb, ts, tsMes, us, at, ct, sv, ac, clAtivos, bi] = await Promise.all([
+    const [cl, jb, ts, tsMes, us, at, ct, sv, ac, clAtivos, bi, gr] = await Promise.all([
       supabase.from('agency_clientes').select('*').eq('company_id', sel).is('excluido_em', null).order('nome'),
       supabase.from('agency_jobs').select('*').eq('company_id', sel).is('excluido_em', null).order('created_at', { ascending: false }),
       supabase.from('agency_timesheet').select('id, company_id, job_id, tarefa_id, user_id, data, horas, descricao, tipo_atividade, aprovado, aprovado_por, created_at, inicio_em, fim_em, etapa_tipo, cliente_id').eq('company_id', sel).is('excluido_em', null).order('data', { ascending: false }),
@@ -280,7 +281,10 @@ function ProducaoPageInner() {
       // servidor. A soma de horas no navegador subcontava (o fetch da lista bate no teto de linhas do PostgREST,
       // mesmo com .limit(20000): DEMO P&M mostrava 80,3 h com o banco/BI em 127,6 h). Fonte única = sem divergência.
       supabase.rpc('fn_pm_bi_kpis', { p_company_ids: [sel] }),
+      // Grupos da carteira (tela 17 · req 01cb4f46): classificar o cliente na ficha.
+      supabase.from('agency_grupos_clientes').select('id, nome').eq('company_id', sel).order('nome'),
     ])
+    setGrupos(((gr.data ?? []) as Array<{ id: string; nome: string }>))
     setClientes((cl.data ?? []) as Cliente[])
     setJobs((jb.data ?? []) as Job[])
     setTimesheets((ts.data ?? []) as Timesheet[])
@@ -657,6 +661,7 @@ function ProducaoPageInner() {
               email: c.email, telefone: c.telefone, contato_principal: c.contato_principal,
               segmento: c.segmento, fee_mensal: c.fee_mensal, tipo_contrato: c.tipo_contrato,
               status: c.status, observacoes: c.observacoes, contrato_id: c.contrato_id,
+              grupo_id: c.grupo_id,
             })
             setEditId(c.id); setShowForm('cliente')
           }}
@@ -692,6 +697,8 @@ function ProducaoPageInner() {
               opts={[['fee_mensal', 'Fee mensal'], ['projeto', 'Projeto'], ['avulso', 'Avulso']]} />
             <Select label="Status" v={(form.status as string) ?? 'ativo'} on={(v) => setForm({ ...form, status: v })}
               opts={[['ativo', 'Ativo'], ['inativo', 'Inativo'], ['prospect', 'Prospect']]} />
+            <Select label="Grupo" ajuda="pm.cliente.grupo" v={(form.grupo_id as string) ?? ''} on={(v) => setForm({ ...form, grupo_id: v || null })}
+              opts={[['', '— sem grupo —'], ...grupos.map((g) => [g.id, g.nome] as [string, string])]} />
             <Select label="Contrato GE vinculado" v={(form.contrato_id as string) ?? ''} on={(v) => setForm({ ...form, contrato_id: v || null })}
               opts={[['', '— nenhum —'], ...contratos.map((c) => [c.id, `${c.numero ?? c.id.slice(0, 8)}${c.nome ? ' · ' + c.nome : ''}${c.valor_mensal ? ' · ' + brl(c.valor_mensal) : ''}`] as [string, string])]} />
           </div>
