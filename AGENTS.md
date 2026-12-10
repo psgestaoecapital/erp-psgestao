@@ -205,6 +205,7 @@ Gate novo = **um arquivo novo em `scripts/gates/`** (`.ts`, imports de `../../sr
 linha `build` do `package.json` — era a causa recorrente de conflito entre PRs em fila (e o gate
 `check-gates-por-pasta` quebra se alguém fizer). Rodar local: `npm run gates` (ou `npm run gates -- <trecho do nome>`).
 
+**Regras rápidas de tela NA PR (CEO 09/12 23:33):** a suíte `gates` roda só na `main` (informativa), mas o `build-pr` (que a fila exige) roda ANTES do `next build` as duas réguas de texto de tela — RD-95 (campo novo/alterado sem "?") e RD-100 (nome de terceiro visível) — comparando com a main do commit de merge; vermelho = a PR não publica (a #8333 deixou a main vermelha por isso). Gate: `scripts/gates/check-build-pr-regras-tela.ts`.
 **Onde os gates rodam (CEO 07/10 — custo da Vercel):** a Vercel builda só `next build` (`vercel.json` › `buildCommand`);
 os gates rodam no workflow `.github/workflows/gates.yml` (check **`gates`**, grátis no Actions) em toda PR e na `main`,
 e a fila de merge exige esse check verde. Gate continua sendo só checagem estática (sem rede, banco ou variável da Vercel).
