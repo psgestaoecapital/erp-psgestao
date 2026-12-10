@@ -872,7 +872,7 @@ export default function SimuladorCompraPage() {
                 </table>
               </div>
             </div>
-            <div className="flex flex-col" style={{ gap: 'var(--ps-space-4)' }}>
+            <div className="flex flex-col min-w-0" style={{ gap: 'var(--ps-space-4)' }}>
               <div>
                 <div className="flex items-center" style={{ gap: 'var(--ps-space-2)', marginBottom: 'var(--ps-space-2)' }}>
                   <span style={S.rotulo}>Alertas</span>
@@ -892,36 +892,40 @@ export default function SimuladorCompraPage() {
               <div>
                 <span style={S.rotulo}>Preço de venda de referência</span>
                 {base.vendas.length === 0 ? <p style={S.suave}>Sem vendas no período.</p> : (
-                  <table className="w-full" style={{ borderCollapse: 'collapse', marginTop: 'var(--ps-space-2)' }}>
-                    <thead><tr><th style={S.th}>Categoria</th><th style={{ ...S.th, textAlign: 'right' }}>Vendas</th><th style={{ ...S.th, textAlign: 'right' }}>kg médio</th><th style={{ ...S.th, textAlign: 'right' }}>Preço/kg</th></tr></thead>
-                    <tbody>
-                      {base.vendas.map((v) => (
-                        <tr key={v.categoria}>
-                          <td style={S.td}>{nomeCat(v.categoria)}</td>
-                          <td style={{ ...S.td, textAlign: 'right' }}>{num(v.vendas, 0)}</td>
-                          <td style={{ ...S.td, textAlign: 'right' }}>{v.kg_medio != null ? num(v.kg_medio, 0) : ''}</td>
-                          <td style={{ ...S.td, textAlign: 'right' }}>{v.preco_kg != null ? porKg(v.preco_kg) : 'sem peso'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                  <div className="overflow-x-auto">
+                    <table className="w-full" style={{ borderCollapse: 'collapse', marginTop: 'var(--ps-space-2)' }}>
+                      <thead><tr><th style={S.th}>Categoria</th><th style={{ ...S.th, textAlign: 'right' }}>Vendas</th><th style={{ ...S.th, textAlign: 'right' }}>kg médio</th><th style={{ ...S.th, textAlign: 'right' }}>Preço/kg</th></tr></thead>
+                      <tbody>
+                        {base.vendas.map((v) => (
+                          <tr key={v.categoria}>
+                            <td style={S.td}>{nomeCat(v.categoria)}</td>
+                            <td style={{ ...S.td, textAlign: 'right' }}>{num(v.vendas, 0)}</td>
+                            <td style={{ ...S.td, textAlign: 'right' }}>{v.kg_medio != null ? num(v.kg_medio, 0) : ''}</td>
+                            <td style={{ ...S.td, textAlign: 'right' }}>{v.preco_kg != null ? porKg(v.preco_kg) : 'sem peso'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 )}
               </div>
               <div>
                 <span style={S.rotulo}>GMD medido</span>
                 {base.gmd.por_lote_categoria.length === 0 ? <p style={S.suave}>{base.gmd.motivo === 'sem pesagens' ? 'Sem pesagens: 2 ou mais pesagens do mesmo animal com 21 dias ou mais de intervalo.' : 'Sem medição.'}</p> : (
-                  <table className="w-full" style={{ borderCollapse: 'collapse', marginTop: 'var(--ps-space-2)' }}>
-                    <thead><tr><th style={S.th}>Lote</th><th style={S.th}>Categoria</th><th style={{ ...S.th, textAlign: 'right' }}>Animais</th><th style={{ ...S.th, textAlign: 'right' }}>kg/dia</th></tr></thead>
-                    <tbody>
-                      {base.gmd.por_lote_categoria.map((g) => (
-                        <tr key={`${g.lote_id ?? '-'}-${g.categoria}`}>
-                          <td style={S.td}>{g.lote}</td><td style={S.td}>{nomeCat(g.categoria)}</td>
-                          <td style={{ ...S.td, textAlign: 'right' }}>{num(g.animais, 0)}</td>
-                          <td style={{ ...S.td, textAlign: 'right' }}>{g.gmd != null ? num(g.gmd, 3) : ''}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                  <div className="overflow-x-auto">
+                    <table className="w-full" style={{ borderCollapse: 'collapse', marginTop: 'var(--ps-space-2)' }}>
+                      <thead><tr><th style={S.th}>Lote</th><th style={S.th}>Categoria</th><th style={{ ...S.th, textAlign: 'right' }}>Animais</th><th style={{ ...S.th, textAlign: 'right' }}>kg/dia</th></tr></thead>
+                      <tbody>
+                        {base.gmd.por_lote_categoria.map((g) => (
+                          <tr key={`${g.lote_id ?? '-'}-${g.categoria}`}>
+                            <td style={S.td}>{g.lote}</td><td style={S.td}>{nomeCat(g.categoria)}</td>
+                            <td style={{ ...S.td, textAlign: 'right' }}>{num(g.animais, 0)}</td>
+                            <td style={{ ...S.td, textAlign: 'right' }}>{g.gmd != null ? num(g.gmd, 3) : ''}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 )}
               </div>
               <p style={S.suave}>Rebanho no fim de cada mês: {base.custo.rebanho_mensal.map((m) => `${mesBR(m.mes)} ${num(m.cabecas, 0)}`).join(' · ')}</p>
