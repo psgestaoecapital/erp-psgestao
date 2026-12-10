@@ -22,7 +22,15 @@ const wf = existsSync(WF) ? readFileSync(WF, 'utf8') : ''
 ok(/on:[\s\S]*pull_request:/.test(wf), 'dispara em pull_request')
 ok(/paths:[\s\S]*supabase\/migrations/.test(wf), 'só quando a PR toca supabase/migrations/**')
 ok(/image:\s*supabase\/postgres:17\./.test(wf), 'service container supabase/postgres major 17 (traz anon/authenticated/service_role)')
-ok(/pg_dump/.test(wf) && /--schema-only/.test(wf), 'pg_dump --schema-only (só esquema, nenhum dado — LGPD)')
+// Dump SÓ do esquema (nenhum dado — LGPD): `supabase db dump` do CLI linkado (padrão = schema-only, sem papéis; nunca
+// --data-only/--role-only) — mesmo CLI/link/segredos do deploy-migrations (CEO 10/12: o pooler fixo aws-0 não achava o
+// tenant) — ou, alternativa, pg_dump --schema-only. Confere a linha de COMANDO, não comentário.
+const dumpCli = /^\s*supabase db dump --linked\b(?![^\n]*--(data|role)-only)[^\n]*$/m.test(wf)
+  && /supabase link --project-ref/.test(wf) && /supabase\/setup-cli@/.test(wf)
+const dumpPg = /^\s*\S*pg_dump\b[^\n]*--schema-only/m.test(wf)
+ok(dumpCli || dumpPg, 'dump só do esquema (supabase db dump --linked, ou pg_dump --schema-only) — nenhum dado, LGPD')
+ok(!/aws-0-sa-east-1\.pooler/.test(wf.split('\n').filter(l => !/^\s*#/.test(l)).join('\n')),
+  'não fixa o pooler aws-0-sa-east-1 (não acha o tenant do projeto) — a conexão vem do supabase link')
 ok(!/--no-privileges/.test(wf) && !/--no-acl/.test(wf), 'mantém privilégios e policies no dump (para pegar erro de permissão)')
 ok(/actions\/cache/.test(wf) && /schema-prod-/.test(wf), 'cacheia o dump por 1 h (actions/cache, chave por hora)')
 ok(/\+%Y%m%d%H/.test(wf), 'a chave do cache é a HORA corrente (um pg_dump por hora, não por PR)')
