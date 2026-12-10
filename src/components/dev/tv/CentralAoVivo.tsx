@@ -24,6 +24,9 @@ import { PrazosLegais } from './PrazosLegais'
 import { AlertasTv } from './AlertasTv'
 import { AreaTecnica } from './AreaTecnica'
 import AprovacoesSocios from '@/components/dev/AprovacoesSocios'
+import { BlocoSeguro } from '@/components/dev/BlocoSeguro'
+import MeuCode from '@/components/dev/MeuCode'
+import { ConectarClaude } from '@/components/dev/CanalPs'
 
 export const ESTILO_TV = `
 @keyframes tvPulso { 0%,100% { box-shadow: 0 0 0 0 transparent } 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--ps-vermelho) 35%, transparent) } }
@@ -296,6 +299,10 @@ export default function CentralAoVivo() {
           {gd && <><AneisVerticais aneis={gd.aneis} /><BarrasCodes codes={gd.codes} limite={gd.limite_prs} /><PrazosLegais prazos={gd.prazos} /></>}
         </div>
       </div>
+      {/* "Meu Code" e "Conectar a minha Claude" vieram da aba Codes para a tela principal (CEO 10/12), antes de a aba
+          sair. "Meu Code" só aparece para o sócio dono de um Code; "Conectar a minha Claude" abre ao clicar. */}
+      <BlocoSeguro nome="Meu Code"><MeuCode /></BlocoSeguro>
+      <BlocoSeguro nome="Conectar a minha Claude"><ConectarClaude /></BlocoSeguro>
       <AreaTecnica />
     </div>
   )
