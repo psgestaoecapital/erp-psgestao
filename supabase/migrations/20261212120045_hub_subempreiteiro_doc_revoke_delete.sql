@@ -42,3 +42,8 @@ BEGIN
 
   RETURN jsonb_build_object('ok', true, 'id', p_id);
 END; $function$;
+
+-- Defesa em profundidade na própria função SECURITY DEFINER (Regra 1 do check_fn_guards):
+-- fecha anon/PUBLIC e concede EXECUTE só a quem deve. Aditivo e idempotente.
+REVOKE ALL ON FUNCTION public.fn_obra_subempreiteiro_documento_excluir(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_obra_subempreiteiro_documento_excluir(uuid) TO authenticated, service_role;
