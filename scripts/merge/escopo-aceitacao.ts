@@ -16,8 +16,9 @@
 // aceitacao-pos-migration.yml em produção (roda a suíte COMPLETA pós-merge), e a aceitacao-main.yml roda a suíte
 // COMPLETA de hora em hora no banco de testes ("vermelho = corrigir em 1 h ou reverter"). Um escopo que erre por falta
 // cai nessas redes — mas, por isso mesmo, qualquer dúvida aqui vira "roda tudo".
-import { readdirSync, readFileSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
+import { posix } from 'node:path'
 import { QUARENTENA_CRITICOS, tokensDoSpec, ehCritico } from '../../e2e/quarentena'
 
 export const DIR_ACEITACAO = 'e2e/jornadas/aceitacao'
@@ -44,10 +45,40 @@ export function tokensDeArquivos(arquivos: string[]): string[] {
   return [...out]
 }
 
-// FALLBACK OBRIGATÓRIO: a PR toca núcleo/compartilhado? Devolve o motivo (1º arquivo que casa) ou null.
-// Núcleo/compartilhado = migration, qualquer .sql (RLS/policy/grant/view/SECURITY DEFINER/guarda vivem em SQL),
-// edge function, .github/**, componentes/libs/hooks/server compartilhados, layout/global do app, config raiz,
-// helper de e2e (não-spec), tooling em scripts/, e qualquer caminho em área crítica (fiscal/financeiro/RLS/NR-36/LGPD/Wealth).
+// Arquivos que NÃO vão para produção (CEO 09/12, Frente A item 1): não forçam a suíte e NÃO entram no escopo —
+// uma mudança aqui não pode causar regressão no comportamento de produção que o @pos valida. São filtrados ANTES de
+// qualquer classificação de núcleo. EXCEÇÃO: specs de aceitação ALTERADAS pela própria PR (e2e/jornadas/aceitacao/*.spec.ts)
+// continuam entrando no alvo (tratadas à parte em decidirEscopo), para a PR provar o próprio teste.
+//   docs/**, **/*.md → documentação; scripts/gates/** → checagem estática (não roda em produção);
+//   .github/** → CI; e2e/** → testes (não é código de produção).
+// scripts/ FORA de gates (ex.: scripts/merge) continua sendo tooling compartilhado que força a suíte (ver núcleo).
+export function ehNaoProducao(f0: string): boolean {
+  const f = f0.toLowerCase()
+  return /\.md$/.test(f)
+    || f.startsWith('docs/')
+    || f.startsWith('scripts/gates/')
+    || f.startsWith('.github/')
+    || f.startsWith('e2e/')
+}
+
+// Compartilhado NÃO-core (CEO 09/12 item 2): componente/lib/hook/util que NÃO é núcleo e vai pelo GRAFO DE IMPORT —
+// roda só as specs das telas que o importam, não a suíte inteira. Só é consultado DEPOIS de tocaNucleoOuCompartilhado
+// devolver null (logo os core — auth/cliente supabase/layout/middleware — e as áreas críticas já saíram para full).
+export function ehCompartilhadoNaoCore(f0: string): boolean {
+  return /^src\/(components|lib|libs|hooks|utils|types|contexts|providers|server|styles|config)\//i.test(f0)
+}
+
+// Resolve, para um arquivo compartilhado, as "entradas" de rota (src/app/**: page.tsx, route.ts, layout…) que o
+// importam TRANSITIVAMENTE (grafo de import). `null` = não deu para resolver com segurança (arquivo desconhecido do
+// grafo) → o chamador roda a suíte COMPLETA (dúvida). `[]` = resolveu mas não alcança nenhuma tela → também roda tudo.
+// Injetado (fs fica fora da decisão pura e testável): a CLI monta o grafo real; o gate passa um resolvedor de mentira.
+export type ResolverImportadores = (arquivoCompartilhado: string) => string[] | null
+
+// FALLBACK OBRIGATÓRIO à suíte COMPLETA: a PR toca NÚCLEO (o que, mudando, pode afetar QUALQUER vertical)?
+// Devolve o motivo (1º arquivo que casa) ou null. Núcleo = migration/.sql não-aditiva, edge function, CORE compartilhado
+// (auth, cliente supabase, layout/global, middleware, provider/contexto de sessão), config raiz, tooling scripts/ (fora
+// de gates) e qualquer caminho em área crítica (fiscal/financeiro/RLS/NR-36/LGPD/Wealth). Componentes/libs NÃO-core
+// deixaram de cair aqui (CEO 09/12 item 2): vão pelo grafo de import em decidirEscopo. Nome mantido por compatibilidade.
 export function tocaNucleoOuCompartilhado(arquivos: string[], migAditivas: Set<string> = new Set()): string | null {
   for (const f0 of arquivos) {
     const f = f0.toLowerCase()
@@ -55,12 +86,14 @@ export function tocaNucleoOuCompartilhado(arquivos: string[], migAditivas: Set<s
     if ((f.startsWith('supabase/migrations/') || f.endsWith('.sql')) && migAditivas.has(f0)) continue
     if (f.startsWith('supabase/migrations/')) return `migration (${f0})`
     if (f.endsWith('.sql')) return `SQL — RLS/policy/grant/view/SECURITY DEFINER/guarda (${f0})`
-    if (f.startsWith('.github/')) return `CI/.github (${f0})`
     if (f.startsWith('supabase/functions/')) return `edge function (${f0})`
-    if (/^src\/(components|lib|libs|hooks|utils|types|contexts|providers|server|middleware|styles|config)\b/.test(f)) return `componente/lib compartilhado (${f0})`
+    // CORE compartilhado (CEO 09/12 item 3): só auth, cliente supabase, layout/global, middleware e provider/contexto
+    // de sessão forçam a suíte completa. Os demais componentes/libs vão pelo grafo de import (ehCompartilhadoNaoCore).
+    if (f === 'middleware.ts' || f === 'src/middleware.ts') return `middleware (núcleo) (${f0})`
+    if (/^src\/lib\/(supabase|auth)\b/.test(f) || /^src\/lib\/[^/]*(supabase|auth)[^/]*\.(ts|tsx)$/.test(f)) return `lib de núcleo — auth/cliente supabase (${f0})`
     if (/^src\/app\/(layout|globals|global|providers|error|loading|not-found|template)/.test(f)) return `layout/global do app (${f0})`
-    if (f === 'middleware.ts' || /^(package\.json|package-lock\.json|tsconfig|next\.config|tailwind\.config|postcss\.config|playwright\.config|vercel\.json|eslint|\.env)/.test(f)) return `config raiz (${f0})`
-    if (/^e2e\//.test(f) && !/\.spec\.ts$/.test(f)) return `helper de e2e compartilhado (${f0})`
+    if (/^src\/(contexts|providers)\//.test(f) && /(auth|supabase|session|sessao|usuario|user)/.test(f)) return `provider/contexto de sessão (núcleo) (${f0})`
+    if (f === 'package.json' || f === 'package-lock.json' || /^(tsconfig|next\.config|tailwind\.config|postcss\.config|playwright\.config|vercel\.json|eslint|\.env)/.test(f)) return `config raiz (${f0})`
     if (/^scripts\//.test(f)) return `tooling compartilhado (${f0})`
     if (QUARENTENA_CRITICOS.some((c) => f.includes(c))) return `área crítica — fiscal/financeiro/RLS/guarda/NR-36/LGPD/Wealth (${f0})`
   }
@@ -148,14 +181,57 @@ export function migracaoEhAditiva(sqlBruto: string): boolean {
 // Decisão final. `arquivos` = arquivos da PR; `specs` = TODAS as specs de aceitação disponíveis (caminhos).
 // `migAditivas` = conjunto de migrations da PR cujo CONTEÚDO é aditivo-seguro (ver migracaoEhAditiva); quando uma
 // migration está aqui, ela NÃO força a suíte completa (o chamador — main — lê o conteúdo e preenche este conjunto).
-export function decidirEscopo(arquivos: string[], specs: string[], migAditivas: Set<string> = new Set()): Escopo {
+// `resolver` = grafo de import (CEO 09/12 item 2): para um arquivo compartilhado não-core, as telas que o importam.
+//   Ausente → compartilhado não-core força a suíte completa (comportamento antigo, conservador).
+// Três resultados possíveis:
+//   • full=true  → roda a suíte COMPLETA (núcleo/compartilhado-core/dúvida; NUNCA pula);
+//   • full=false, specs=[]  → ESCOPO VAZIO: só arquivos fora de produção → @pos verde SEM rodar (CEO 09/12 item 1);
+//   • full=false, specs=[…] → roda só as jornadas da área (app direto + grafo de import dos compartilhados).
+export function decidirEscopo(
+  arquivos: string[],
+  specs: string[],
+  migAditivas: Set<string> = new Set(),
+  resolver?: ResolverImportadores,
+): Escopo {
   if (!arquivos.length) return { full: true, specs, motivo: 'sem lista de arquivos da PR — roda tudo (nunca pula)' }
-  const nucleo = tocaNucleoOuCompartilhado(arquivos, migAditivas)
+
+  // specs de aceitação alteradas pela PRÓPRIA PR sempre entram (mesmo que todo o resto seja fora de produção)
+  const specsAlterados = [...new Set(arquivos.filter((f) => new RegExp(`^${DIR_ACEITACAO}/.+\\.spec\\.ts$`).test(f)))].sort()
+
+  // CEO 09/12 item 1: arquivos fora de produção não forçam nada e não entram no escopo.
+  const prod = arquivos.filter((f) => !ehNaoProducao(f))
+  if (!prod.length) {
+    if (specsAlterados.length)
+      return { full: false, specs: specsAlterados, motivo: `só arquivos fora de produção + ${specsAlterados.length} spec(s) da PR` }
+    return { full: false, specs: [], motivo: 'só arquivos fora de produção (docs/.md/scripts-gates/.github/e2e) → @pos verde sem rodar' }
+  }
+
+  const nucleo = tocaNucleoOuCompartilhado(prod, migAditivas)
   if (nucleo) return { full: true, specs, motivo: `fallback núcleo/compartilhado: ${nucleo}` }
-  // specs de aceitação alteradas pela PRÓPRIA PR sempre entram
-  const specsAlterados = arquivos.filter((f) => new RegExp(`^${DIR_ACEITACAO}/.+\\.spec\\.ts$`).test(f))
-  const toks = tokensDeArquivos(arquivos)
-  if (!toks.length) return { full: true, specs, motivo: 'não deu para extrair tokens de área com segurança — roda tudo' }
+
+  // Fontes de token de área: arquivos de app diretos + migrations aditivas (como antes) + compartilhados via grafo.
+  const migAdit = prod.filter((f) => (f.startsWith('supabase/migrations/') || /\.sql$/i.test(f)) && migAditivas.has(f))
+  const appFiles = prod.filter((f) => /^src\/app\//i.test(f))
+  const shared = prod.filter((f) => ehCompartilhadoNaoCore(f))
+  const contadas = new Set([...migAdit, ...appFiles, ...shared])
+  const outros = prod.filter((f) => !contadas.has(f))
+  if (outros.length) return { full: true, specs, motivo: `arquivo de produção não mapeável com segurança (${outros[0]}) — roda tudo` }
+
+  // Compartilhado não-core → grafo de import: só as telas que o importam.
+  const entradasGrafo: string[] = []
+  for (const sf of shared) {
+    if (!resolver) return { full: true, specs, motivo: `compartilhado sem grafo de import (${sf}) — roda tudo` }
+    const ent = resolver(sf)
+    if (ent === null) return { full: true, specs, motivo: `compartilhado com grafo incompleto (${sf}) — roda tudo` }
+    if (!ent.length) return { full: true, specs, motivo: `compartilhado não alcança nenhuma tela (${sf}) — roda tudo` }
+    entradasGrafo.push(...ent)
+  }
+
+  const toks = [...new Set(tokensDeArquivos([...appFiles, ...migAdit, ...entradasGrafo]))]
+  if (!toks.length) {
+    if (specsAlterados.length) return { full: false, specs: specsAlterados, motivo: `${specsAlterados.length} spec(s) da PR (sem token de área)` }
+    return { full: true, specs, motivo: 'não deu para extrair tokens de área com segurança — roda tudo' }
+  }
   const porToken = specs.filter((s) => tokensDoSpec(s).some((t) => toks.includes(t)))
   const alvo = [...new Set([...specsAlterados, ...porToken])].sort()
   if (!alvo.length) return { full: true, specs, motivo: `nenhuma jornada casou com a área (${toks.join(',')}) — roda tudo (nunca pula)` }
@@ -175,9 +251,17 @@ export function specsCriticos(specs: string[]): string[] {
 // jornada de segurança/fiscal/financeiro). NUNCA "pula": o pior caso continua sendo rodar tudo.
 // Rede de segurança inalterada: este próprio job roda a suíte completa quando full=true; a aceitacao-main.yml roda a
 // suíte completa de hora em hora. Um escopo que erre por falta cai nelas — por isso qualquer dúvida vira "roda tudo".
-export function decidirEscopoPos(arquivos: string[], specs: string[], migAditivas: Set<string> = new Set()): Escopo {
-  const base = decidirEscopo(arquivos, specs, migAditivas)
+export function decidirEscopoPos(
+  arquivos: string[],
+  specs: string[],
+  migAditivas: Set<string> = new Set(),
+  resolver?: ResolverImportadores,
+): Escopo {
+  const base = decidirEscopo(arquivos, specs, migAditivas, resolver)
   if (base.full) return base
+  // ESCOPO VAZIO (só arquivos fora de produção): não há jornada a rodar; os críticos também não entram — a mudança não
+  // toca produção. @pos verde sem rodar. (Se a PR alterou um spec de aceitação, base.specs já traz esse spec.)
+  if (!base.specs.length) return base
   const criticos = specsCriticos(specs)
   const alvo = [...new Set([...base.specs, ...criticos])].sort()
   const nCrit = alvo.length - base.specs.length
@@ -226,15 +310,88 @@ function arquivosDoLote(): string[] {
   try { return readFileSync(f, 'utf8').split('\n').map((s) => s.trim()).filter(Boolean) } catch { return [] }
 }
 
+// ── Grafo de import (CEO 09/12 item 2) ───────────────────────────────────────────────────────────────────────────
+// Monta, a partir do checkout em disco, um resolvedor que diz quais ENTRADAS de rota (src/app/**) importam
+// transitivamente um arquivo compartilhado. Lazy: só lê src/** na 1ª chamada (PR sem compartilhado nem paga o custo).
+// Conservador: arquivo fora do grafo → null (roda tudo); alcança nenhuma tela → [] (roda tudo).
+const EXT_FONTE = ['.ts', '.tsx']
+function listarFontes(dir = 'src', acc: string[] = []): string[] {
+  let nomes: string[]
+  try { nomes = readdirSync(dir) } catch { return acc }
+  for (const nome of nomes) {
+    const p = `${dir}/${nome}`
+    let ehDir = false
+    try { ehDir = statSync(p).isDirectory() } catch { continue }
+    if (ehDir) { if (nome !== 'node_modules') listarFontes(p, acc) }
+    else if (EXT_FONTE.some((x) => nome.endsWith(x))) acc.push(p)
+  }
+  return acc
+}
+
+// Extrai os specifiers de import/export/require de um arquivo (from '…', import('…'), require('…'), import '…').
+function extrairImports(txt: string): string[] {
+  const out: string[] = []
+  for (const m of txt.matchAll(/\b(?:from|import|require)\s*\(?\s*['"]([^'"]+)['"]/g)) out.push(m[1])
+  return out
+}
+
+// Resolve um specifier (@/… ou relativo) para um caminho de fonte conhecido; bare module (react, next/…) → null.
+function resolverEspec(fromFile: string, spec: string, fontes: Set<string>): string | null {
+  let base: string
+  if (spec.startsWith('@/')) base = `src/${spec.slice(2)}`
+  else if (spec.startsWith('./') || spec.startsWith('../')) base = posix.normalize(posix.join(posix.dirname(fromFile), spec))
+  else return null
+  for (const cand of [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`, `${base}/index.tsx`]) {
+    if (fontes.has(cand)) return cand
+  }
+  return null
+}
+
+export function construirResolverFs(): ResolverImportadores {
+  let importadoPor: Map<string, Set<string>> | null = null
+  let fontes: Set<string> | null = null
+  const montar = () => {
+    const lista = listarFontes()
+    fontes = new Set(lista)
+    importadoPor = new Map()
+    for (const f of lista) {
+      let txt = ''
+      try { txt = readFileSync(f, 'utf8') } catch { continue }
+      for (const spec of extrairImports(txt)) {
+        const alvo = resolverEspec(f, spec, fontes)
+        if (!alvo) continue
+        if (!importadoPor.has(alvo)) importadoPor.set(alvo, new Set())
+        importadoPor.get(alvo)!.add(f)
+      }
+    }
+  }
+  return (arquivoCompartilhado: string) => {
+    if (!importadoPor || !fontes) montar()
+    if (!fontes!.has(arquivoCompartilhado)) return null // desconhecido do grafo → dúvida → roda tudo
+    const vistos = new Set<string>([arquivoCompartilhado])
+    const fila = [arquivoCompartilhado]
+    const entradas = new Set<string>()
+    while (fila.length) {
+      const cur = fila.shift()!
+      for (const quemImporta of importadoPor!.get(cur) ?? []) {
+        if (/^src\/app\//i.test(quemImporta)) entradas.add(quemImporta)
+        if (!vistos.has(quemImporta)) { vistos.add(quemImporta); fila.push(quemImporta) }
+      }
+    }
+    return [...entradas]
+  }
+}
+
 function main(): void {
   const modoPos = process.env.ESCOPO_MODO === 'pos'
   const arquivos = modoPos ? arquivosDoLote() : arquivosDaPr()
   const specs = listarSpecs()
   const migAditivas = migracoesAditivas(arquivos)
+  const resolver = construirResolverFs()
   // Sem conseguir listar as specs localmente → roda tudo (o diretório é o alvo). Nunca pula.
   let d: Escopo
   if (!specs.length) d = { full: true, specs: [], motivo: 'não listei as specs localmente — roda tudo' }
-  else d = modoPos ? decidirEscopoPos(arquivos, specs, migAditivas) : decidirEscopo(arquivos, specs, migAditivas)
+  else d = modoPos ? decidirEscopoPos(arquivos, specs, migAditivas, resolver) : decidirEscopo(arquivos, specs, migAditivas, resolver)
   process.stdout.write(JSON.stringify(d))
 }
 

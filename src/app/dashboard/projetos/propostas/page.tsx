@@ -22,6 +22,10 @@ import { comPrazo, MSG_CARREGAMENTO_FALHOU } from '@/lib/comPrazo'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { GerarPedidoModal, VoltarOrcamentoModal, ROTA_AJUDA_PEDIDO, usePodeVoltar } from '@/components/orcamento/PedidoDoOrcamento'
+
+// Pedido visto sem sair do Hub: alias /dashboard/projetos/pedidos (a mesma tela de pedidos, RD-52).
+const ROTA_PEDIDOS_HUB = '/dashboard/projetos/pedidos'
 import { composicaoPorProposta, diasParaVencer, ganhasComObra, situacaoBdi, obraPorProposta, origemPorProposta, resumoFunil, temOrigem, ABERTAS, type Composicao, type ObraVinculo, type SituacaoObra, type ItemProposta, type OportunidadeVinculo, type Origem, type PlantaVinculo, type VisitaVinculo } from '@/lib/hub/propostas'
 
 const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', LINE = '#E7DECF', MUT = 'rgba(61,35,20,0.55)'
@@ -33,7 +37,7 @@ const STATUS: Record<string, { cor: string; label: string }> = {
   convertido: { cor: GOLD, label: 'Virou pedido' },
 }
 
-type Proposta = { id: string; company_id: string; numero: string | null; cliente_id: string | null; cliente_nome: string | null; status: string; total: number | null; data_emissao: string | null; data_validade: string | null; obra_id: string | null; eh_obra: boolean | null; versao: number | null; orcamento_origem_id: string | null; pdf_anexo_path: string | null; orcamentista_id: string | null; orcamentista_nome: string | null; updated_at: string | null }
+type Proposta = { id: string; company_id: string; pedido_id?: string | null; numero: string | null; cliente_id: string | null; cliente_nome: string | null; status: string; total: number | null; data_emissao: string | null; data_validade: string | null; obra_id: string | null; eh_obra: boolean | null; versao: number | null; orcamento_origem_id: string | null; pdf_anexo_path: string | null; orcamentista_id: string | null; orcamentista_nome: string | null; updated_at: string | null }
 // P0 FC Pisos (item 4) — obra do cliente para "Ligar a obra existente" na proposta aprovada sem obra.
 type ObraCliente = { id: string; numero: string | null; nome: string | null; status: string | null; orcamento_id: string | null }
 // Situação visível (#3271): rascunho com orçamentista atribuído entra em "Em elaboração"; sem orçamentista volta a rascunho.
@@ -99,6 +103,10 @@ export default function PropostasHubPage() {
     if (s === 'pendente' || s === 'parado' || s in STATUS) setFiltro(s)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const [editId, setEditId] = useState<string | null>(null)
+  // Gerar pedido (linha Aprovada) · Voltar a orçamento (linha Virou pedido) — mesmas regras do editor.
+  const [gerarDe, setGerarDe] = useState<string | null>(null)
+  const [voltarDe, setVoltarDe] = useState<{ pedidoId: string; numero: string | null } | null>(null)
+  const [porQue, setPorQue] = useState<string | null>(null) // pedido cujo motivo de "não pode voltar" está aberto na linha
   const [editNum, setEditNum] = useState('')
   const [salvandoNum, setSalvandoNum] = useState(false)
 
@@ -125,7 +133,7 @@ export default function PropostasHubPage() {
     try {
       const { data, error, count } = await comPrazo(
         async () => {
-          let q = supabase.from('erp_orcamentos').select('id,company_id,numero,cliente_id,cliente_nome,status,total,data_emissao,data_validade,obra_id,eh_obra,versao,orcamento_origem_id,pdf_anexo_path,orcamentista_id,orcamentista_nome,updated_at', { count: 'exact' })
+          let q = supabase.from('erp_orcamentos').select('id,company_id,pedido_id,numero,cliente_id,cliente_nome,status,total,data_emissao,data_validade,obra_id,eh_obra,versao,orcamento_origem_id,pdf_anexo_path,orcamentista_id,orcamentista_nome,updated_at', { count: 'exact' })
             .in('company_id', companyIds).is('deleted_at', null)
           // Filtro por número: consulta o banco inteiro (acha além das 100 carregadas), não só a lista client-side.
           if (buscaNum) q = q.ilike('numero', `%${buscaNum}%`)
@@ -174,6 +182,8 @@ export default function PropostasHubPage() {
   // Debounce do filtro por número (server-side): acha orçamento além dos 100 carregados sem recarregar a cada tecla.
   useEffect(() => { const t = setTimeout(() => setBuscaNum(filtroNumero.trim()), 400); return () => clearTimeout(t) }, [filtroNumero])
   useEffect(() => { carregar() }, [carregar])
+  const pedidosDaLista = useMemo(() => linhas.filter(l => l.status === 'convertido' && l.pedido_id).map(l => l.pedido_id as string), [linhas])
+  const podeVoltar = usePodeVoltar(pedidosDaLista)
   // Quem está logado — para o filtro "meus orçamentos" (compara com orcamentista_id) e para o rastro da atribuição (#3270)
   useEffect(() => { let vivo = true; void supabase.auth.getUser().then(async ({ data }) => {
     if (!vivo) return
@@ -248,7 +258,14 @@ export default function PropostasHubPage() {
     setCriandoObra(null)
     if (error) { setMsgErro(erroAmigavel(error, 'Não foi possível criar a obra desta proposta.')); return }
     const obra = data as { numero?: string | null } | null
-    setMsg(`Obra ${obra?.numero ?? ''} criada a partir de ${l.numero ?? 'proposta'}.`.trim()); setTimeout(() => setMsg(''), 4000)
+    // A RPC devolve vazio (sem erro) quando a empresa não tem o módulo Hub de obras ativo: nesse caso a obra
+    // NÃO foi criada. Antes mostrávamos "Obra criada" com número em branco (promessa que não se cumpria);
+    // agora dizemos por quê e o que fazer, em vez de uma falsa confirmação.
+    if (!obra || !obra.numero) {
+      setMsgErro('A obra não foi criada: esta empresa ainda não tem o módulo Hub de obras ativo. Fale com o suporte para ativar o Hub de obras e depois tente de novo.')
+      return
+    }
+    setMsg(`Obra ${obra.numero} criada a partir de ${l.numero ?? 'proposta'}.`.trim()); setTimeout(() => setMsg(''), 4000)
     void carregar()
   }
 
@@ -351,6 +368,8 @@ export default function PropostasHubPage() {
   const card: React.CSSProperties = { background: '#fff', border: `1px solid ${LINE}`, borderRadius: 12, padding: '12px 16px', flex: '1 1 160px' }
   return (
     <div data-testid="hub-propostas" style={{ background: BG, color: ESP, padding: 20, minHeight: '100%' }}>
+      {gerarDe && <GerarPedidoModal orcamentoId={gerarDe} rotaPedido={ROTA_PEDIDOS_HUB} onClose={() => { setGerarDe(null); void carregar() }} />}
+      {voltarDe && <VoltarOrcamentoModal pedidoId={voltarDe.pedidoId} pedidoNumero={voltarDe.numero} onClose={() => { setVoltarDe(null); void carregar(); void podeVoltar.recarregar() }} />}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <div>
           <h1 style={{ fontSize: 20, fontWeight: 700, margin: 0 }}>Propostas</h1>
@@ -669,6 +688,34 @@ export default function PropostasHubPage() {
                       <td style={{ padding: '8px 12px', textAlign: 'right', whiteSpace: 'nowrap', position: 'sticky', right: 0, background: '#fff', boxShadow: `-1px 0 0 ${LINE}` }}>
                         <Link href={`/dashboard/projetos/orcamentos?id=${l.id}`} data-testid="hub-proposta-abrir" style={{ color: GOLD, fontWeight: 600, fontSize: 12 }}>Abrir</Link>
                         <AjudaCampo chave="projetos.propostas.editar" />
+                        {l.status === 'aprovado' && !l.pedido_id && (
+                          <>
+                            <button type="button" data-testid="hub-proposta-gerar-pedido" onClick={() => { setGerarDe(l.id); setMsgErro('') }}
+                              style={{ marginLeft: 10, padding: '6px 10px', minHeight: 32, borderRadius: 8, border: 'none', background: GOLD, color: '#fff', fontWeight: 700, fontSize: 12, cursor: 'pointer' }}>Gerar pedido</button>
+                            <AjudaCampo chave="projetos.pedido.gerar" rota={ROTA_AJUDA_PEDIDO} />
+                          </>
+                        )}
+                        {l.status === 'convertido' && l.pedido_id && (() => {
+                          const pv = podeVoltar.mapa[l.pedido_id]
+                          return (
+                            <>
+                              <Link href={`${ROTA_PEDIDOS_HUB}?id=${l.pedido_id}`} data-testid="hub-proposta-ver-pedido" style={{ marginLeft: 10, color: ESP, fontWeight: 700, fontSize: 12 }}>Ver pedido{pv?.numero ? ` ${pv.numero}` : ''}</Link>
+                              <button type="button" data-testid="hub-proposta-voltar-orcamento" aria-disabled={!pv?.pode}
+                                title={pv && !pv.pode ? (pv.motivo ?? undefined) : 'Pedido em aberto e sem nota volta a orçamento'}
+                                onClick={() => {
+                                  if (pv?.pode) { setVoltarDe({ pedidoId: l.pedido_id as string, numero: pv.numero }); setPorQue(null) }
+                                  else setPorQue(porQue === l.pedido_id ? null : (l.pedido_id as string))
+                                }}
+                                style={{ marginLeft: 10, padding: '6px 10px', minHeight: 32, borderRadius: 8, border: '1px solid #B91C1C55', background: '#fff', color: '#B91C1C', fontWeight: 700, fontSize: 12, cursor: pv?.pode ? 'pointer' : 'not-allowed', opacity: pv?.pode ? 1 : 0.55 }}>Voltar a orçamento</button>
+                              <AjudaCampo chave="projetos.pedido.voltar" rota={ROTA_AJUDA_PEDIDO} />
+                              {porQue === l.pedido_id && (
+                                <div role="note" data-testid="hub-proposta-voltar-motivo" style={{ whiteSpace: 'normal', textAlign: 'left', maxWidth: 280, marginLeft: 'auto', marginTop: 6, fontSize: 12, color: '#B45309', fontWeight: 600 }}>
+                                  {pv?.motivo ?? (podeVoltar.falhou ? 'Não foi possível conferir se o pedido pode voltar a orçamento. Atualize a tela.' : 'Conferindo o pedido… toque de novo em instantes.')}
+                                </div>
+                              )}
+                            </>
+                          )
+                        })()}
                         <Link href="/dashboard/projetos/calculadora" data-testid="hub-proposta-calculadora" style={{ marginLeft: 10, color: ESP, fontWeight: 600, fontSize: 12 }}>Calculadora</Link>
                         <AjudaCampo chave="projetos.propostas.calculadora" />
                         {podeExcluir(l) && (

@@ -311,9 +311,18 @@ function AbaDados({ funcionario, salario, onSaved }: { funcionario: Funcionario;
 type CatJornada = { codigo: string; descricao: string; vigencia_inicio: string | null; vigencia_fim: string | null }
 type JornadaAtual = { tp_jornada: string | null; precisa_ajuste: boolean | null; prazo_s2206: string | null; aviso: string | null }
 
+// Mesma regra de validade do banco (fn__esocial_tp_jornada_validar, usada pela ficha e pelo lote): a data de referência
+// vem do banco (fn__esocial_tp_jornada_data_referencia — helper único); código não vigente nela fica DESABILITADO com o
+// motivo. Nada cravado aqui — as datas vêm do catálogo parametrizado (esocial_tp_jornada, com fonte_url).
+const fmtDataBR = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`
+function motivoInvalido(c: CatJornada, ref: string | null): string | null {
+  const r = ref ?? new Date().toISOString().slice(0, 10)
+  if (c.vigencia_fim && c.vigencia_fim.slice(0, 10) < r) return `não aceito depois de ${fmtDataBR(c.vigencia_fim)} (EC 141/2026)`
+  if (c.vigencia_inicio && c.vigencia_inicio.slice(0, 10) > r) return `aceito só a partir de ${fmtDataBR(c.vigencia_inicio)}`
+  return null
+}
 function sufixoVigencia(c: CatJornada): string {
-  if (c.vigencia_fim && c.vigencia_fim <= '2026-12-15') return ' · válido até 15/12/2026'
-  if (c.vigencia_inicio && c.vigencia_inicio >= '2026-12-01') return ' · novo (EC 141/2026)'
+  if (c.vigencia_inicio && !c.vigencia_fim) return ' · novo (EC 141/2026)'
   return ''
 }
 
@@ -323,14 +332,18 @@ function JornadaEsocial({ funcionarioId }: { funcionarioId: string }) {
   const [valor, setValor] = useState<string>('')
   const [salvando, setSalvando] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
+  const [refData, setRefData] = useState<string | null>(null)
 
   const carregar = useCallback(async () => {
     const hoje = new Date().toISOString().slice(0, 10)
-    const [cat, cur] = await Promise.all([
+    const [cat, cur, ref] = await Promise.all([
       supabase.rpc('fn_esocial_tp_jornada_listar', { p_data: hoje, p_somente_vigentes: false }),
       supabase.rpc('fn_rh_funcionario_jornada_obter', { p_funcionario_id: funcionarioId }),
+      supabase.rpc('fn__esocial_tp_jornada_data_referencia'),
     ])
     if (!cat.error && cat.data) setCatalogo(cat.data as CatJornada[])
+    // sem resposta do banco: usa hoje (o banco valida de novo ao gravar)
+    setRefData(!ref.error && typeof ref.data === 'string' ? ref.data : hoje)
     const row = !cur.error && Array.isArray(cur.data) ? (cur.data[0] as JornadaAtual | undefined) : (cur.data as JornadaAtual | null)
     setAtual(row ?? null)
     setValor(row?.tp_jornada ?? '')
@@ -350,7 +363,8 @@ function JornadaEsocial({ funcionarioId }: { funcionarioId: string }) {
       setMsg('Tipo de jornada salvo.')
       await carregar()
     } catch (e: any) {
-      setMsg(`Erro ao salvar: ${e?.message || 'falha'}`)
+      // a mensagem do banco já diz o porquê (código vencido/inexistente, perfil sem permissão)
+      setMsg(`Não salvou: ${e?.message || 'verifique a conexão e tente de novo.'}`)
       setValor(atual?.tp_jornada ?? '')
     } finally {
       setSalvando(false)
@@ -376,9 +390,14 @@ function JornadaEsocial({ funcionarioId }: { funcionarioId: string }) {
           style={{ ...inputStyle(), flexBasis: '100%', marginTop: 4, cursor: salvando ? 'not-allowed' : 'pointer' }}
         >
           <option value="">— não informado —</option>
-          {catalogo.map((c) => (
-            <option key={c.codigo} value={c.codigo}>{c.codigo} — {c.descricao}{sufixoVigencia(c)}</option>
-          ))}
+          {catalogo.map((c) => {
+            const motivo = motivoInvalido(c, refData)
+            return (
+              <option key={c.codigo} value={c.codigo} disabled={!!motivo}>
+                {c.codigo} — {c.descricao}{motivo ? ` — ${motivo}` : sufixoVigencia(c)}
+              </option>
+            )
+          })}
         </select>
       </div>
 

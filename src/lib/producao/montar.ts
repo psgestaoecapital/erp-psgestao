@@ -33,6 +33,24 @@ export type Montagem = {
   setores: { id: string; nome: string }[]
   outros_montados: { id: string; codigo: string; nome: string }[]
 }
+// Custeio por absorção · fatia 1: custo do POSTO de cada passo (manutenção, depreciação, outros), por peça e por kg
+export type PostoSituacao = 'ok' | 'sem_custo' | 'sem_horas' | 'a_medir' | 'sem_divisao'
+export type PostoPasso = {
+  passo_id: string; posto_id: string; comum: boolean; vigencia_inicio: string | null
+  manutencao_mes: number | null; depreciacao_mes: number | null; outros_mes: number | null; horas_mes: number | null
+  total_mes: number; taxa_h: number | null
+  manutencao_peca: number | null; depreciacao_peca: number | null; outros_peca: number | null
+  custo_peca: number | null; rs_kg: number | null; situacao: PostoSituacao
+}
+export type PostoOrigem = {
+  origem_produto_id: string; codigo: string; custo_peca: number; rs_kg: number | null
+  mo_peca: number | null; mo_rs_kg: number | null; conversao_peca: number | null; conversao_rs_kg: number | null
+  passos_sem_horas: number; passos_sem_custo: number
+}
+export type CustoPosto = { ok: boolean; erro?: string; competencia: string; referencia: string; kg_peca: number | null; base_legal: string; passos: PostoPasso[]; origens: PostoOrigem[] }
+/** R$/kg a partir do R$/peça e do kg da peça (null quando falta um dos dois) */
+export const porKg = (peca: number | null | undefined, kg: number | null | undefined) => (peca != null && kg != null && kg > 0 ? peca / kg : null)
+
 export type Sugestao = { origem_produto_id: string; codigo: string; nome: string; ja_ligada: boolean; dias_juntos: number; rendimento_pct: number | null; rendimento_fonte: string }
 export type ModeloPassos = { modelo: string; nome: string; descricao: string | null; passos: { nome: string; comum: boolean; tempo_seg: number | null }[] }
 

@@ -3,13 +3,13 @@
 // nfe-recebidas · Documentos Recebidos (Compras)
 // Mostra NFes recebidas (modelo 55) destinadas ao CNPJ da empresa.
 // "Buscar agora" chama a edge nfe-distribuicao (Focus DF-e).
-// "Lancar em Contas a Pagar (F2)" chama a edge nfe-recebida-processar
-// (manifesta ciencia, baixa XML completo, popula itens + duplicatas,
-// gera contas a pagar).
+// #8254 (ajuste) · o financeiro (Contas a Pagar) NÃO é mais lançado pela lista:
+// só pela conclusão da nota ("Concluir nota", dentro de "Itens"). Não há mais
+// botão de lançar solto no card nem "Processar pendentes" em lote no cabeçalho.
 
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { Inbox, Loader2, RefreshCw, Search, FileText, AlertCircle, PowerOff, Power, Zap, ChevronDown, ChevronUp, RotateCcw, Eye, Check, Ban } from 'lucide-react'
+import { Inbox, Loader2, RefreshCw, Search, FileText, AlertCircle, PowerOff, Power, ChevronDown, ChevronUp, RotateCcw, Eye, Check, Ban } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { ItensNfeRecebida } from './_components/ItensNfeRecebida'
@@ -96,6 +96,12 @@ function chipStatus(s: string): { cor: string; bg: string; texto: string } {
   return { cor: 'rgba(61,35,20,0.65)', bg: 'rgba(61,35,20,0.08)', texto: 'Resumo' }
 }
 
+// PART A · o DANFE em PDF só existe quando o XML completo já foi baixado (itens disponíveis): status
+// 'completa'/'lancada' (ou já lançada). Antes disso ('resumo'/'aguardando_xml') cai no fallback (consulta SEFAZ).
+function temDanfe(n: Linha): boolean {
+  return n.status === 'completa' || n.status === 'lancada' || n.lancado_pagar === true
+}
+
 export default function DocumentosRecebidosPage() {
   const { companyIds, selInfo } = useCompanyIds()
   const empresaUnica = selInfo.tipo === 'empresa' && companyIds.length === 1 ? companyIds[0] : null
@@ -121,17 +127,17 @@ export default function DocumentosRecebidosPage() {
   // Onda 2.2 · sincronizacao automatica
   const [ultimoCiclo, setUltimoCiclo] = useState<string | null>(null)
   const [autoCiencia, setAutoCiencia] = useState<boolean>(true)
-  // F2 · estado por card pra "Lancar em Contas a Pagar"
-  const [processando, setProcessando] = useState<Record<string, boolean>>({})
-  const [processandoTodos, setProcessandoTodos] = useState(false)
-  const [progresso, setProgresso] = useState<{ feitas: number; total: number } | null>(null)
   // Onda 3 · expansao por card pra ver/vincular itens
   const [expandido, setExpandido] = useState<Record<string, boolean>>({})
   // #11a · manifestacao individual (ciencia/confirmar/recusar) por card
   const [manifestando, setManifestando] = useState<Record<string, boolean>>({})
   const [puxando, setPuxando] = useState<Record<string, boolean>>({})   // NFE-4 · "Puxar XML" por nota
+  const [abrindoDanfe, setAbrindoDanfe] = useState<Record<string, boolean>>({})   // PART A · DANFE autenticado abrindo
   // NFE-F0 · E1 · conclusão da nota (selo + filtro "a concluir")
   const [concluidas, setConcluidas] = useState<Record<string, string | null>>({})
+  // PART B · buscar nota pela CHAVE DE ACESSO (44 dígitos) — cria a nota e dispara ciência (reusa nfe-manifestar)
+  const [chaveBusca, setChaveBusca] = useState('')
+  const [puxandoChave, setPuxandoChave] = useState(false)
 
   // #1692 · silencioso = recarga depois de uma ação na nota: NÃO troca a lista pelo "Carregando…"
   // (isso desmontava a nota aberta e a tela pulava para o meio a cada clique)
@@ -182,12 +188,94 @@ export default function DocumentosRecebidosPage() {
     URL.revokeObjectURL(url)
   }
 
-  // NFE-F0 · E2 · consulta pública da SEFAZ pela chave (copia a chave; a consulta exige captcha)
-  function verDanfe(n: Linha) {
+  // PART A · fallback do DANFE quando a nota ainda NÃO tem o XML (sem itens): consulta pública da SEFAZ
+  // pela chave (copia a chave; a consulta exige captcha). Com XML, o botão abre o DANFE em PDF direto (anchor).
+  function verDanfeSefaz(n: Linha) {
     try { void navigator.clipboard?.writeText(n.chave_acesso) } catch { /* sem clipboard */ }
     window.open('https://www.nfe.fazenda.gov.br/portal/consultaRecaptcha.aspx', '_blank', 'noopener')
-    setToast('Chave copiada — cole na consulta da SEFAZ para ver a DANFE.')
+    setToast('O XML ainda não chegou — chave copiada. Cole na consulta da SEFAZ para ver a DANFE.')
     setTimeout(() => setToast(null), 5000)
+  }
+
+  // PART A · abrir o DANFE em PDF — a rota /api/fiscal/nfe-recebida/danfe/[id] é protegida por withAuth (exige
+  // Authorization: Bearer <access_token>). Uma navegação de <a target="_blank"> NÃO envia esse header → voltava 401
+  // com o JSON de erro na aba. Buscamos o PDF com o token da sessão (mesmo padrão autenticado do puxarPorChave) e
+  // abrimos o blob numa aba aberta de forma SÍNCRONA no clique (sem bloqueio de popup).
+  async function verDanfe(n: Linha) {
+    const w = window.open('', '_blank')
+    setAbrindoDanfe((s) => ({ ...s, [n.id]: true }))
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      const res = await fetch(`/api/fiscal/nfe-recebida/danfe/${n.id}`, {
+        headers: { Authorization: `Bearer ${session?.access_token ?? ''}` },
+      })
+      if (!res.ok) {
+        // withAuth devolve { error }; a rota devolve { mensagem }. Mostra a mensagem real quando houver, senão o aviso amigável.
+        let msg = 'Não consegui abrir a DANFE agora. Tente de novo ou baixe o XML.'
+        try {
+          const j = (await res.json()) as { mensagem?: string; error?: string }
+          const s = j?.mensagem ?? j?.error
+          if (s) msg = s
+        } catch { /* corpo não-JSON (ex.: PDF/vazio): mantém o aviso amigável */ }
+        if (w) w.close()
+        setErro(msg)
+        return
+      }
+      const blob = await res.blob()
+      const url = URL.createObjectURL(blob)
+      if (w) w.location.href = url
+      else window.open(url, '_blank', 'noopener') // popup foi bloqueado: tenta abrir já com o blob pronto
+    } catch {
+      if (w) w.close()
+      setErro('Não consegui abrir a DANFE agora. Tente de novo ou baixe o XML.')
+    } finally {
+      setAbrindoDanfe((s) => ({ ...s, [n.id]: false }))
+    }
+  }
+
+  // PART B · puxar a nota pela CHAVE: cria (idempotente) a linha-resumo via RPC e, em cima dela, dispara a
+  // ciência pela MESMA edge nfe-manifestar que já existe (destrava o XML pela Distribuição DF-e). Sem caminho paralelo.
+  async function puxarPorChave() {
+    if (!empresaUnica) return
+    const chave = chaveBusca.replace(/\D/g, '')
+    if (chave.length !== 44) {
+      setErro('A chave de acesso precisa ter 44 dígitos.')
+      return
+    }
+    setPuxandoChave(true); setErro(null); setToast(null)
+    try {
+      const { data, error } = await supabase.rpc('fn_nfe_recebida_upsert_por_chave', { p_company_id: empresaUnica, p_chave: chave })
+      const r = data as { ok?: boolean; id?: string; ja_existia?: boolean; numero?: string; erro?: string } | null
+      if (error || !r?.ok || !r.id) {
+        setErro(r?.erro === 'chave_invalida' ? 'A chave de acesso precisa ter 44 dígitos.'
+          : 'Não foi possível registrar a nota por esta chave agora. Confira a chave e tente de novo.')
+        return
+      }
+      // Dispara a ciência na SEFAZ pela edge existente — é o que libera o XML (itens/duplicatas).
+      const { data: { session } } = await supabase.auth.getSession()
+      const baseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? '').replace(/\/$/, '')
+      const resp = await fetch(`${baseUrl}/functions/v1/nfe-manifestar`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token ?? ''}` },
+        body: JSON.stringify({ company_id: empresaUnica, nfe_recebida_id: r.id, tipo: 'ciencia' }),
+      })
+      const jm = (await resp.json().catch(() => ({}))) as { ok?: boolean; etapa?: string }
+      setChaveBusca('')
+      await carregar()
+      if (resp.ok && jm.ok) {
+        setToast(`✅ Nota ${r.numero ?? ''} registrada e ciência enviada à SEFAZ — o XML (itens) chega no próximo ciclo (até 30 min).`)
+      } else if (r.ja_existia) {
+        setToast('Esta nota já estava na lista. A SEFAZ não aceitou a ciência agora (veja a nota na lista).')
+      } else {
+        // A nota foi criada (resumo), mas a SEFAZ não aceitou a ciência: nota não encontrada / sem permissão.
+        setToast('Nota registrada, mas a SEFAZ não a reconheceu para esta empresa (não encontrada ou sem permissão). Confira a chave.')
+      }
+      setTimeout(() => setToast(null), 7000)
+    } catch {
+      setErro('Não foi possível concluir a ação agora. Verifique sua conexão e tente de novo.')
+    } finally {
+      setPuxandoChave(false)
+    }
   }
 
   // NFE-4 (#4) · promove uma nota 'resumo' → 'aguardando_xml' (o cron de 30min baixa XML+itens+duplicatas).
@@ -345,96 +433,9 @@ export default function DocumentosRecebidosPage() {
     }
   }
 
-  async function lancarPagar(nfeId: string): Promise<{ ok: boolean; msg: string }> {
-    if (!empresaUnica) return { ok: false, msg: 'sem empresa' }
-    // Onda 3.2 · wrapper RPC: gera pagar + da entrada no estoque (itens
-    // elegiveis pelo CFOP + produto vinculado).
-    const { data, error } = await supabase.rpc('fn_nfe_recebida_lancar', {
-      p_nfe_recebida_id: nfeId,
-    })
-    if (error) return { ok: false, msg: 'Não foi possível lançar esta nota em Contas a Pagar agora. Tente novamente em instantes.' }
-    const r = data as {
-      ok: boolean
-      erro?: string
-      pagar?: {
-        ok: boolean
-        pagar_criadas?: number
-        ja_lancado?: boolean
-        fornecedor_id?: string | null
-        valor_total?: number | null
-      }
-      estoque?: {
-        ok: boolean
-        itens_movidos?: number
-        pendentes_vinculo?: number
-        valor_entrada?: number
-      }
-    } | null
-    if (!r?.ok) return { ok: false, msg: 'Não foi possível lançar esta nota em Contas a Pagar. Verifique o fornecedor e os itens e tente de novo.' }
-
-    const linha = lista.find((l) => l.id === nfeId)
-    const forn = linha?.fornecedor ?? 'fornecedor'
-    const criadas = r.pagar?.pagar_criadas ?? 0
-    const jaLancado = r.pagar?.ja_lancado === true
-    const mov = r.estoque?.itens_movidos ?? 0
-    const pend = r.estoque?.pendentes_vinculo ?? 0
-
-    const partes: string[] = []
-    if (jaLancado) {
-      partes.push(`Já tinha sido lançada antes — ${forn}`)
-    } else {
-      partes.push(`✅ CRIOU ${criadas} conta(s) a pagar de ${forn}`)
-    }
-    if (mov > 0) partes.push(`${mov} item(ns) deram entrada no estoque`)
-    if (pend > 0) partes.push(`${pend} pendente(s) de vínculo`)
-    return { ok: true, msg: partes.join(' · ') }
-  }
-
-  async function lancarUma(nfeId: string) {
-    setProcessando((p) => ({ ...p, [nfeId]: true }))
-    setErro(null)
-    setToast(null)
-    const r = await lancarPagar(nfeId)
-    setProcessando((p) => ({ ...p, [nfeId]: false }))
-    if (r.ok) {
-      setToast(r.msg)
-      await carregar(true)
-      setTimeout(() => setToast(null), 4000)
-    } else {
-      setErro(r.msg)
-    }
-  }
-
-  async function lancarPendentes() {
-    const pendentes = lista.filter((l) => l.status === 'resumo' && !l.lancado_pagar)
-    if (pendentes.length === 0) {
-      setToast('Nenhum resumo pendente — todas já estão lançadas.')
-      setTimeout(() => setToast(null), 3000)
-      return
-    }
-    if (!confirm(`Processar ${pendentes.length} nota(s) pendente(s)? (throttle 2s/nota — respeitando limite SEFAZ)`)) return
-    setProcessandoTodos(true)
-    setErro(null)
-    setToast(null)
-    setProgresso({ feitas: 0, total: pendentes.length })
-    let ok = 0
-    let falha = 0
-    for (let idx = 0; idx < pendentes.length; idx++) {
-      const nfe = pendentes[idx]
-      setProcessando((p) => ({ ...p, [nfe.id]: true }))
-      const r = await lancarPagar(nfe.id)
-      setProcessando((p) => ({ ...p, [nfe.id]: false }))
-      if (r.ok) ok++; else falha++
-      setProgresso({ feitas: idx + 1, total: pendentes.length })
-      // Throttle 2s entre chamadas Focus (limite recomendado SEFAZ)
-      if (idx < pendentes.length - 1) await new Promise((r) => setTimeout(r, 2000))
-    }
-    setProcessandoTodos(false)
-    setProgresso(null)
-    await carregar()
-    setToast(`Processado: ${ok} ok · ${falha} falha(s) · pendentes voltarão sozinhas quando o XML chegar.`)
-    setTimeout(() => setToast(null), 6000)
-  }
+  // #8254 (ajuste) · o lançamento em Contas a Pagar saiu da lista: financeiro só pela
+  // conclusão da nota (botão "Concluir nota" dentro de "Itens"). A RPC fn_nfe_recebida_lancar
+  // continua existindo e é o Concluir que a usa — aqui não há mais caminho de lançar sem concluir.
 
   // #11a · manifestação individual (evento oficial no SEFAZ via Focus, edge nfe-manifestar).
   // tipo = nome do evento Focus; o status só muda se o Focus aceitar (RD-58).
@@ -501,15 +502,19 @@ export default function DocumentosRecebidosPage() {
   return (
     <div className="min-h-screen bg-[#FAF7F2]">
       <div className="max-w-5xl mx-auto px-4 py-6 sm:py-8">
-        <header className="mb-6 flex items-start justify-between flex-wrap gap-3">
-          <div>
+        {/* AJUSTE tela 437 · cabeçalho premium: título + subtítulo à esquerda, "Buscar agora" (ação principal)
+            no canto superior direito; os demais botões descem p/ a linha de ações logo abaixo. */}
+        <header className="mb-4 flex items-start justify-between flex-wrap gap-4">
+          <div className="min-w-0">
             <div className="text-[11px] text-[#3D2314]/60 tracking-[1px] uppercase font-medium mb-1">
               Compras · Documentos Recebidos
             </div>
             <h1 className="text-[24px] sm:text-[28px] font-medium text-[#3D2314] leading-tight flex items-center gap-2">
               <Inbox size={22} className="text-[#C8941A]" /> Documentos Recebidos (NFe)
             </h1>
-            <p className="text-[13px] text-[#3D2314]/70 mt-1.5 max-w-2xl">
+            {/* PART 1 · subtítulo reenquadrado: largura equilibrada + line-height confortável +
+                text-wrap:pretty p/ não deixar palavra órfã na quebra. */}
+            <p className="text-[13px] text-[#3D2314]/70 mt-1.5 max-w-lg leading-relaxed [text-wrap:pretty]">
               Notas emitidas contra o CNPJ desta empresa · puxa direto da Distribuição DF-e.
               Os itens e duplicatas chegam quando a manifestação for feita (F2).
             </p>
@@ -539,7 +544,26 @@ export default function DocumentosRecebidosPage() {
               </div>
             )}
           </div>
-          <div className="flex items-center gap-2 flex-wrap">
+          {/* PART 2 · "Buscar agora" é a AÇÃO PRINCIPAL — fica no canto superior direito do cabeçalho,
+              alinhado ao título e em destaque (shadow leve). */}
+          <span className="inline-flex items-center gap-1 flex-shrink-0">
+            <button
+              type="button"
+              onClick={() => void buscarAgora()}
+              disabled={buscando || habilitado === false}
+              title={habilitado === false ? 'Habilite o recebimento DF-e primeiro' : undefined}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#C8941A] text-white text-[13px] font-medium hover:bg-[#A87810] disabled:opacity-50 min-h-[44px] shadow-sm"
+            >
+              {buscando ? <Loader2 className="animate-spin" size={15} /> : <RefreshCw size={15} />}
+              {buscando ? 'Buscando…' : 'Buscar agora'}
+            </button>
+            <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.acao_buscar_agora" />
+          </span>
+        </header>
+
+        {/* AJUSTE tela 437 · linha de AÇÕES à direita, logo abaixo do cabeçalho (o "Buscar agora" subiu p/ o topo).
+            PART 3 · o buscador de nota por chave permanece AQUI, na linha das ações, à direita. */}
+        <div className="mb-6 flex items-center justify-end gap-2 flex-wrap">
             {habilitado === false && (
               <span className="inline-flex items-center gap-1">
                 <button
@@ -570,55 +594,77 @@ export default function DocumentosRecebidosPage() {
                 <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.acao_desabilitar" />
               </span>
             )}
+            {/* PART C · cada ação leva o "?" colado a ela (inline-flex gap-1), alinhado — não solto na linha. */}
             {/* NFE-F3 · mutirão (fila + casamento exato em lote) */}
-            <Link href="/dashboard/compras/mutirao"
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-[#3D2314]/15 text-[#3D2314] text-[13px] font-medium hover:bg-[#3D2314]/5 min-h-[44px]">
-              🗂️ Mutirão de notas
-            </Link>
-            <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.acao_mutirao" />
-            {/* NFE-F3 · §1 · sincronizar manifestação (só leitura, nada à SEFAZ) */}
-            <button
-              type="button"
-              onClick={() => void sincronizarManifestacao()}
-              title="Lê o resumo DF-e e atualiza o status de manifestação. Não envia nada à SEFAZ (o outro sistema faz a manifestação)."
-              className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-[#3D2314]/15 text-[12px] font-medium text-[#3D2314]/70 hover:bg-[#3D2314]/5 min-h-[44px]"
-            >
-              <RefreshCw size={14} /> Sincronizar manifestação
-            </button>
-            <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.acao_sincronizar" />
-            {/* nfe-recebida-upload-xml · sobe o XML do fornecedor sem esperar a SEFAZ (cria a nota se preciso) */}
-            <UploadXmlRecebidaButton companyId={empresaUnica} onDone={() => void carregar()} />
-            {/* GF4 · vários XMLs (ou .zip) de uma vez, pela mesma função do envio de um arquivo */}
-            <UploadXmlLoteRecebidas companyId={empresaUnica} onDone={() => void carregar()} />
-            <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.acao_upload_xml" />
-            <button
-              type="button"
-              onClick={() => void buscarAgora()}
-              disabled={buscando || habilitado === false}
-              title={habilitado === false ? 'Habilite o recebimento DF-e primeiro' : undefined}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#C8941A] text-white text-[13px] font-medium hover:bg-[#A87810] disabled:opacity-50 min-h-[44px]"
-            >
-              {buscando ? <Loader2 className="animate-spin" size={15} /> : <RefreshCw size={15} />}
-              {buscando ? 'Buscando…' : 'Buscar agora'}
-            </button>
-            <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.acao_buscar_agora" />
-            {habilitado === true && lista.some((l) => l.status === 'resumo' && !l.lancado_pagar) && (
-              <button
-                type="button"
-                onClick={() => void lancarPendentes()}
-                disabled={processandoTodos}
-                title="Manifesta e lança em pagar todas as notas em resumo"
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#3D2314] text-[#FAF7F2] text-[13px] font-medium hover:bg-[#5A3520] disabled:opacity-50 min-h-[44px]"
-              >
-                {processandoTodos ? <Loader2 className="animate-spin" size={15} /> : <Zap size={15} />}
-                {processandoTodos
-                  ? `Processando ${progresso?.feitas ?? 0}/${progresso?.total ?? 0}…`
-                  : 'Processar pendentes'}
-              </button>
+            <span className="inline-flex items-center gap-1">
+              <Link href="/dashboard/compras/mutirao"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-[#3D2314]/15 text-[#3D2314] text-[13px] font-medium hover:bg-[#3D2314]/5 min-h-[44px]">
+                🗂️ Mutirão de notas
+              </Link>
+              <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.acao_mutirao" />
+            </span>
+            {/* NFE-F3 · §1 · sincronizar manifestação (só leitura, nada à SEFAZ).
+                AJUSTE tela 437 · só aparece quando a ciência é MANUAL (auto_ciencia=false). Com ciência
+                automática o "Buscar agora" (Distribuição DF-e) já dá ciência sozinho, então o botão é
+                redundante e fica escondido. Render condicional (não visibility) p/ os demais reflow sem buraco. */}
+            {!autoCiencia && (
+              <span className="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => void sincronizarManifestacao()}
+                  title="Lê o resumo DF-e e atualiza o status de manifestação. Não envia nada à SEFAZ (o outro sistema faz a manifestação)."
+                  className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-[#3D2314]/15 text-[12px] font-medium text-[#3D2314]/70 hover:bg-[#3D2314]/5 min-h-[44px]"
+                >
+                  <RefreshCw size={14} /> Sincronizar manifestação
+                </button>
+                <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.acao_sincronizar" />
+              </span>
             )}
-            <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.acao_processar_pendentes" />
+            {/* PART 4 (AJUSTE tela 437) · cada upload com o SEU "?": o envio de 1 XML leva o acao_upload_xml;
+                o "em lote" já traz o próprio balão interno (xml_lote), então aqui NÃO repetimos — era isso que
+                deixava DOIS "?" colados depois de "Subir XMLs em lote". */}
+            {/* nfe-recebida-upload-xml · sobe o XML do fornecedor sem esperar a SEFAZ (cria a nota se preciso) */}
+            <span className="inline-flex items-center gap-1">
+              <UploadXmlRecebidaButton companyId={empresaUnica} onDone={() => void carregar()} />
+              <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.acao_upload_xml" />
+            </span>
+            {/* GF4 · vários XMLs (ou .zip) de uma vez, pela mesma função do envio de um arquivo (já traz o próprio "?") */}
+            <span className="inline-flex items-center gap-1">
+              <UploadXmlLoteRecebidas companyId={empresaUnica} onDone={() => void carregar()} />
+            </span>
+            {/* PART B · buscar a nota pela CHAVE DE ACESSO (44 dígitos) — bloco coeso "buscar por chave":
+                ícone-lupa de abertura + campo + divisor sutil + ação "Buscar nota", na mesma altura (44px) das
+                demais ações do topo. Lê como um grupo único, não encaixado à força (AJUSTE tela 437). */}
+            <span className="inline-flex items-center gap-1">
+              <div className="inline-flex items-center gap-1.5 h-[44px] pl-2.5 pr-1.5 rounded-lg border border-[#3D2314]/15 bg-white">
+                <Search size={14} className="text-[#3D2314]/40 flex-shrink-0" />
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={chaveBusca}
+                  onChange={(e) => setChaveBusca(e.target.value.replace(/\D/g, '').slice(0, 44))}
+                  onKeyDown={(e) => { if (e.key === 'Enter' && !puxandoChave) void puxarPorChave() }}
+                  placeholder="Chave de acesso (44 dígitos)"
+                  aria-label="Buscar nota pela chave de acesso"
+                  data-testid="nfe-buscar-chave"
+                  className="w-[200px] max-w-[46vw] text-[12px] outline-none bg-transparent text-[#3D2314] tabular-nums"
+                />
+                <span className="w-px h-5 bg-[#3D2314]/10 flex-shrink-0" aria-hidden="true" />
+                <button
+                  type="button"
+                  onClick={() => void puxarPorChave()}
+                  disabled={puxandoChave || chaveBusca.replace(/\D/g, '').length !== 44}
+                  title="Registra a nota por esta chave e dá ciência na SEFAZ para destravar o XML (itens/duplicatas)."
+                  data-testid="nfe-buscar-chave-acao"
+                  className="inline-flex items-center gap-1 text-[12px] font-medium text-[#A77A12] hover:text-[#8A5A00] disabled:opacity-40 whitespace-nowrap"
+                >
+                  {puxandoChave && <Loader2 className="animate-spin" size={13} />}
+                  {puxandoChave ? 'Buscando…' : 'Buscar nota'}
+                </button>
+                <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.buscar_por_chave" />
+              </div>
+            </span>
           </div>
-        </header>
 
         <div className="bg-white border border-[#3D2314]/10 rounded-xl overflow-hidden">
           {/* #1692 · abas: concluída sai da fila de trabalho e fica só em "Concluídas" */}
@@ -632,35 +678,47 @@ export default function DocumentosRecebidosPage() {
               </button>
             ))}
           </div>
-          <div className="px-4 py-3 border-b border-[#3D2314]/10 flex items-center gap-2 flex-wrap">
-            <Search size={15} className="text-[#3D2314]/50" />
-            <input
-              type="text"
-              value={busca}
-              onChange={(e) => setBusca(e.target.value)}
-              placeholder="Buscar por número, fornecedor, CNPJ ou chave..." data-testid="nfe-busca"
-              className="flex-1 text-[13px] outline-none bg-transparent text-[#3D2314] min-w-[200px]"
-            />
-            <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.busca" />
-            <input type="date" value={dataIni} onChange={(e) => setDataIni(e.target.value)} aria-label="Emitidas desde"
-              className="text-[12px] bg-white border border-[#3D2314]/15 rounded-md px-2 py-1.5 text-[#3D2314]" />
-            <span className="text-[12px] text-[#3D2314]/55">até</span>
-            <input type="date" value={dataFim} onChange={(e) => setDataFim(e.target.value)} aria-label="Emitidas até"
-              className="text-[12px] bg-white border border-[#3D2314]/15 rounded-md px-2 py-1.5 text-[#3D2314]" />
-            <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.periodo" />
-            <select
-              value={filtroStatus}
-              onChange={(e) => setFiltroStatus(e.target.value)}
-              className="text-[12px] bg-white border border-[#3D2314]/15 rounded-md px-2 py-1.5 text-[#3D2314]"
-            >
-              <option value="todos">Todos os status</option>
-              <option value="resumo">Resumo</option>
-              <option value="aguardando_xml">Aguardando SEFAZ</option>
-              <option value="completa">Pronta</option>
-              <option value="lancada">Lançada</option>
-              <option value="ignorada">Ignorada</option>
-            </select>
-            <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.filtro_status" />
+          {/* #8254 (ajuste) · barra de filtros compacta: busca (não estica) + período + status na mesma linha,
+              mesma altura (h-9), enxuta e premium; empilha no celular (flex-wrap + busca full-width no mobile). */}
+          <div className="px-4 py-2.5 border-b border-[#3D2314]/10 flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5 h-9 px-2.5 rounded-lg border border-[#3D2314]/15 bg-white w-full sm:w-auto sm:flex-1 sm:max-w-[300px]">
+              <Search size={14} className="text-[#3D2314]/45 flex-shrink-0" />
+              <input
+                type="text"
+                value={busca}
+                onChange={(e) => setBusca(e.target.value)}
+                placeholder="Buscar por número, fornecedor, CNPJ ou chave..." data-testid="nfe-busca"
+                className="flex-1 min-w-0 text-[13px] outline-none bg-transparent text-[#3D2314]"
+              />
+              <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.busca" />
+            </div>
+            <div className="flex items-center gap-1.5 h-9 px-2.5 rounded-lg border border-[#3D2314]/15 bg-white">
+              <input type="date" value={dataIni} onChange={(e) => setDataIni(e.target.value)} aria-label="Emitidas desde"
+                className="text-[12px] bg-transparent text-[#3D2314] outline-none" />
+              <span className="text-[11px] text-[#3D2314]/45">até</span>
+              <input type="date" value={dataFim} onChange={(e) => setDataFim(e.target.value)} aria-label="Emitidas até"
+                className="text-[12px] bg-transparent text-[#3D2314] outline-none" />
+              <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.periodo" />
+            </div>
+            <div className="flex items-center gap-1.5">
+              <select
+                value={filtroStatus}
+                onChange={(e) => setFiltroStatus(e.target.value)}
+                aria-label="Filtrar por status"
+                /* AJUSTE tela 437 · o texto ("Todos os status") saía aparado: faltava espaço p/ a seta nativa
+                   (px-2.5 dos dois lados) e line-height. pl-2.5 pr-8 + leading-normal + min-w cabem o rótulo
+                   inteiro, na mesma altura (h-9) dos demais filtros. */
+                className="h-9 text-[12px] leading-normal bg-white border border-[#3D2314]/15 rounded-lg pl-2.5 pr-8 min-w-[150px] text-[#3D2314] outline-none cursor-pointer"
+              >
+                <option value="todos">Todos os status</option>
+                <option value="resumo">Resumo</option>
+                <option value="aguardando_xml">Aguardando SEFAZ</option>
+                <option value="completa">Pronta</option>
+                <option value="lancada">Lançada</option>
+                <option value="ignorada">Ignorada</option>
+              </select>
+              <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.filtro_status" />
+            </div>
           </div>
 
           {erro && (
@@ -844,25 +902,7 @@ export default function DocumentosRecebidosPage() {
                               <UploadXmlRecebidaButton companyId={empresaUnica} onDone={() => void carregar(true)} />
                             )}
                           </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => void lancarUma(n.id)}
-                              disabled={!!processando[n.id] || processandoTodos}
-                              title={
-                                n.status === 'completa'
-                                  ? 'Gera contas a pagar + dá entrada no estoque dos itens elegíveis (CFOP + produto vinculado).'
-                                  : 'Gera contas a pagar pela total (sem itens vinculados ainda).'
-                              }
-                              className="inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-md bg-[#3D2314] text-[#FAF7F2] font-medium hover:bg-[#5A3520] disabled:opacity-50"
-                            >
-                              {processando[n.id] ? <Loader2 className="animate-spin" size={11} /> : <Zap size={11} />}
-                              {processando[n.id] ? 'Lançando…' : 'Lançar em Contas a Pagar'}
-                            </button>
-                            <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.acao_lancar_pagar" />
-                          </span>
-                        )}
+                        ) : null}
                         {/* NFE-F0 · E2 · ver o XML e a DANFE (conferência) */}
                         <button
                           type="button"
@@ -872,14 +912,31 @@ export default function DocumentosRecebidosPage() {
                         >
                           <FileText size={11} /> XML
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => verDanfe(n)}
-                          title="Consultar a DANFE na SEFAZ pela chave de acesso (a chave é copiada)"
-                          className="inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-md border border-[#3D2314]/15 text-[#3D2314]/70 hover:bg-[#3D2314]/5"
-                        >
-                          <Eye size={11} /> DANFE
-                        </button>
+                        {/* PART A · com XML baixado, o DANFE abre DIRETO em PDF (nova aba); sem XML, cai na consulta da SEFAZ. */}
+                        <span className="inline-flex items-center gap-1">
+                          {temDanfe(n) ? (
+                            <button
+                              type="button"
+                              onClick={() => void verDanfe(n)}
+                              disabled={!!abrindoDanfe[n.id]}
+                              title="Abrir o DANFE desta nota em PDF (nova aba)"
+                              className="inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-md border border-[#3D2314]/15 text-[#3D2314]/70 hover:bg-[#3D2314]/5 disabled:opacity-60"
+                            >
+                              {abrindoDanfe[n.id] ? <Loader2 className="animate-spin" size={11} /> : <FileText size={11} />}
+                              {abrindoDanfe[n.id] ? 'Abrindo…' : 'DANFE'}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => verDanfeSefaz(n)}
+                              title="O XML ainda não chegou. Consulta a DANFE na SEFAZ pela chave (a chave é copiada)."
+                              className="inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-md border border-[#3D2314]/15 text-[#3D2314]/55 hover:bg-[#3D2314]/5"
+                            >
+                              <Eye size={11} /> DANFE (SEFAZ)
+                            </button>
+                          )}
+                          <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.acao_danfe" />
+                        </span>
                         {/* Devolver ao fornecedor: abre a NF-e de devolução pré-preenchida por esta nota (chave/fornecedor/itens). */}
                         <Link
                           href={`/dashboard/fiscal/nfe/devolucao?recebida_id=${n.id}`}
@@ -922,8 +979,8 @@ export default function DocumentosRecebidosPage() {
         </div>
 
         <p className="text-[11px] text-[#3D2314]/55 mt-4">
-          F1: traz só o cabeçalho/resumo da nota. F2 vai puxar o XML completo após manifestação e
-          permitir lançar como Contas a Pagar.
+          F1: traz só o cabeçalho/resumo da nota. F2 puxa o XML completo após a manifestação.
+          O financeiro (Contas a Pagar) e o estoque são lançados ao concluir a nota — abra "Itens" e use "Concluir nota".
         </p>
       </div>
     </div>

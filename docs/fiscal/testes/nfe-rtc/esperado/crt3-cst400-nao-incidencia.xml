@@ -1,0 +1,25 @@
+<!-- Referência (fragmento det) — CRT 3 Regime Normal, CST 400 (não incidência / imune). PL_010i v1.02.
+     ESQUELETO ESTRUTURAL: CST 400 não tem operação tributada, então o `choice` gIBSCBS/... de
+     TTribNFe (minOccurs=0) é OMITIDO — o grupo válido mínimo é CST + cClassTrib.
+     cClassTrib = A CONFIRMAR (NT 2025.002 v1.60, PDF ainda não no repo): placeholder \d{6}, não
+     é valor legal. Semântica exata (quando 400 dispensa gIBSCBS) = A CONFIRMAR. -->
+<det nItem="1">
+  <prod>
+    <cProd>DEMO-400</cProd>
+    <xProd>Produto DEMO (Normal, não incidência)</xProd>
+    <NCM>00000000</NCM>
+    <CFOP>5102</CFOP>
+    <uCom>UN</uCom>
+    <qCom>1.0000</qCom>
+    <vUnCom>100.0000000000</vUnCom>
+    <vProd>100.00</vProd>
+  </prod>
+  <imposto>
+    <IBSCBS>
+      <CST>400</CST>
+      <cClassTrib>400000</cClassTrib><!-- A CONFIRMAR: cClassTrib por CST só na NT v1.60 -->
+      <!-- choice gIBSCBS/gIBSCBSMono/gTransfCred/gAjusteCompet OMITIDO (minOccurs=0):
+           não incidência/imune não traz grupo de operação tributada. A CONFIRMAR na NT v1.60. -->
+    </IBSCBS>
+  </imposto>
+</det>
