@@ -49,6 +49,9 @@ type AutoDia = { total: number; linhas: AutoLinha[] }
 // apontamento confirmado (origem='confirmada') em 1 toque. ja_lancado marca o que a pessoa já lançou à mão.
 type FechJob = { job_id: string; numero: string | null; titulo: string | null; horas_sugerida: number; ja_lancado: boolean }
 type Fechamento = { jobs: FechJob[]; total_sugerida: number }
+// Tempo padrão por serviço/etapa (req de05cacd): mediana das etapas concluídas nas últimas 4 semanas (fn_pm_servico_etapa_tempo_padrao).
+type EtapaPadrao = { servico_etapa_id: string; nome: string; ordem: number; amostras: number; tempo_padrao_horas: number | null; media_horas: number | null; maduro: boolean }
+type ServicoPadrao = { servico_id: string; servico_nome: string; etapas: EtapaPadrao[] }
 // Tempo por etapa (fatia D · requisito dfccf434): o tempo de calendário de cada etapa é medido SOZINHO pela mudança de
 // situação do job (quando entrou e saiu de cada etapa), via fn_pm_tempo_etapa_pessoa (lê agency_job_status_hist).
 // LGPD: a RPC já limita o não-admin a si mesmo (auth.uid()); o gestor vê a equipe. Só leitura.
@@ -95,6 +98,9 @@ export default function ApontamentoHorasPage() {
   const [autoDia, setAutoDia] = useState<AutoDia | null>(null)
   const [fechamento, setFechamento] = useState<Fechamento | null>(null)
   const [tempoEtapa, setTempoEtapa] = useState<EtapaAgg[] | null>(null)
+  // req de05cacd (tela 135): tempo padrão próprio da agência por serviço e etapa, aprendido nas últimas 4 semanas
+  // (mediana das etapas concluídas). Só leitura (fn_pm_servico_etapa_tempo_padrao, guarda de empresa).
+  const [tempoPadrao, setTempoPadrao] = useState<ServicoPadrao[] | null>(null)
   // A tabela mostra só os LIMITE mais recentes; guardamos o total para o cartão deixar o recorte honesto ("últimos N de TOTAL").
   const [totalLancamentos, setTotalLancamentos] = useState<number | null>(null)
 
@@ -158,6 +164,10 @@ export default function ApontamentoHorasPage() {
     }
     const etapas = Array.from(aggEtapa.entries()).map(([status, horas]) => ({ status, horas })).filter((e) => e.horas > 0).sort((a, b) => b.horas - a.horas)
     setTempoEtapa(etapas)
+    // Tempo padrão por serviço/etapa (req de05cacd): aprendido nas últimas 4 semanas (mediana), só leitura.
+    const { data: tp } = await supabase.rpc('fn_pm_servico_etapa_tempo_padrao', { p_company_id: empresa, p_semanas: 4, p_min_amostras: 4 })
+    const tpr = tp as { ok?: boolean; servicos?: ServicoPadrao[] } | null
+    setTempoPadrao(tpr?.ok ? (tpr.servicos ?? []) : [])
     setLoading(false)
   }
   useEffect(() => { void carregar() }, [empresa]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -518,6 +528,37 @@ export default function ApontamentoHorasPage() {
           </section>
           )
         })()}
+        {/* Tempo padrão por serviço e etapa (req de05cacd): a agência aprende o seu próprio tempo padrão pela
+            mediana das etapas concluídas nas últimas 4 semanas — sem ninguém digitar. Só leitura. */}
+        {!loading && tempoPadrao && tempoPadrao.length > 0 && (
+          <section data-testid="apont-tempo-padrao" style={{ background: SURF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: '12px 14px', marginBottom: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+              <span style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700 }}>Tempo padrão por serviço e etapa (aprendido · 4 semanas)</span>
+              <AjudaCampo chave="pm.apontamento.tempo_padrao" />
+            </div>
+            <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginBottom: 8 }}>A agência aprende o próprio tempo padrão pela mediana das etapas concluídas nas últimas 4 semanas. A etapa com menos de 4 amostras ainda está aprendendo.</div>
+            <div style={{ display: 'grid', gap: 12 }}>
+              {tempoPadrao.map((s) => (
+                <div key={s.servico_id}>
+                  <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: ESTRUT, marginBottom: 6 }}>{s.servico_nome}</div>
+                  <div style={{ display: 'grid', gap: 4 }}>
+                    {s.etapas.map((e) => (
+                      <div key={e.servico_etapa_id} style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 'var(--ps-fs-sm)' }}>
+                        <span style={{ color: ESTRUT, flexShrink: 0, minWidth: 140 }}>{e.nome}</span>
+                        <span style={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
+                          <b>{Number(e.tempo_padrao_horas ?? 0).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}h</b>
+                        </span>
+                        <span style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs)' }}>
+                          {e.maduro ? `${e.amostras} medições` : `aprendendo (${e.amostras}/4)`}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
         {!loading && linhasVis.length > 0 && (
           <section data-testid="apont-por-job" style={{ background: SURF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: '12px 14px', marginBottom: 14 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
