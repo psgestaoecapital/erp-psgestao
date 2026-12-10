@@ -5,7 +5,7 @@
 // (fn_funil_etapa_*, fn_agency_config_*). Comissão é read-only (não há cadastro de régua — decisão CEO 28/08).
 
 import { useCallback, useEffect, useState } from 'react'
-import { Gauge, Workflow, List, FileText, Banknote, Timer, X, Route, Tags, SlidersHorizontal } from 'lucide-react'
+import { Gauge, Workflow, List, FileText, Banknote, Timer, X, Route, Tags, SlidersHorizontal, Users } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
@@ -19,7 +19,7 @@ const ESP = 'var(--ps-estrutura)', GOLD = 'var(--ps-destaque)', LINE = 'var(--ps
 const VERDE = 'var(--ps-verde)', VERM = 'var(--ps-vermelho)'
 const brl = (n: number) => `R$ ${Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
 
-type Aba = 'alertas' | 'funil' | 'listas' | 'tipos' | 'campos' | 'proposta' | 'comissao' | 'medicao' | 'roteamento'
+type Aba = 'alertas' | 'funil' | 'listas' | 'tipos' | 'campos' | 'grupos' | 'proposta' | 'comissao' | 'medicao' | 'roteamento'
 // RD-106: ícones do kit (lucide, traço fino) no lugar dos emoji das abas.
 const ABAS: { id: Aba; label: string; icone: React.ReactNode }[] = [
   { id: 'alertas', label: 'Alertas e prazos', icone: <Gauge size={15} strokeWidth={1.75} aria-hidden /> },
@@ -27,6 +27,7 @@ const ABAS: { id: Aba; label: string; icone: React.ReactNode }[] = [
   { id: 'listas', label: 'Listas', icone: <List size={15} strokeWidth={1.75} aria-hidden /> },
   { id: 'tipos', label: 'Tipos de item', icone: <Tags size={15} strokeWidth={1.75} aria-hidden /> },
   { id: 'campos', label: 'Campos do cliente', icone: <SlidersHorizontal size={15} strokeWidth={1.75} aria-hidden /> },
+  { id: 'grupos', label: 'Grupos / segmentação', icone: <Users size={15} strokeWidth={1.75} aria-hidden /> },
   { id: 'proposta', label: 'Proposta', icone: <FileText size={15} strokeWidth={1.75} aria-hidden /> },
   { id: 'comissao', label: 'Comissões', icone: <Banknote size={15} strokeWidth={1.75} aria-hidden /> },
   { id: 'medicao', label: 'Medição por etapa', icone: <Timer size={15} strokeWidth={1.75} aria-hidden /> },
@@ -57,6 +58,7 @@ export default function PMConfiguracoesPage() {
       {aba === 'listas' && <AbaListas empresa={empresa} />}
       {aba === 'tipos' && <AbaTiposItem empresa={empresa} />}
       {aba === 'campos' && <AbaCamposCliente empresa={empresa} />}
+      {aba === 'grupos' && <AbaGruposCliente empresa={empresa} />}
       {aba === 'proposta' && <AbaProposta empresa={empresa} />}
       {aba === 'comissao' && <AbaComissao empresa={empresa} />}
       {aba === 'medicao' && <AbaMedicao empresa={empresa} />}
@@ -488,6 +490,98 @@ function AbaCamposCliente({ empresa }: { empresa: string | null }) {
 }
 
 // ── Proposta: só settings REAIS (aplicados no editor de propostas) — RD-58 ───────────────────────
+// ── Grupos / segmentação (tela 17 · req 01cb4f46): grupos de clientes da agência ─────────────────
+// "ref. mercado: ... grupos/segmentação no cadastro de pessoa." CRUD por fn_agency_cliente_grupo_listar/
+// _salvar/_excluir (RPCs SECURITY DEFINER guardadas por empresa). A tabela agency_grupos_clientes já é
+// lida nos filtros da Pauta e do Painel de Jobs; faltava a tela para criar/renomear/remover os grupos.
+// Remover é soft delete (não apaga clientes). RD-98: incluir, editar e remover visíveis.
+type GrupoCliente = { id: string; nome: string; qtd_clientes: number; excluido: boolean }
+function AbaGruposCliente({ empresa }: { empresa: string | null }) {
+  const [rows, setRows] = useState<GrupoCliente[]>([])
+  const [novoNome, setNovoNome] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [carregou, setCarregou] = useState(false)
+  const [msg, setMsg] = useState('')
+  const [confirmaRemover, setConfirmaRemover] = useState<string | null>(null)
+
+  const carregar = useCallback(async () => {
+    if (!empresa) { setRows([]); setCarregou(true); return }
+    const { data, error } = await supabase.rpc('fn_agency_cliente_grupo_listar', { p_company_id: empresa, p_incluir_excluidos: false })
+    if (error) { setMsg(erroAmigavel(error, 'Não foi possível carregar os grupos. Tente de novo.')); setCarregou(true); return }
+    const j = data as { ok?: boolean; itens?: GrupoCliente[]; erro?: string } | null
+    if (!j?.ok) { setMsg(j?.erro ? `Erro: ${j.erro}` : erroAmigavel(error, 'Não foi possível carregar os grupos.')); setCarregou(true); return }
+    setRows(j.itens ?? [])
+    setCarregou(true)
+  }, [empresa])
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { void carregar() }, [carregar])
+
+  async function salvar(id: string | null, nome: string): Promise<boolean> {
+    if (!empresa || busy) return false
+    setBusy(true); setMsg('')
+    const { data, error } = await supabase.rpc('fn_agency_cliente_grupo_salvar', { p_company_id: empresa, p_id: id, p_nome: nome })
+    setBusy(false)
+    const j = data as { ok?: boolean; erro?: string } | null
+    if (error || !j?.ok) { setMsg(j?.erro ? `Erro: ${j.erro}` : erroAmigavel(error, 'Não foi possível salvar o grupo. Tente de novo.')); return false }
+    await carregar(); return true
+  }
+  async function remover(id: string) {
+    if (!empresa || busy) return
+    setBusy(true); setMsg('')
+    const { data, error } = await supabase.rpc('fn_agency_cliente_grupo_excluir', { p_id: id })
+    setBusy(false); setConfirmaRemover(null)
+    const j = data as { ok?: boolean; erro?: string } | null
+    if (error || !j?.ok) { setMsg(j?.erro ? `Erro: ${j.erro}` : erroAmigavel(error, 'Não foi possível remover o grupo. Tente de novo.')); return }
+    await carregar()
+  }
+  async function adicionar() {
+    const nome = novoNome.trim()
+    if (!nome) { setMsg('Informe o nome do grupo.'); return }
+    if (await salvar(null, nome)) setNovoNome('')
+  }
+  const patch = (id: string, nome: string) => setRows((arr) => arr.map((x) => (x.id === id ? { ...x, nome } : x)))
+
+  return (
+    <Card>
+      <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESP, fontWeight: 700, marginBottom: 4 }}>Grupos / segmentação de clientes</div>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, marginBottom: 12 }}>Organize a carteira em grupos (ex.: VIP, Varejo, Contrato anual). Depois classifique cada cliente num grupo na ficha dele. Os grupos aparecem nos filtros da Pauta e do Painel de Jobs. Remover um grupo não apaga os clientes.</div>
+      {rows.length > 0 && (
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: 8, padding: '0 10px', marginBottom: 2, alignItems: 'center' }}>
+          <span style={lblS}>Nome do grupo<AjudaCampo chave="pm.config.grupo_nome" /></span>
+          <span style={lblS}>Clientes</span>
+          <span style={lblS}>Ação</span>
+        </div>
+      )}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {rows.map((o) => (
+          <div key={o.id} data-ajuda="pm.config.grupo_nome" style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: 8, alignItems: 'center', border: `1px solid ${LINE}`, borderRadius: 8, padding: '7px 10px' }}>
+            <input value={o.nome} onChange={(e) => patch(o.id, e.target.value)} onBlur={() => { if (o.nome.trim()) void salvar(o.id, o.nome) }} style={inp} aria-label="Nome do grupo" />
+            <span style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, fontWeight: 600, minWidth: 64, textAlign: 'right' }}>{o.qtd_clientes}</span>
+            {confirmaRemover === o.id ? (
+              <span style={{ display: 'inline-flex', gap: 4 }}>
+                <button type="button" disabled={busy} onClick={() => void remover(o.id)} style={{ ...btnGhost, borderColor: VERM, color: VERM }}>Confirmar</button>
+                <button type="button" disabled={busy} onClick={() => setConfirmaRemover(null)} style={btnGhost} aria-label="Cancelar remoção"><X size={13} strokeWidth={1.75} /></button>
+              </span>
+            ) : (
+              <button type="button" disabled={busy} onClick={() => setConfirmaRemover(o.id)} style={btnGhost} title="Remover o grupo">Remover</button>
+            )}
+          </div>
+        ))}
+        {carregou && rows.length === 0 && <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT }}>Nenhum grupo ainda. Crie o primeiro abaixo (ex.: VIP, Varejo).</div>}
+        {!carregou && <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT }}>Carregando…</div>}
+      </div>
+      <div style={{ display: 'flex', gap: 8, marginTop: 12, alignItems: 'center' }}>
+        <label style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 6 }}>
+          <input value={novoNome} onChange={(e) => setNovoNome(e.target.value)} placeholder="Novo grupo (ex.: Contrato anual)…" style={inp} onKeyDown={(e) => { if (e.key === 'Enter') void adicionar() }} aria-label="Novo grupo de clientes" />
+          <AjudaCampo chave="pm.config.grupo_novo" />
+        </label>
+        <button type="button" disabled={busy || !novoNome.trim() || !empresa} onClick={() => void adicionar()} style={btnPrim(busy || !novoNome.trim() || !empresa)}>Adicionar</button>
+      </div>
+      <Msg m={msg} />
+    </Card>
+  )
+}
+
 function AbaProposta({ empresa }: { empresa: string | null }) {
   const [exigir, setExigir] = useState(false)
   const [condicao, setCondicao] = useState('')
