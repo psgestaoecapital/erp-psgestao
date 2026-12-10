@@ -7,7 +7,7 @@
 // escolhido e os atalhos +15 min/+30 min/+1 h/+2 h gravam direto, sem digitar.
 // RD-106 (CEO 28/11): casco PaginaPremium + tokens --ps-* (sem hex/fonte solta e sem emoji; cronômetro com ícone lucide).
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { Play, Square, CalendarCheck, ShieldCheck } from 'lucide-react'
+import { Play, Square, CalendarCheck, ShieldCheck, Timer } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { carregarCustosEquipe } from '@/lib/pm/equipeCustos'
@@ -16,6 +16,7 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
+import { EstadoVazio } from '@/components/comum/EstadosTela'
 import Modal from '@/components/ui/Modal'
 
 // Tokens do padrão de tela (RD-106): publicados pelo ThemeApplier como variáveis CSS --ps-*.
@@ -63,6 +64,15 @@ export default function ApontamentoHorasPage() {
   const [horasManual, setHorasManual] = useState<number | null>(null); const [desc, setDesc] = useState('')
   const [rodando, setRodando] = useState<number | null>(null); const [tick, setTick] = useState(0)
   const timer = useRef<ReturnType<typeof setInterval> | null>(null)
+  // req 4968ba7f (auditoria 09/12) — estado vazio do kit com ação em 1 toque: leva a pessoa direto ao
+  // seletor de job do compositor (onde começa qualquer lançamento), em vez de só descrever o que fazer.
+  const jobSelRef = useRef<HTMLSelectElement | null>(null)
+  function focarComposer() {
+    const el = jobSelRef.current
+    if (!el) return
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    el.focus()
+  }
   const [busy, setBusy] = useState(false); const [toast, setToast] = useState<string | null>(null)
   // RD-106: exclusão por MODAL de confirmação (sem window.confirm).
   const [excluirAlvo, setExcluirAlvo] = useState<Linha | null>(null)
@@ -308,7 +318,7 @@ export default function ApontamentoHorasPage() {
         <section style={{ background: SURF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: 16, marginBottom: 14 }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px,1fr))', gap: 10 }}>
             <label style={lbl}><span>Job <AjudaCampo chave="pm.apontamento.job" /></span>
-              <select data-testid="apont-job" style={inp} value={jobSel} onChange={(e) => setJobSel(e.target.value)}>
+              <select ref={jobSelRef} data-testid="apont-job" style={inp} value={jobSel} onChange={(e) => setJobSel(e.target.value)}>
                 <option value="">Selecione…</option>
                 {jobs.map((j) => <option key={j.id} value={j.id}>{j.titulo}</option>)}
               </select>
@@ -536,7 +546,13 @@ export default function ApontamentoHorasPage() {
         )}
         {loading ? <div style={{ padding: 40, textAlign: 'center', color: TEXTM }}>Carregando…</div>
           : linhas.length === 0 ? (
-            <div style={{ padding: 40, textAlign: 'center', color: TEXTM, background: SURF, border: `1px dashed ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)' }}>Inicie o cronômetro no job ou lance manual.</div>
+            // req 4968ba7f (auditoria 09/12) — estado vazio do kit (RD-106/RD-95 d): diz o que fazer E traz o botão.
+            <EstadoVazio
+              icone={<Timer size={28} strokeWidth={1.5} aria-hidden />}
+              titulo="Nenhuma hora lançada ainda"
+              descricao="Toda margem de job vem das horas apontadas. Escolha o job e inicie o cronômetro, ou lance as horas manual — o custo entra pelo custo/hora da equipe."
+              acao={<button type="button" onClick={focarComposer} style={btnPri}><Timer size={14} strokeWidth={1.75} aria-hidden /> Lançar meu primeiro apontamento</button>}
+            />
           ) : linhasVis.length === 0 ? (
             <div style={{ padding: 40, textAlign: 'center', color: TEXTM, background: SURF, border: `1px dashed ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)' }}>
               Todos os {linhas.length} lançamentos recentes são ruído de cronômetro (menos de 3 min).{' '}

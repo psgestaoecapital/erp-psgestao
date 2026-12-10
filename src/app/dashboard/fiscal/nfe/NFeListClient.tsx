@@ -23,6 +23,7 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { AVISO_PROCESSANDO, resumoConsulta } from '@/lib/fiscal/consultaRetorno'
 import { orientacaoRejeicao } from '@/lib/fiscal/rejeicoes-sefaz'
 import RemessaRetornoControle from './RemessaRetornoControle'
+import InutilizarNumeracao from './InutilizarNumeracao'
 
 interface Documento {
   grupo_chave: string
@@ -403,6 +404,8 @@ export default function NFeListClient() {
             </Link>
             <AjudaCampo chave="fiscal.nfe.emitir_avulsa" />
           </div>
+          {/* RD-107 · dossiê SC-PR item 1 · inutilização de faixa (NF-e 55 e NFC-e 65) */}
+          <InutilizarNumeracao companyId={companyId} />
         </header>
 
         {/* Notas pendentes: remessas com retorno esperado (ativo/obra, conserto, comodato, demonstração) — #5167 b + Eng. Chefe 08/12 */}

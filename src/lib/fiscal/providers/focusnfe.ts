@@ -7,6 +7,7 @@ import { camposIndOpFocus } from '../rtcIndOp'   // RD-107 · NT 2025.002 v1.60 
 import { campoAtividadeSimplesFocus } from '../rtcAtividadeSimples'   // RD-107 · NT 2026.005 (cAtivSN)
 import { campoTpRegimeIbsCbsFocus } from '../rtcTpRegimeIbsCbs'   // RD-107 · NT 2026.005 (tpRegimeIBSCBS)
 import { camposAntecipacaoFocus } from '../rtcAntecipacao'   // RD-107 · grupo VD (NT 2025.002 v1.60)
+import { montarCorpoInutilizacao, caminhoInutilizacao, caminhoConsultaInutilizacoes, MSG_CONFERIR_PAINEL_NFCE, type ModeloInutilizacao, type PedidoInutilizacao } from '../inutilizacao'   // RD-107 · SC-PR item 1
 import type {
   FiscalProvider,
   NFSeRequest,
@@ -974,6 +975,34 @@ export class FocusNFeProvider implements FiscalProvider {
       motivoRejeicao: (data?.mensagem_sefaz as string) ?? (data?.mensagem as string) ?? undefined,
       providerRaw: data,
     }
+  }
+
+  // RD-107 · dossiê SC-PR item 1 · INUTILIZAÇÃO de faixa (Ajuste SINIEF 07/2005). Doc oficial do emissor conferida pelo
+  // Eng. Chefe (inutilizar_numeracao / inutilizar_numeracao_nfce): POST {base}/v2/nfe/inutilizacao ou /v2/nfce/inutilizacao,
+  // síncrono, corpo {cnpj, serie, numero_inicial, numero_final, justificativa}. Mesma base e mesmo token da emissão.
+  // Devolve o JSON BRUTO (a doc não publica o esquema): quem interpreta é interpretarRetornoInutilizacao (nunca presume
+  // sucesso). Erro HTTP sobe como FiscalError com status/corpo (classificarFalhaInutilizacao separa recusa de sem-resposta).
+  async inutilizarNumeracao(modelo: ModeloInutilizacao, pedido: PedidoInutilizacao): Promise<Record<string, unknown>> {
+    const m = montarCorpoInutilizacao(this.opts.cnpjEmpresa, pedido)
+    if (!m.ok) throw new FiscalError('PAYLOAD_INVALIDO', m.motivo)
+    const data = await this.request<Record<string, unknown> | null>('POST', caminhoInutilizacao(modelo), m.corpo)
+    return data ?? {}
+  }
+
+  // Consulta das inutilizações no emissor (GET {base}/v2/nfe/inutilizacoes?cnpj=…). Só leitura. A da NFC-e não tem
+  // documentação explícita do emissor: não se chama endpoint incerto (caminhoConsultaInutilizacoes devolve null).
+  async consultarInutilizacoes(
+    modelo: ModeloInutilizacao,
+    filtro: { numeroInicial?: number; numeroFinal?: number; dataRecebimentoInicial?: string; dataRecebimentoFinal?: string } = {},
+  ): Promise<unknown> {
+    const caminho = caminhoConsultaInutilizacoes(modelo)
+    if (!caminho) throw new FiscalError('PAYLOAD_INVALIDO', MSG_CONFERIR_PAINEL_NFCE)
+    const qs = new URLSearchParams({ cnpj: String(this.opts.cnpjEmpresa).replace(/[^0-9A-Za-z]/g, '') })
+    if (filtro.numeroInicial != null) qs.set('numero_inicial', String(filtro.numeroInicial))
+    if (filtro.numeroFinal != null) qs.set('numero_final', String(filtro.numeroFinal))
+    if (filtro.dataRecebimentoInicial) qs.set('data_recebimento_inicial', filtro.dataRecebimentoInicial)
+    if (filtro.dataRecebimentoFinal) qs.set('data_recebimento_final', filtro.dataRecebimentoFinal)
+    return this.request<unknown>('GET', `${caminho}?${qs.toString()}`)
   }
 
   private mapFocusNFeResponse(referencia: string, data: FocusNFeNFeResponse): NFeResponse {

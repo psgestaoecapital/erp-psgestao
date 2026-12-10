@@ -38,7 +38,7 @@ ok(/case "\$\*" in \\#\[0-9\]\*\)[\s\S]*?\$TMPF\/estado/.test(sh), 'fila: log() 
 ok(/flush_estado\(\) \{/.test(sh) && /fn_esteira_pr_estado_gravar/.test(sh)
   && /\[ -n "\$\{SUPABASE_URL:-\}" \] && \[ -n "\$\{SUPABASE_SERVICE_ROLE_KEY:-\}" \] \|\| return 0/.test(sh),
   'fila: flush_estado grava via RPC, guardado nos segredos (no-op sem eles)')
-ok(/trap 'flush_estado; rm -rf "\$TMPF"' EXIT/.test(sh), 'fila: o trap EXIT roda flush_estado (grava mesmo quando a rodada encerra em exit 0)')
+ok(/trap '(?:[a-z_]+; )*flush_estado; rm -rf "\$TMPF"' EXIT/.test(sh), 'fila: o trap EXIT roda flush_estado (grava mesmo quando a rodada encerra em exit 0)')
 const wf = readFileSync('.github/workflows/fila-merge.yml', 'utf8')
 ok(/SUPABASE_URL: \$\{\{ secrets\.SUPABASE_URL \}\}/.test(wf) && /SUPABASE_SERVICE_ROLE_KEY: \$\{\{ secrets\.SUPABASE_SERVICE_ROLE_KEY \}\}/.test(wf),
   'workflow: a fila recebe SUPABASE_URL/SERVICE_KEY (produção) para gravar o snapshot')

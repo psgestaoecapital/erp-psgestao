@@ -3,9 +3,12 @@
 // Só solta a trava DESTE run (dono = URL do run); se não for dona, fn_e2e_trava_soltar não apaga nada.
 // Também PURGA o lixo de E2E das demos (CEO 22/10): como roda SEMPRE (até em cancel/timeout), zera a acumulação de
 // obras/centros de teste que estourava o limite de 1000 do dropdown "Centro de custo / obra" e travava o @pos.
-import { donoTrava, soltarTravaDemo, purgarLeftoversDemo, purgarReceberDemo, purgarProdutosDemo, purgarOrcamentosDemo } from '../e2e/support/api'
+import { DEMOS_CONHECIDAS, donoTrava, soltarTravaDemo, soltarTravasDaRaia, purgarLeftoversDemo, purgarReceberDemo, purgarProdutosDemo, purgarOrcamentosDemo } from '../e2e/support/api'
 
 async function main(): Promise<void> {
+  // @pos em paralelo por DEMO: solta as travas `demo:<id>` que as raias DESTE run deixaram (cancel/timeout pula o teardown).
+  // Só apaga trava cujo dono é este run (fn_e2e_trava_soltar confere o dono).
+  if (process.env.POS_PARALELO_ATIVO === '1') for (const r of ['serial', '1', '2', '3']) await soltarTravasDaRaia(DEMOS_CONHECIDAS, `${donoTrava()}#raia-${r}`)
   await soltarTravaDemo(donoTrava())
   console.log('[trava-demo] liberação final concluída')
   await purgarLeftoversDemo()

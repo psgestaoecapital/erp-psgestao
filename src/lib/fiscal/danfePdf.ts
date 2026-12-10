@@ -39,6 +39,12 @@ export type DanfeItem = {
    * Impresso abaixo da descrição do produto (item 4 da NT). Rótulo/posição finos: a confirmar no PDF oficial.
    */
   cClassTrib?: string | null
+  /**
+   * Informação adicional do item (det/infAdProd do XML) + COD.ANP (combustível) + valor aproximado dos tributos
+   * do item (imposto/vTotTrib). OPCIONAL: só vem quando a DANFE é montada a partir do xml_raw (nota recebida);
+   * ausente = a descrição sai como antes. Impresso abaixo da descrição do produto, igual ao DANFE oficial.
+   */
+  infoAdicional?: string | null
 }
 
 export type DanfeDados = {
@@ -297,7 +303,7 @@ export async function gerarDanfePdf(d: DanfeDados, o: DanfeOpcoes): Promise<Uint
   // NT 2026.010 v1.00 (item 4) · a descrição do item leva, abaixo dela, o chassi (veículo) e o cClassTrib (classif. tributária
   // IBS/CBS) quando a nota traz o grupo. Uma única função para o cálculo de altura e o desenho não divergirem.
   const descItem = (it: DanfeItem) =>
-    `${it.descricao}${it.chassi ? ` - CHASSI ${it.chassi}` : ''}${it.cClassTrib ? `  cClassTrib ${it.cClassTrib}` : ''}`
+    `${it.descricao}${it.chassi ? ` - CHASSI ${it.chassi}` : ''}${it.cClassTrib ? `  cClassTrib ${it.cClassTrib}` : ''}${it.infoAdicional ? `  ${it.infoAdicional}` : ''}`
 
   // ---- paginação (alturas conhecidas antes de desenhar, para "Folha x/y") ----
   const alturasLinha = d.itens.map((it) => {
