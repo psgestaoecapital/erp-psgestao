@@ -8,6 +8,8 @@
 -- zero loop, zero pg_cron. SÓ M.M (cutover Fase 3): qualquer outra company_id é recusada.
 --
 -- Aditiva e idempotente (CREATE OR REPLACE). Não cria job em cron.job. Não toca jobid 3/4.
+--
+-- ci-sem-guarda: fn_omie_sync_notas_mm_disparar — ferramenta de cutover SÓ-serviço (REVOKE de PUBLIC/anon/authenticated abaixo; nenhum cliente logado a chama por RPC), TRAVADA na M.M (qualquer outra company_id → RAISE), grava só em erp_sync_log (orquestração, não dado de cliente). fn__guarda_empresa/is_admin conferem auth.uid(), que é NULL na conexão de serviço — quebraria o disparo. Sem risco de IDOR.
 
 CREATE OR REPLACE FUNCTION public.fn_omie_sync_notas_mm_disparar(p_company_id uuid)
  RETURNS uuid
