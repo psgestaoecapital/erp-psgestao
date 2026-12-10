@@ -432,26 +432,57 @@ export default function RentabilidadePage() {
       .sort((a, b) => b.receita - a.receita)
   }, [rDados])
 
-  // Z2 · tela 114 (CEO 28/11 · rentabilidade REAL): MARGEM por serviço = receita por serviço (acima) − custo por
-  // serviço (fn_pm_custo_por_servico). Casa pelo NOME do serviço. Honesto (RD-38): serviço com custo e sem receita no
-  // mês aparece com margem negativa; serviço com receita e SEM hora apontada mostra custo/margem "—" (custo não medido,
-  // nunca zero falso). margem só existe quando o custo foi medido.
+  // tela 105 · req 94c1ffa1 (CEO · rentabilidade REAL): MARGEM por serviço = receita por serviço (acima)
+  // − (custo direto das horas medidas, fn_pm_custo_por_servico + indiretas da GE rateadas). Casa pelo NOME do
+  // serviço. Honesto (RD-38): serviço com custo e sem receita no mês aparece com margem negativa; serviço com
+  // receita e SEM hora apontada mostra custo/margem "—" (custo não medido, nunca zero falso). margem só existe
+  // quando o custo direto foi medido.
+  // Indiretas (SÓ LEITURA): distribui o total já rateado pela GE (rateioMeta.total_indiretas, fn_pm_indiretas_rateio)
+  // entre os serviços pela MESMA base declarada — participação na receita (critério 'receita') ou nas horas medidas
+  // (critério 'horas'). O resíduo de arredondamento fica no serviço de maior peso, então Σ por serviço = total rateado
+  // aos clientes (reconcilia). Sem rateio disponível, a coluna some sozinha e a margem fica só receita − custo direto.
   const margemPorServico = useMemo(() => {
     if (!custoServ) return null
     const receitaDe = new Map(porServico.map((s) => [s.servico, s.receita]))
     const custoDe = new Map(custoServ.linhas.map((l) => [l.servico, l]))
-    const chaves = new Set<string>([...receitaDe.keys(), ...custoDe.keys()])
-    const linhas = Array.from(chaves).map((servico) => {
+    const chaves = Array.from(new Set<string>([...receitaDe.keys(), ...custoDe.keys()]))
+
+    // Rateio das indiretas por serviço, pela base declarada (receita ou horas), reconciliando com o total da GE.
+    const totalIndiretas = rateioMeta?.ok ? (rateioMeta.total_indiretas ?? 0) : 0
+    const temIndiretas = !!rateioMeta?.ok && totalIndiretas > 0
+    const criterio = rateioMeta?.criterio ?? 'receita'
+    const pesoDe = (servico: string): number =>
+      criterio === 'horas' ? (custoDe.get(servico)?.horas ?? 0) : (receitaDe.get(servico) ?? 0)
+    const pesoTotal = chaves.reduce((acc, s) => acc + pesoDe(s), 0)
+    const indiretaDe = new Map<string, number>()
+    if (temIndiretas && pesoTotal > 0) {
+      let acumulado = 0
+      let maiorServ = chaves[0]
+      let maiorPeso = -1
+      for (const s of chaves) {
+        const v = Math.round(((pesoDe(s) / pesoTotal) * totalIndiretas) * 100) / 100
+        indiretaDe.set(s, v)
+        acumulado += v
+        if (pesoDe(s) > maiorPeso) { maiorPeso = pesoDe(s); maiorServ = s }
+      }
+      const residuo = Math.round((totalIndiretas - acumulado) * 100) / 100
+      if (residuo !== 0) indiretaDe.set(maiorServ, Math.round(((indiretaDe.get(maiorServ) ?? 0) + residuo) * 100) / 100)
+    }
+
+    const linhas = chaves.map((servico) => {
       const receita = receitaDe.get(servico) ?? 0
       const cl = custoDe.get(servico)
       const temCusto = !!cl && cl.situacao === 'ok'
       const custo = temCusto ? cl!.custo : null
-      const margem = temCusto ? receita - (custo as number) : null
+      const indiretas = temIndiretas ? (indiretaDe.get(servico) ?? 0) : null
+      // margem só quando o custo direto foi medido; aí desconta também as indiretas rateadas do serviço (quando houver).
+      const margem = temCusto ? receita - (custo as number) - (indiretas ?? 0) : null
       const margemPct = margem != null && receita > 0 ? (margem / receita) * 100 : null
       return {
         servico,
         receita,
         custo,
+        indiretas,
         margem,
         margemPct,
         origem_hora: (cl?.origem_hora ?? null) as CustoServLinha['origem_hora'] | null,
@@ -466,10 +497,11 @@ export default function RentabilidadePage() {
     })
     const custoTotal = custoServ.custo_total
     const receitaTotal = rDados?.receita_total ?? 0
-    const margemTotal = receitaTotal - custoTotal
+    const indiretasTotal = temIndiretas ? totalIndiretas : null
+    const margemTotal = receitaTotal - custoTotal - (indiretasTotal ?? 0)
     const margemTotalPct = receitaTotal > 0 ? (margemTotal / receitaTotal) * 100 : null
-    return { linhas, receitaTotal, custoTotal, margemTotal, margemTotalPct }
-  }, [custoServ, porServico, rDados])
+    return { linhas, receitaTotal, custoTotal, indiretasTotal, margemTotal, margemTotalPct }
+  }, [custoServ, porServico, rDados, rateioMeta])
 
   const ordenados = useMemo(() => {
     const arr = [...clientes]
@@ -906,10 +938,11 @@ export default function RentabilidadePage() {
           <div style={{ marginBottom: 'var(--ps-space-3)' }}>
             <h2 style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, color: 'var(--ps-texto)', margin: 0 }}>Margem por serviço</h2>
             <p style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, margin: '4px 0 0' }}>
-              A receita por serviço (do fee repartido acima) menos o custo real das horas medidas no serviço. É a
-              rentabilidade por tipo de trabalho — onde a agência ganha e onde o trabalho sai mais caro que a receita.
-              Serviço com custo e sem receita no mês aparece com margem negativa; serviço com receita e sem hora apontada
-              mostra “—” (custo ainda não medido, nunca zero falso).
+              A receita por serviço (do fee repartido acima) menos o custo real das horas medidas no serviço e menos as
+              despesas indiretas da empresa rateadas. É a rentabilidade por tipo de trabalho — onde a agência ganha e onde
+              o trabalho sai mais caro que a receita. As indiretas usam a mesma base declarada (receita ou horas) e somam
+              o mesmo total rateado aos clientes. Serviço com custo e sem receita no mês aparece com margem negativa;
+              serviço com receita e sem hora apontada mostra “—” (custo ainda não medido, nunca zero falso).
             </p>
           </div>
 
@@ -917,6 +950,9 @@ export default function RentabilidadePage() {
             itens={[
               { rotulo: 'Receita no mês', valor: brl(margemPorServico.receitaTotal), ajudaChave: 'pm.margem_servico.receita_total' },
               { rotulo: 'Custo medido', valor: brl(margemPorServico.custoTotal), ajudaChave: 'pm.margem_servico.custo_total' },
+              ...(margemPorServico.indiretasTotal != null
+                ? [{ rotulo: 'Indiretas rateadas', valor: brl(margemPorServico.indiretasTotal), ajudaChave: 'pm.margem_servico.indiretas' }]
+                : []),
               {
                 rotulo: 'Margem no mês',
                 valor: <span style={{ color: margemPorServico.margemTotal >= 0 ? VERDE : VERMELHO }}>{brl(margemPorServico.margemTotal)}</span>,
@@ -945,6 +981,9 @@ export default function RentabilidadePage() {
                     <th style={th()}>Serviço <AjudaCampo chave="pm.margem_servico.servico" rota={ROTA} /></th>
                     <th style={th('right')}>Receita <AjudaCampo chave="pm.margem_servico.receita" rota={ROTA} alinhar="fim" /></th>
                     <th style={th('right')}>Custo medido <AjudaCampo chave="pm.margem_servico.custo" rota={ROTA} alinhar="fim" /></th>
+                    {margemPorServico.indiretasTotal != null && (
+                      <th style={th('right')}>Indiretas <AjudaCampo chave="pm.margem_servico.indiretas" rota={ROTA} alinhar="fim" /></th>
+                    )}
                     <th style={th('right')}>Margem <AjudaCampo chave="pm.margem_servico.margem" rota={ROTA} alinhar="fim" /></th>
                     <th style={th('right')}>Margem % <AjudaCampo chave="pm.margem_servico.margem_pct" rota={ROTA} alinhar="fim" /></th>
                     <th style={th()}>Origem da hora <AjudaCampo chave="pm.margem_servico.origem" rota={ROTA} /></th>
@@ -960,6 +999,13 @@ export default function RentabilidadePage() {
                           ? brl(l.custo)
                           : <span style={{ color: TEXTM }} title="Sem hora apontada no serviço — custo não medido">—</span>}
                       </td>
+                      {margemPorServico.indiretasTotal != null && (
+                        <td style={td('right')}>
+                          {l.indiretas != null
+                            ? <span style={{ color: TEXTM }}>{brl(l.indiretas)}</span>
+                            : <span style={{ color: TEXTM }}>—</span>}
+                        </td>
+                      )}
                       <td style={td('right')}>
                         {l.margem != null
                           ? <span style={{ color: l.margem >= 0 ? VERDE : VERMELHO, fontWeight: 600 }}>{brl(l.margem)}</span>
@@ -983,6 +1029,9 @@ export default function RentabilidadePage() {
                     <td style={td()}>Total ({margemPorServico.linhas.length} serviço(s))</td>
                     <td style={td('right')}>{brl(margemPorServico.receitaTotal)}</td>
                     <td style={td('right')}>{brl(margemPorServico.custoTotal)}</td>
+                    {margemPorServico.indiretasTotal != null && (
+                      <td style={td('right')}>{brl(margemPorServico.indiretasTotal)}</td>
+                    )}
                     <td style={td('right')}>
                       <span style={{ color: margemPorServico.margemTotal >= 0 ? VERDE : VERMELHO }}>{brl(margemPorServico.margemTotal)}</span>
                     </td>
