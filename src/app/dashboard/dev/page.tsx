@@ -169,6 +169,10 @@ const NOME_VERTICAL:Record<string,string>={
 // 26/09 (CEO): a Estrela Polar vive em erp_documento_vertical (vertical='estrela_polar'), como as verticais.
 // Não é vertical de produto (não entra em dev_vertical nem nas barras/auditoria): aparece fixa no seletor.
 const ESTRELA_POLAR='estrela_polar';
+// 10/12 (CEO): o Protocolo de Auditoria (palavra-chave "Auditoria") vive aqui também, versionado e aprovado como os
+// blueprints. Documento fixo como a Estrela Polar: não é vertical de produto (sem barras, orçamento nem telas).
+const PROTOCOLO_AUDITORIA='protocolo_auditoria';
+const DOC_FIXO=(v:string)=>v===ESTRELA_POLAR||v===PROTOCOLO_AUDITORIA;
 function fmtDia(iso:string|null):string{ if(!iso) return 'nunca'; const p=iso.split('-'); return p.length===3?`${p[2]}/${p[1]}/${p[0]}`:iso; }
 
 // Renderizador de markdown LEVE (sem dependência) — o público (CEO, André, Jordana, Rodrigo) não é dev:
@@ -325,7 +329,7 @@ function DesenvolvimentoDoc({isAdmin}:{isAdmin:boolean}){
     const cd=docs.length?new Set(docs):null;
     setVerticais(lista); setComDoc(cd); setDocEdits({}); setAreasEdits({}); setVertCarregada(true);
     const visiveis=lista.filter(v=>v.ativo&&(!cd||cd.has(v.doc_slug||v.slug)));
-    if(visiveis.length && vertical!==ESTRELA_POLAR && !visiveis.some(v=>v.slug===vertical)) setVertical(visiveis[0].slug);
+    if(visiveis.length && !DOC_FIXO(vertical) && !visiveis.some(v=>v.slug===vertical)) setVertical(visiveis[0].slug);
   }
   useEffect(()=>{ void carregarVerticais(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ },[]);
   async function incluirVertical(){
@@ -364,7 +368,7 @@ function DesenvolvimentoDoc({isAdmin}:{isAdmin:boolean}){
   }
   // O documento, o Aprovar e o Revogar usam COALESCE(doc_slug, slug); barras, orçamento e auditoria seguem pelo slug.
   const vAtual=verticais.find(v=>v.slug===vertical);
-  const docVertical=vertical===ESTRELA_POLAR?ESTRELA_POLAR:(vAtual?.doc_slug||vertical);
+  const docVertical=DOC_FIXO(vertical)?vertical:(vAtual?.doc_slug||vertical);
   async function carregarDoc(){
     setCarregando(true);setSemDoc(false);setDoc(null);setAprovadorNome(null);
     const{data}=await supabase.from('erp_documento_vertical')
@@ -383,10 +387,10 @@ function DesenvolvimentoDoc({isAdmin}:{isAdmin:boolean}){
   useEffect(()=>{(async()=>{
     setDisparo(null);setOrc(null);setVerVersao(null);
     // Sem a lista ainda não se sabe o doc_slug: mostra "Carregando…" em vez de "sem documento".
-    if(!vertCarregada && vertical!==ESTRELA_POLAR){ setCarregando(true); return; }
+    if(!vertCarregada && !DOC_FIXO(vertical)){ setCarregando(true); return; }
     await carregarDoc();
     // documento-mestre: sem orçamento de auditoria, barras nem telas — só o documento e o histórico
-    if(vertical===ESTRELA_POLAR){ setBarra(null); setAudit(null); return; }
+    if(DOC_FIXO(vertical)){ setBarra(null); setAudit(null); return; }
     const{data:o}=await supabase.rpc('fn_dev_vertical_orcamento',{p_vertical:vertical});
     if(o)setOrc(o as Orc);
     // A2 — as 3 barras desta vertical (mesma RPC da aba Leitura), pra não precisar trocar de aba.
@@ -438,9 +442,10 @@ function DesenvolvimentoDoc({isAdmin}:{isAdmin:boolean}){
         <select value={vertical} onChange={e=>setVertical(e.target.value)}
           style={{background:BG3,color:TX,border:`1px solid ${BD}`,borderRadius:8,padding:'6px 10px',fontSize:12,fontFamily:'inherit'}}>
           <option value={ESTRELA_POLAR}>⭐ Estrela Polar (documento-mestre)</option>
+          <option value={PROTOCOLO_AUDITORIA}>🛡️ Protocolo de Auditoria</option>
           {(verticais.filter(v=>v.ativo).length
             ? verticais.filter(v=>v.ativo&&(!comDoc||comDoc.has(v.doc_slug||v.slug))).map(v=>({k:v.slug,n:v.nome}))
-            : Object.entries(NOME_VERTICAL).filter(([k])=>k!==ESTRELA_POLAR).map(([k,n])=>({k,n}))
+            : Object.entries(NOME_VERTICAL).filter(([k])=>!DOC_FIXO(k)).map(([k,n])=>({k,n}))
           ).map(o=><option key={o.k} value={o.k}>{o.n}</option>)}
         </select>
         {isAdmin && <button onClick={()=>setGerVert(v=>!v)} style={{background:'transparent',color:GOL,border:`1px solid ${BD}`,borderRadius:8,padding:'6px 10px',fontSize:11.5,cursor:'pointer'}}>{gerVert?'Fechar':'⚙ Gerenciar verticais'}</button>}
