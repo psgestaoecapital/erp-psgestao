@@ -38,6 +38,9 @@ export default function ApontamentoPage() {
   const [motivoExclusao, setMotivoExclusao] = useState('')
   const [excluindo, setExcluindo] = useState(false)
   const [erroExclusao, setErroExclusao] = useState('')
+  // RD-98: o POST é upsert por (unidade+data+turno); gravar por cima de um turno já salvo SUBSTITUI os
+  // números. Antes de sobrescrever, pede confirmação no modal do kit (nunca window.confirm — RD-106).
+  const [confirmarSubstituir, setConfirmarSubstituir] = useState<Turno | null>(null)
 
   const set = (k: string, v: string) => setForm(f => ({...f,[k]:v}))
 
@@ -133,8 +136,22 @@ export default function ApontamentoPage() {
     } finally { setCriandoUnidade(false) }
   }
 
-  async function salvar() {
+  // Turno JÁ registrado (não excluído) que casa com unidade+data+turno do formulário — o Registrar faria
+  // upsert por cima dele. Usado para pedir confirmação antes de substituir um turno salvo (RD-98).
+  const turnoExistente = (): Turno | null =>
+    turnos.find(t => t.unidade_id === form.unidade_id && t.data === form.data && t.turno === form.turno) ?? null
+
+  // Incluir/corrigir: turno NOVO grava direto; turno que já existe pede confirmação antes de sobrescrever.
+  function salvar() {
     if (!form.unidade_id) { avisar('Escolha a unidade/planta antes de registrar o turno.', 'erro'); return }
+    const existente = turnoExistente()
+    if (existente) { setConfirmarSubstituir(existente); return }
+    void gravar()
+  }
+
+  async function gravar() {
+    if (!form.unidade_id) return
+    setConfirmarSubstituir(null)
     setLoading(true); setAviso(null)
     try {
       const payload = { ...form }
@@ -335,6 +352,32 @@ export default function ApontamentoPage() {
               className='w-full border rounded px-3 py-2 text-sm' />
           </label>
           {erroExclusao && <div className='p-2 rounded text-sm' style={{ background: 'color-mix(in srgb, var(--ps-vermelho) 10%, transparent)', color: 'var(--ps-vermelho)' }}>{erroExclusao}</div>}
+        </div>
+      </Modal>
+
+      <Modal
+        open={!!confirmarSubstituir}
+        onClose={() => { if (!loading) setConfirmarSubstituir(null) }}
+        title='Substituir turno já registrado?'
+        subtitle={confirmarSubstituir ? `${confirmarSubstituir.turno} · ${confirmarSubstituir.data.split('-').reverse().join('/')} · ${confirmarSubstituir.unidade_nome}` : undefined}
+        footer={
+          <>
+            <button type='button' onClick={() => setConfirmarSubstituir(null)} disabled={loading}
+              className='px-4 py-2 rounded text-sm border bg-background disabled:opacity-50'>Voltar</button>
+            <button type='button' onClick={() => void gravar()} disabled={loading}
+              style={{ background: 'var(--ps-amarelo)', color: 'var(--ps-contraste)' }}
+              className='px-4 py-2 rounded text-sm font-medium disabled:opacity-50'>
+              {loading ? 'Substituindo…' : 'Substituir turno'}
+            </button>
+          </>
+        }
+      >
+        <div className='space-y-2 text-sm'>
+          <p className='text-muted-foreground'>
+            Já existe um turno registrado para esta unidade, data e turno. Registrar de novo <strong>substitui</strong> os
+            números salvos (produção, qualidade e custos) pelos deste formulário. Esta ação não pode ser desfeita.
+          </p>
+          <p className='text-muted-foreground'>Para manter o turno salvo, clique em <strong>Voltar</strong>.</p>
         </div>
       </Modal>
     </div>
