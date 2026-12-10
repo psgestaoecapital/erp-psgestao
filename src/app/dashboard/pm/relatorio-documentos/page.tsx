@@ -123,6 +123,19 @@ export default function RelatorioDocumentosPage() {
       subtitulo="Fees e orçamentos. Valor do documento comercial e, ao lado, o realizado da GE (faturado e recebido) — só leitura."
       acaoPrincipal={acoes}
     >
+      {/* tela 102 · req a2f624a1 — fronteira P&M × GE no Relatório de documentos (mesmo padrão de #8214/#8223/#8233):
+          os valores de fee/orçamento são do DOCUMENTO COMERCIAL (P&M); o realizado (faturado/recebido) é LEITURA
+          do financeiro da GE. Nenhum número muda nem o dinheiro se move aqui. RD-106: tinta do token sobre a
+          superfície, sem hex, sem emoji. RD-95: "?" com texto do banco. */}
+      <div className="print:hidden" style={{ margin: "0 0 var(--ps-space-3)", border: "1px solid var(--ps-borda)", borderLeft: "3px solid var(--ps-destaque)", borderRadius: "var(--ps-raio-cartao)", background: "var(--ps-superficie)", padding: "10px 12px" }}>
+        <div className="inline-flex items-center" style={{ fontSize: "var(--ps-fs-sm)", fontWeight: 700, color: "var(--ps-texto)", marginBottom: 2 }}>
+          O documento é da P&M; o faturado/recebido é da GE<AjudaCampo chave="pm.relatorio_documentos.fronteira_ge" />
+        </div>
+        <div style={{ fontSize: "var(--ps-fs-xs)", color: TEXTM }}>
+          Os valores de <strong>fee</strong> e <strong>orçamento</strong> vêm do <strong>documento comercial</strong> aqui na P&amp;M. As colunas de <strong>realizado</strong> (faturado e recebido) são <strong>leitura</strong> do financeiro da <strong>Gestão Empresarial</strong>, pelo vínculo do evento/documento. Esta tela <strong>não fatura nem baixa nada</strong> — faturar e dar baixa é na GE.
+        </div>
+      </div>
+
       {config && (
         <div className="print:hidden" style={{ borderRadius: "var(--ps-raio-cartao)", border: "1px solid var(--ps-borda)", background: "var(--ps-superficie)", padding: 16, marginBottom: "var(--ps-space-3)" }}>
           <p className="flex items-center" style={{ marginBottom: 8, fontSize: "var(--ps-fs-xs)", color: TEXTM }}>Escolha até {MAX_COLUNAS} colunas ({colunas.length} marcadas).<AjudaCampo chave="pm.relatorio_documentos.colunas" /></p>
