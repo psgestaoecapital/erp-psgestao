@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { FreqGravidadePainel } from './FreqGravidadePainel'
 import { NotaMaturidadePainel } from './NotaMaturidadePainel'
 import { IndicadoresAntecedentesPainel } from './IndicadoresAntecedentesPainel'
 
@@ -262,6 +263,7 @@ export default function CockpitSstPage() {
             </div>
           </>
         )}
+        {alvo ? <FreqGravidadePainel empresaId={alvo} /> : null}
 
         {alvo && <NotaMaturidadePainel empresaId={alvo} />}
 

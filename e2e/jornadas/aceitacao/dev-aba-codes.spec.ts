@@ -1,8 +1,9 @@
-// Central de Desenvolvimento · aba "Codes" em tempo real (CEO 07/10 14:30). Migration 20261007200060 · @pos-migration.
-//   1) usuário de cliente (o robô: fora de ps_equipe_acesso — o users.role não conta) é RECUSADO — 0 linhas pela REST e a aba
-//      mostra "Acesso restrito à equipe PS";
-//   2) equipe PS: a aba carrega e um evento NOVO em erp_dev_entrega aparece sem recarregar (Realtime com RLS);
-//   3) o script do workflow registrar-entrega grava "publicada" quando uma PR é mergeada (idempotente no re-run).
+// Central de Desenvolvimento · aba "Codes" REMOVIDA (CEO 10/12). Migration 20261007200060 · @pos-migration.
+//   1) usuário de cliente (o robô: fora de ps_equipe_acesso — o users.role não conta) é RECUSADO nos dados (0 linhas pela
+//      REST com RLS) e a rota antiga /dashboard/dev/codes redireciona para a Central (/dashboard/dev);
+//   2) equipe PS: a rota antiga redireciona para a Central e o painel "Ao vivo" aparece (a aba Codes não existe mais);
+//   3) o script do workflow registrar-entrega grava "publicada" quando uma PR é mergeada (idempotente no re-run) — o
+//      registro em erp_dev_entrega NÃO mudou com a remoção da aba.
 // 2 e 3 só no BANCO DE TESTES: para provar como equipe PS o robô entra em ps_equipe_acesso durante o teste (e sai no
 // fim) — isso nunca é feito na produção; lá roda só o 1 (o 2 e o 3 ficam com a aceitação da main, no banco de testes).
 import { spawnSync } from 'node:child_process'
@@ -26,12 +27,12 @@ async function comoRobo<T>(tabela: string, query: string): Promise<{ status: num
   return { status: r.status, linhas: r.ok ? ((await r.json()) as T[]) : [] }
 }
 
-test.describe('Central de Desenvolvimento · aba Codes', () => {
+test.describe('Central de Desenvolvimento · aba Codes removida (rota redireciona)', () => {
   test.afterEach(async ({}, testInfo) => {
     await registrarJornada('aceitacao-dev-aba-codes', testInfo.status === testInfo.expectedStatus ? 'verde' : 'vermelho', testInfo.title)
   })
 
-  test('usuário de cliente é recusado: não lê os dados e a aba mostra acesso restrito', { tag: '@pos-migration' }, async ({ page }) => {
+  test('usuário de cliente é recusado nos dados e a rota /codes redireciona para a Central', { tag: '@pos-migration' }, async ({ page }) => {
     // equipe PS = SOMENTE ps_equipe_acesso ativo (o users.role não conta: usuário de cliente pode ter adm/acesso_total)
     const naEquipe = await dbSelect<{ user_id: string }>('ps_equipe_acesso', `user_id=eq.${ROBO}&ativo=eq.true&select=user_id`)
     test.skip(naEquipe.length > 0, 'o robô está na equipe PS neste banco (outro teste em andamento): não serve de usuário de cliente')
@@ -46,10 +47,11 @@ test.describe('Central de Desenvolvimento · aba Codes', () => {
     const msg = await comoRobo('erp_agente_mensagem', 'select=id,assunto&limit=5')
     expect(msg.linhas, 'caixa dos agentes: nenhuma linha para o cliente').toEqual([])
 
+    // a rota antiga da aba Codes redireciona para a Central (/dashboard/dev); a aba Codes não existe mais
     await page.goto('/dashboard/dev/codes')
     await aguardarConteudo(page)
-    await expect(page.getByTestId('codes-acesso-negado'), 'a aba recusa o usuário de cliente').toBeVisible({ timeout: 20000 })
-    await expect(page.getByTestId('codes-painel')).toHaveCount(0)
+    expect(page.url(), 'a rota /dashboard/dev/codes redireciona para a Central').not.toMatch(/\/dashboard\/dev\/codes/)
+    await expect(page.getByTestId('codes-painel'), 'a aba Codes não existe mais').toHaveCount(0)
   })
 
   test.describe('como equipe PS (só no banco de testes)', () => {
@@ -64,32 +66,13 @@ test.describe('Central de Desenvolvimento · aba Codes', () => {
       if (entrouNaEquipe) await dbDelete('ps_equipe_acesso', `user_id=eq.${ROBO}`)
     })
 
-    test('a aba carrega e um evento novo aparece sem recarregar', { tag: '@pos-migration' }, async ({ page }) => {
+    test('a rota /codes redireciona e a equipe PS vê o painel "Ao vivo"', { tag: '@pos-migration' }, async ({ page }) => {
       test.skip(PRODUCAO, 'na produção o robô não é promovido à equipe PS — prova no banco de testes (aceitação da main)')
       await page.goto('/dashboard/dev/codes')
       await aguardarConteudo(page)
-      await expect(page.getByTestId('codes-painel'), 'a equipe PS vê a aba').toBeVisible({ timeout: 20000 })
-      for (const c of ['gilberto-desenv', 'gilberto-chamados', 'gilberto-produto', 'jordana-code', 'rodrigo-code', 'gilberto-revisor', 'eng-chefe-auto']) {
-        await expect(page.getByTestId(`card-code-${c}`)).toBeVisible()
-      }
-      await expect(page.getByTestId('codes-faixa')).toBeVisible()
-      await expect(page.getByTestId('codes-atualizado'), 'assinou o Realtime').toContainText('(ao vivo)', { timeout: 20000 })
-
-      // "Pronto e validado por vertical" (CEO 22/11): o gráfico de LINHAS NOVO e a tabela "Qual priorizar", logo abaixo
-      // do gráfico de colunas de qualidade (que continua existindo — a linha não o substitui).
-      await expect(page.getByTestId('codes-qualidade-vertical'), 'o gráfico de colunas segue existindo').toBeVisible()
-      const validado = page.getByTestId('codes-progresso-validado')
-      await validado.scrollIntoViewIfNeeded()
-      await expect(validado, 'o gráfico de linhas validado aparece').toBeVisible({ timeout: 20000 })
-      await expect(validado.getByRole('button', { name: 'Essenciais' }), 'toggle Essenciais/Todos').toBeVisible()
-      await expect(page.getByTestId('codes-progresso-priorizar'), 'a tabela "Qual priorizar"').toBeVisible()
-
-      // evento novo gravado DEPOIS da tela aberta: tem de aparecer sozinho, sem page.reload()
-      await dbInsert('erp_dev_entrega', { pr_numero: PR_TESTE, titulo: `Aceitação aba Codes ${RUN}`, code: 'gilberto-desenv', evento: 'publicada',
-        via: 'rapida', sha: RUN, url: null, ocorrido_em: new Date().toISOString() })
-      await expect(page.getByTestId('card-entregue-gilberto-desenv').getByTestId(`entrega-${PR_TESTE}`),
-        'a entrega nova aparece no cartão sem recarregar').toBeVisible({ timeout: 20000 })
-      await expect(page.getByTestId(`linha-tempo-${PR_TESTE}`), 'e na linha do tempo do dia').toContainText('gilberto-desenv')
+      expect(page.url(), 'a rota antiga redireciona para a Central').not.toMatch(/\/dashboard\/dev\/codes/)
+      await expect(page.getByTestId('tv-central'), 'a equipe PS vê o painel ao vivo da Central').toBeVisible({ timeout: 20000 })
+      await expect(page.getByTestId('codes-painel'), 'a aba Codes não existe mais').toHaveCount(0)
     })
 
     test('o workflow grava "publicada" quando a PR é mergeada', { tag: '@pos-migration' }, async () => {
