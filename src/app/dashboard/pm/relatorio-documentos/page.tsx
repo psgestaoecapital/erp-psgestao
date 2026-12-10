@@ -13,7 +13,7 @@ import EmpresaNaoResolvida from "@/components/pm/EmpresaNaoResolvida";
 import { PaginaPremium } from "@/components/comum/PaginaPremium";
 import { exportarPDF, type Coluna } from "@/lib/export/relatorioLista";
 import { erroAmigavel } from "@/lib/erroAmigavel";
-import { COLUNAS, MAX_COLUNAS, colunasValidas, deContrato, dePropostas, filtrarDocs, linhasCsv, totais, type Documento, type FiltroDoc } from "@/lib/pm/relatorioDocumentos";
+import { COLUNAS, MAX_COLUNAS, alinhamentoColuna, colunasValidas, deContrato, dePropostas, filtrarDocs, linhasCsv, totais, valorCelula, type Documento, type FiltroDoc } from "@/lib/pm/relatorioDocumentos";
 
 const CHAVE = "pm-relatorio-documentos-colunas";
 const TEXTM = "var(--ps-texto-suave)";
@@ -48,8 +48,8 @@ export default function RelatorioDocumentosPage() {
     setCarregando(true); setErro(null);
     void (async () => {
       const [c, p, cl, eq] = await Promise.all([
-        supabase.from("agency_contratos").select("id, tipo, fee_mensal, valor_projeto, status, data_inicio, data_fim, cliente_id, responsavel_id").eq("company_id", empresa).limit(5000),
-        supabase.from("agency_propostas").select("id, numero, titulo, cliente_id, valor_total, desconto, valor_final, status, created_at, validade_proposta, responsavel_id").eq("company_id", empresa).is("deleted_at", null).limit(5000),
+        supabase.from("agency_contratos").select("id, tipo, fee_mensal, valor_projeto, status, data_inicio, data_fim, cliente_id, responsavel_id, criado_em, numero_parcelas, dia_vencimento, observacoes").eq("company_id", empresa).limit(5000),
+        supabase.from("agency_propostas").select("id, numero, titulo, cliente_id, valor_total, desconto, valor_final, status, created_at, validade_proposta, responsavel_id, condicao_pagamento, prazo_execucao, data_envio, data_aprovacao, observacoes").eq("company_id", empresa).is("deleted_at", null).limit(5000),
         supabase.from("agency_clientes").select("id, nome, nome_fantasia").eq("company_id", empresa).limit(2000),
         supabase.from("agency_equipe").select("user_id, nome").eq("company_id", empresa).limit(500),
       ]);
@@ -66,13 +66,8 @@ export default function RelatorioDocumentosPage() {
   const vis = useMemo(() => filtrarDocs(docs, filtro), [docs, filtro]);
   const t = useMemo(() => totais(vis), [vis]);
   const cols = colunas.map((k) => COLUNAS.find((c) => c.chave === k)!);
-  const celula = (d: Documento, k: string) => {
-    if (k === "cliente") return clientes[d.cliente_id ?? ""] ?? "—";
-    if (k === "responsavel") return responsaveis[d.responsavel_id ?? ""] ?? "—";
-    if (k === "tipo") return d.tipo === "fee" ? "Fee" : "Orçamento";
-    const v = d[k as keyof Documento];
-    return k === "valor" || k === "desconto" || k === "valor_a_faturar" ? brl(v as number | null) : v === null || v === undefined || v === "" ? "—" : String(v);
-  };
+  const nomes = { clientes, responsaveis };
+  const celula = (d: Documento, k: string) => valorCelula(d, k, nomes);
   const baixarExcel = () => {
     const blob = new Blob(["﻿" + linhasCsv(vis, colunas, { clientes, responsaveis })], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "relatorio-documentos.csv"; a.click(); URL.revokeObjectURL(a.href);
@@ -87,7 +82,7 @@ export default function RelatorioDocumentosPage() {
       const colunasPdf: Coluna<Documento>[] = cols.map((c) => ({
         header: c.rotulo,
         get: (d: Documento) => celula(d, c.chave as string),
-        align: (c.chave === "valor" || c.chave === "desconto" || c.chave === "valor_a_faturar" ? "right" : "left") as "left" | "right",
+        align: alinhamentoColuna(c.chave as string),
       }));
       await exportarPDF({
         titulo: "Relatório de Documentos",
@@ -158,8 +153,8 @@ export default function RelatorioDocumentosPage() {
       ) : (
         <div style={{ overflowX: "auto", borderRadius: "var(--ps-raio-cartao)", border: "1px solid var(--ps-borda)", background: "var(--ps-superficie)" }}>
           <table style={{ width: "100%", textAlign: "left", fontSize: "var(--ps-fs-sm)", color: "var(--ps-texto)", borderCollapse: "collapse" }}>
-            <thead><tr style={{ borderBottom: "1px solid var(--ps-borda)" }}>{cols.map((c) => <th key={c.chave} style={{ padding: "8px 12px", fontSize: "var(--ps-fs-xs)", textTransform: "uppercase", letterSpacing: "0.04em", color: TEXTM }}>{c.rotulo}</th>)}</tr></thead>
-            <tbody>{vis.map((d) => <tr key={d.tipo + d.id} style={{ borderBottom: "1px solid var(--ps-borda)" }}>{cols.map((c) => <td key={c.chave} style={{ padding: "8px 12px" }}>{celula(d, c.chave as string)}</td>)}</tr>)}</tbody>
+            <thead><tr style={{ borderBottom: "1px solid var(--ps-borda)" }}>{cols.map((c) => <th key={c.chave} style={{ padding: "8px 12px", fontSize: "var(--ps-fs-xs)", textTransform: "uppercase", letterSpacing: "0.04em", color: TEXTM, textAlign: alinhamentoColuna(c.chave as string), whiteSpace: "nowrap" }}>{c.rotulo}</th>)}</tr></thead>
+            <tbody>{vis.map((d) => <tr key={d.tipo + d.id} style={{ borderBottom: "1px solid var(--ps-borda)" }}>{cols.map((c) => <td key={c.chave} style={{ padding: "8px 12px", textAlign: alinhamentoColuna(c.chave as string), whiteSpace: "nowrap" }}>{celula(d, c.chave as string)}</td>)}</tr>)}</tbody>
           </table>
         </div>
       )}

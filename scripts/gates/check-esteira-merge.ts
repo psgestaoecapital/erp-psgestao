@@ -43,8 +43,11 @@ ok(/GH_TOKEN: \$\{\{ secrets\.FILA_MERGE_TOKEN \}\}/.test(fila) && !/GH_TOKEN: \
 // eventos e o backlog parava. Mantém todos os gatilhos de evento e adiciona um cron por minutos que varre o backlog.
 // A CADÊNCIA EXATA é decisão do CEO e muda (15 min no CEO 10/10 → 5 min no CEO 05/12 "P0 cadência"): o gate exige que
 // EXISTA um tick periódico por minutos (*/N), sem fixar N, para não ficar stale e derrubar a main a cada ajuste de ritmo.
-ok(/cron: '\*\/\d+ \* \* \* \*'/.test(fila) && /pull_request_target:/.test(fila) && /workflow_run:/.test(fila) && /workflow_dispatch:/.test(fila),
-  'fila: tick periódico (cron por minutos) + todos os gatilhos de evento mantidos')
+// FRENTE C (09/12): o pull_request_target saiu (o GitHub o bloqueia por padrão em repo público desde 02/12/2026 — 100%
+// startup_failure); o evento "PR ficou pronta" passou a vir do build-pr verde (workflow_run). Gate: check-fila-se-reacorda.
+ok(/cron: '\*\/\d+ \* \* \* \*'/.test(fila) && /workflow_run:/.test(fila) && /'Build da PR \(compilação\)'/.test(fila) && /workflow_dispatch:/.test(fila)
+  && /issue_comment:/.test(fila) && /push:\s*\n\s*branches: \[main\]/.test(fila),
+  'fila: tick periódico (cron por minutos) + gatilhos de evento (comentário, push na main, deploy/@pos, build-pr verde, dispatch)')
 ok(/group: fila-merge/.test(fila) && /cancel-in-progress: false/.test(fila), 'fila: uma rodada por vez')
 ok(/ref: main/.test(fila), 'fila: roda o código da main (o da PR nunca é executado)')
 ok(/merge_method=squash -f sha="\$sha"/.test(sh), 'fila: merge squash travado no SHA conferido')

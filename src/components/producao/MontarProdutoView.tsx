@@ -73,6 +73,8 @@ export function MontarProdutoView() {
   const [copiarDe, setCopiarDe] = useState('')
   const [outraOrigem, setOutraOrigem] = useState('')
   const [buscaOrigem, setBuscaOrigem] = useState<Busca | null>(null)
+  // RD-98: excluir pede confirmação antes de gravar (nunca apaga direto). Incluir/editar já confirmam pelo "Salvar passo".
+  const [confirmar, setConfirmar] = useState<{ titulo: string; descricao: string; rotulo: string; exec: () => Promise<void> } | null>(null)
 
   // plantas da empresa (tabela pequena, uma linha por planta)
   useEffect(() => {
@@ -357,7 +359,7 @@ export function MontarProdutoView() {
                         </select>
                       </Campo>
                       <span style={{ display: 'inline-flex', alignItems: 'center' }}>
-                        <button type="button" style={icone} title="Tirar esta origem do produto" aria-label="Tirar esta origem do produto" onClick={() => void removerOrigem(o)} data-testid={`montar-origem-remover-${o.codigo}`}><Trash2 size={15} /></button>
+                        <button type="button" style={icone} title="Tirar esta origem do produto" aria-label="Tirar esta origem do produto" onClick={() => setConfirmar({ titulo: `Tirar a origem ${o.codigo} deste produto?`, descricao: 'A origem sai deste produto; os passos comuns continuam na origem. Esta ação não pode ser desfeita.', rotulo: 'Tirar origem', exec: () => removerOrigem(o) })} data-testid={`montar-origem-remover-${o.codigo}`}><Trash2 size={15} /></button>
                         <Aj k="producao.montar.origem_remover" />
                       </span>
                     </div>
@@ -413,12 +415,12 @@ export function MontarProdutoView() {
 
                 <ListaPassos titulo="Comuns à origem" sub="Cadastrados uma vez e reaproveitados por todos os cortes desta origem." chave="producao.montar.comum"
                   passos={origem.comuns} custo={custoDoPasso} cargos={dados.cargos} maisCaroId={maisCaro?.id ?? null}
-                  onEditar={abrirEdicao} onExcluir={(p) => void excluirPasso(p)} onMover={(de, para) => void reordenar(origem.comuns, de, para)}
+                  onEditar={abrirEdicao} onExcluir={(p) => setConfirmar({ titulo: `Excluir o passo "${p.nome}"?`, descricao: 'O passo sai desta origem; os tempos medidos ligados a ele deixam de contar. Esta ação não pode ser desfeita.', rotulo: 'Excluir passo', exec: () => excluirPasso(p) })} onMover={(de, para) => void reordenar(origem.comuns, de, para)}
                   onNovo={() => abrirNovo(true)} testid="montar-comuns" />
                 <div style={{ height: 14 }} />
                 <ListaPassos titulo={`Próprios de ${dados.produto.nome}`} sub="Só deste produto, nesta origem." chave="producao.montar.proprio"
                   passos={origem.proprios} custo={custoDoPasso} cargos={dados.cargos} maisCaroId={maisCaro?.id ?? null}
-                  onEditar={abrirEdicao} onExcluir={(p) => void excluirPasso(p)} onMover={(de, para) => void reordenar(origem.proprios, de, para)}
+                  onEditar={abrirEdicao} onExcluir={(p) => setConfirmar({ titulo: `Excluir o passo "${p.nome}"?`, descricao: 'O passo sai desta origem; os tempos medidos ligados a ele deixam de contar. Esta ação não pode ser desfeita.', rotulo: 'Excluir passo', exec: () => excluirPasso(p) })} onMover={(de, para) => void reordenar(origem.proprios, de, para)}
                   onNovo={() => abrirNovo(false)} testid="montar-proprios" />
 
                 {form && (
@@ -547,8 +549,35 @@ export function MontarProdutoView() {
           </aside>
         </div>
       )}
+      {confirmar && (
+        <ConfirmarExclusao titulo={confirmar.titulo} descricao={confirmar.descricao} rotulo={confirmar.rotulo} ocupado={ocupado}
+          onConfirmar={async () => { await confirmar.exec(); setConfirmar(null) }} onFechar={() => setConfirmar(null)} />
+      )}
       <style>{`@media (max-width: 900px) { .ps-montar-grade { grid-template-columns: minmax(0, 1fr) !important; } }`}</style>
     </PaginaPremium>
+  )
+}
+
+// RD-98 · modal de confirmação de exclusão (nunca window.confirm; só tokens --ps-*, ícone lucide, sem emoji nem hex — RD-106).
+function ConfirmarExclusao({ titulo, descricao, rotulo, ocupado, onConfirmar, onFechar }: {
+  titulo: string; descricao: string; rotulo: string; ocupado: boolean; onConfirmar: () => void; onFechar: () => void
+}) {
+  return (
+    <div onClick={onFechar} role="dialog" aria-modal="true" aria-label={titulo} data-testid="montar-excluir-modal"
+      style={{ position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-estrutura) 55%, transparent)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 12 }}>
+      <div onClick={(e) => e.stopPropagation()}
+        style={{ background: SUP, border: `1px solid ${LINHA}`, borderRadius: 'var(--ps-raio-cartao, 12px)', width: '100%', maxWidth: 420, padding: 18, color: TXT }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+          <span style={{ display: 'inline-flex', width: 34, height: 34, borderRadius: 999, background: VERM_BG, color: VERM, alignItems: 'center', justifyContent: 'center', flex: '0 0 auto' }}><Trash2 size={17} /></span>
+          <h2 style={{ fontSize: FS.base, fontWeight: 700, margin: 0 }}>{titulo}</h2>
+        </div>
+        <p style={{ fontSize: FS.sm, color: SUAVE, lineHeight: 1.5, margin: '0 0 14px' }}>{descricao}</p>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+          <button type="button" style={btn(false)} disabled={ocupado} onClick={onFechar} data-testid="montar-excluir-voltar">Voltar</button>
+          <button type="button" style={{ ...btn(true), background: VERM }} disabled={ocupado} onClick={onConfirmar} data-testid="montar-excluir-confirmar">{ocupado ? 'Excluindo…' : rotulo}</button>
+        </div>
+      </div>
+    </div>
   )
 }
 

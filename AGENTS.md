@@ -246,6 +246,13 @@ Depois do merge: veredito `@pos-migration`, Gold nas telas tocadas e prova leve 
   `main` está liberada; se não teve, o gate (a fila de merge) re-roda o run cancelado e espera. Vermelho é só `failure`.
 - **(b) PR SEM migration não espera o `@pos-migration`** nem o `deploy-migrations`: exige gates + build/Vercel + aceitação
   (preview) verdes. A condição (3) da RD-94 vale só para PR **com** arquivo em `supabase/migrations/`.
+  **O `@pos` NÃO roda a suíte em commit SEM migration (Eng. Chefe 09/12):** o `deploy-migrations` — e, com ele, o
+  `aceitacao-pos-migration` — dispara em TODO push na `main` (inclusive commit sem migration), e cada `@pos` ocupa a raia
+  `demo-e2e` ~20 min, segurando as críticas atrás. O job `julgar` (sem `concurrency`, não entra na raia) decide ANTES:
+  se a ÚLTIMA migration do histórico do commit JÁ teve um `@pos` VERDE (mesmo critério `pos_verde_da_ult_mig` da #8304),
+  não há migration nova desde o último veredito → `rodar=0` e o `producao` é pulado. Só `success` conta; qualquer dúvida
+  ou erro → `rodar=1` (suíte completa, conservador). Efeito aceito: ao pular, o `fn_dev_main_teste_set` não grava e o
+  próximo `@pos` real pega o diff maior. `scripts/merge/pos-julgar.sh`; gate `scripts/gates/check-pos-sem-migration-rapido.ts`.
 - **(c) A autorização vale pelo CONTEÚDO, não pelo SHA.** O `gilberto-revisor` autoriza com
   `MERGE AUTORIZADO #NNNN — gilberto-revisor · patch-id <40 hex>`, onde o patch-id sai de `scripts/merge/patch-id.sh NNNN`
   (diff da PR contra o merge-base com a `main`). Atualizar com a `main` mantém o patch-id e a autorização; mudar o código
@@ -291,6 +298,22 @@ Depois do merge: veredito `@pos-migration`, Gold nas telas tocadas e prova leve 
   migration continuam valendo. O classificador de conteúdo não re-rotula hub como revisada. A qualidade de tela (RD-95 "?"
   é gate) segue cobrada; o que o hub dispensa é o **revisor** (RD-96/no-copy, julgamento humano) e a **serialização de
   crítica** — reauditados pelo PDCA depois. No script: `n_hub`. Gate: `scripts/gates/check-fila-hub-expressa.ts`.
+  **FRENTE D — LOTE DE ATÉ 3 CRÍTICAS (CEO 08/12 21:59, caixa 34644ae5) — LIGADA pelo código em 09/12 18:09 (decisão do
+  CEO, opção A): o `fila-merge.yml` passa `vars.LOTE_CRITICAS_ATIVO || '1'`; a variável do repositório é o interruptor
+  de DESLIGAR (`LOTE_CRITICAS_ATIVO=0` volta ao comportamento anterior). Fora do workflow (gates, local) o padrão do
+  script segue 0.** Ligada: o SOLO deixa de ser por categoria e passa a ser pelo que a migration FAZ
+  (`scripts/merge/critica-solo-lote.ts`): **(1)** escreve em dado real — INSERT/UPDATE/DELETE/MERGE/TRUNCATE executado na
+  migration (nível superior ou bloco DO; `SELECT`/`PERFORM` de função de correção conta) fora de tabela criada na própria
+  migration, de catálogo global sem dono (lista conferida no banco) e de guarda `is_demo`/`b0700000-`; **(2)** remove ou
+  muda estrutura — DROP TABLE/VIEW/TYPE/COLUMN, DROP FUNCTION/POLICY/TRIGGER/CONSTRAINT **sem recriar o mesmo nome**,
+  ALTER COLUMN TYPE, RENAME. Dúvida (vazia, ilegível, EXECUTE dinâmico que não seja DDL aditiva) → SOLO; `conserto-main`
+  segue SOLO pela etiqueta; `so-demo` continua valendo. O resto da crítica (CREATE OR REPLACE FUNCTION, tabela/coluna/
+  índice/policy nova, GRANT/REVOKE, seed de catálogo/DEMO) vai em lote de até **`LOTE_CRITICAS_MAX` (5 — CEO 09/12 18:11; era 3; o `LOTE_MIG_MAX` 6 não corta abaixo)** por `@pos`
+  (suíte completa: migration crítica → escopo full). `@pos` do lote VERMELHO → **bisseção automática sem mexer na main**
+  (`scripts/merge/bissecao-lote.ts`: revert de PR com migration apagaria o arquivo e quebraria o deploy-migrations): isola
+  a culpada cruzando os specs que falharam com a área (arquivos + SQL) de cada PR do lote desde o último `@pos` verde, ou
+  devolve o plano em metades (pior caso **3 rodadas de `@pos`** com 5 = ceil(log2 5)); a fila comenta 1× por run e manda tarefa ao `gilberto-esteira`; as críticas continuam
+  seguras até o verde. Desligada = comportamento de hoje. Gate: `scripts/gates/check-fila-lote-criticas-d.ts`.
   **ESCALA NO ADITIVO, CAUTELA NO CRÍTICO (CEO 23/10):** a serialização de migration é em 2 níveis.
   `deploy-migrations` da `main` não-verde segura **TODAS** as migrations (não dá para aplicar nada). O `@pos-migration` de
   uma migration **CRÍTICA** (via revisada) em andamento/vermelho segura só as **OUTRAS CRÍTICAS** — a migration **ADITIVA**
@@ -313,6 +336,39 @@ Depois do merge: veredito `@pos-migration`, Gold nas telas tocadas e prova leve 
   rodada segue para as próximas (PRs sem migration publicam em lote na mesma rodada, até `LOTE_MAX`; migration = 1 por
   rodada). Só a PR com migration que espera a **main** (deploy ou `@pos-migration` da anterior) segura as outras com
   migration; esperar os próprios checks não segura ninguém (07/10). Gate: `scripts/gates/check-fila-sem-bloqueio.ts` (roda os cenários contra um `gh` simulado).
+  **Só a cabeça ganha commit (conserto-esteira, Eng. Chefe 09/12):** todo commit que a fila cria num ramo de PR
+  (update-branch OU renumeração de migration) dispara a CI inteira da PR. Numa rodada (09/12 17:04Z) a fila renumerou 22
+  PRs e atualizou 6 → 112 runs de CI de uma vez, fila e deploy QUEUED esperando runner. Agora: update-branch e renumeração
+  gastam a MESMA vaga (`ATUALIZA_NA_VEZ`, padrão **2**, nunca acima do `LOTE_MAX`); PR da cabeça com checks rodando (nas
+  duas vias) ocupa vaga; `mergeable=null` (GitHub ainda calculando) é relido antes de atualizar; PR com migration que ainda
+  vai esperar a main (deploy/@pos) não é atualizada até a main liberar. Nos workflows de PR: `concurrency` por PR com
+  `cancel-in-progress` (exceto os que escrevem estado: fila-merge, registrar-entrega, aceitacao-etiqueta);
+  `check_fn_guards` só com migration e `check_menu` só com `src/app` (filtro `paths`); `check_migrations` (exigido pelo
+  NOME no ruleset) nunca some — um passo lê o diff e sai verde em segundos ("nada a checar"), dúvida → roda inteiro.
+  Gates: `check-fila-cabeca-sem-rajada.ts`, `check-esteira-ci-por-pr.ts`.
+  **Fila que se reacorda / sem pull_request_target (FRENTE C, Eng. Chefe 09/12):** desde 02/12/2026 o GitHub BLOQUEIA o
+  `pull_request_target` por padrão em repositório público (changelog de 02/11/2026) — todo run desse evento vira
+  `startup_failure` (≥1000 em 24 h, 511 só da fila). A fila não usa mais esse gatilho: acorda pelo **build-pr VERDE**
+  (`workflow_run`; 738 builds verdes em 24 h, 08–09/12), com o job `prefiltro` — PRÓPRIO, FORA da concorrência da fila
+  (1–2 chamadas, `scripts/merge/fila-prefiltro.sh`): só deixa a rodada seguir se ESSA PR é Ready, sem `nao-publicar`, e
+  via rápida ou já autorizada; o descarte vira job `fila` pulado (não entra no grupo e não toma o lugar da rodada pendente
+  de outra PR); prefiltro pulado ou com falha → a fila roda (fail-open), por autorização (comentário), push na main, deploy/@pos da main e o
+  `schedule */5` (que o GitHub quase não entrega: 1 run em 24 h). No fim de cada rodada, o passo **"Reacordar a fila"**
+  (`scripts/merge/fila-redisparo.sh`) dispara a própria fila (`workflow_dispatch`, debounce 60–90 s, no máximo 1) se a
+  rodada publicou ou não terminou, ainda há PR elegível, não há rodada queued/pending e a cota > 1000. Os outros workflows
+  com `pull_request_target` (etiquetar-revisao, acionar-revisor, registrar-entrega, aceitacao-etiqueta) também estão
+  bloqueados; religar = liberar o evento na política de eventos do Actions do repositório (decisão do CEO). Gate:
+  `check-fila-se-reacorda.ts`.
+  **Rodada < 1 min (FRENTE B, Eng. Chefe 09/12):** a rodada de 09/12 18:52Z levou 454 s (107 de 114 PRs ~3,8 s cada só
+  para concluir "espera o @pos"). Agora: cache ENTRE rodadas (`actions/cache` de `/tmp/fila-cache`, `FILA_CACHE_DIR`) da
+  lista de arquivos e da classificação da migration por head SHA + etiquetas + comentários (qualquer mudança recalcula; só
+  grava crítica=0 ou autorização ok PRESA ao patch-id do comentário do revisor — outro patch-id recalcula); estado da main
+  (deploy/@pos) lido 1× por rodada; revisada sem NENHUM sinal de autorização sai antes das contas caras (mesmo aviso).
+  **A fila NUNCA converte PR em rascunho** (mudar a PR de outro Code é decisão do CEO): PR Ready criada há > 14 dias sem
+  commit do autor nem comentário fora da fila ("parada") só ganha a saída antecipada barata — é avaliada a fundo 1× a cada
+  `FILA_PARADA_REAVALIAR_MIN` (30) min ou a cada EVENTO (commit/etiqueta/comentário na PR, ou mudança no último run do
+  deploy/@pos da main: a autorizada que espera a vez publica assim que a main libera). Nunca saem cedo: conserto-main,
+  legislação (RD-107/RADAR, NR-, eSocial, NF-e, NFS-e, SPED, Reforma no título), FILA_FRENTE. Gate: `check-fila-rodada-rapida.ts`.
   Precisa do segredo `FILA_MERGE_TOKEN` (PAT): merge com o `GITHUB_TOKEN` não dispara o `deploy-migrations`.
   Com a fila, o Code não roda `gh pr merge` à mão para PR que está nela.
   **Esteira contínua (CEO 22/10, com o CEO presente):** a aceitação e2e **NÃO é mais porteiro do merge** — ela é **sempre
