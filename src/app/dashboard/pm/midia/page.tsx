@@ -250,6 +250,19 @@ export default function MidiaPiPage() {
 
   return (
     <PaginaPremium titulo="Mídia (PI)" subtitulo="P&M · pedidos de inserção" ajudaChave="pm.midia.pi" acaoPrincipal={acaoPrincipal}>
+      {/* tela 102 · req 2a8b05d7 — fronteira P&M × GE na Mídia (mesmo padrão de #8214/#8223/#8233/#8349/#8351):
+          o PI é um documento comercial da P&M; o título a pagar (veiculação/comissão) nasce e é quitado na GE.
+          A coluna "Título a pagar (GE)" já é leitura do status real do título. Nenhum número muda nem o dinheiro
+          se move aqui. RD-106: tinta do token sobre a superfície, sem hex, sem emoji. RD-95: "?" com texto do banco. */}
+      <div style={{ margin: "0 0 var(--ps-space-3)", border: "1px solid var(--ps-borda)", borderLeft: "3px solid var(--ps-destaque)", borderRadius: "var(--ps-raio-cartao)", background: "var(--ps-superficie)", padding: "10px 12px" }}>
+        <div className="inline-flex items-center" style={{ fontSize: "var(--ps-fs-sm)", fontWeight: 700, color: "var(--ps-texto)", marginBottom: 2 }}>
+          O PI é da P&amp;M; o título a pagar é da GE<AjudaCampo chave="pm.midia.fronteira_ge" />
+        </div>
+        <div style={{ fontSize: "var(--ps-fs-xs)", color: "var(--ps-texto-suave)" }}>
+          O <strong>pedido de inserção</strong> (veículo, praça, período e valores) é um documento comercial aqui na <strong>P&amp;M</strong>. Ao autorizar o PI, o <strong>título a pagar</strong> da veiculação nasce no financeiro da <strong>Gestão Empresarial</strong>; a coluna <strong>Título a pagar (GE)</strong> é só a <strong>leitura</strong> do status desse título. Esta tela <strong>não paga nem dá baixa</strong> — pagar e baixar é na GE.
+        </div>
+      </div>
+
       {!companyId ? (
         <EstadoVazio
           icone={<Megaphone size={28} strokeWidth={1.5} />}

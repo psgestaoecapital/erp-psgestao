@@ -147,6 +147,9 @@ jobs:
           # Teto do lote de críticas por @pos: 5 (CEO 09/12 18:11; era 3). Bisseção no pior caso: 3 rodadas de @pos
           # (ceil(log2 5)). O LOTE_MIG_MAX (padrão 6) não corta abaixo de 5.
           LOTE_CRITICAS_MAX: ${{ vars.LOTE_CRITICAS_MAX || '5' }}
+          # Prova da migration (#8315): INFORMATIVA até o CEO ligar (2 dias verdes). PROVA_BLOQUEIA=1 na variável do
+          # repositório faz o check "prova" bloquear a fila. Padrão 0 (Eng. Chefe 10/12, conserto-main).
+          PROVA_BLOQUEIA: ${{ vars.PROVA_BLOQUEIA || '0' }}
           # Observabilidade (CEO 10/10): grava "por que cada PR está presa" em erp_esteira_pr_estado (produção, onde a aba
           # /dashboard/dev lê). Ausentes → flush_estado é no-op; a fila nunca quebra por causa disto.
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
