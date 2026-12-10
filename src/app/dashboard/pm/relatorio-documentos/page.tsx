@@ -1,6 +1,6 @@
 "use client";
 // P&M · Relatório de Documentos (fee e orçamento; a PI entra com o PM-L). Só leitura (RLS por empresa); nada é lançado.
-// Colunas configuráveis (máx. 11), lembradas por pessoa neste navegador. Excel (CSV) e PDF (pdf-lib).
+// Colunas configuráveis (até MAX_COLUNAS), lembradas por pessoa neste navegador. Excel (CSV) e PDF (pdf-lib).
 // RD-106 (CEO 28/11): casco PaginaPremium + tokens --ps-* (padrão de tela no banco), sem hex/fonte solta e sem emoji.
 // Code: desenvolvedor_4_g.
 
@@ -13,9 +13,14 @@ import EmpresaNaoResolvida from "@/components/pm/EmpresaNaoResolvida";
 import { PaginaPremium } from "@/components/comum/PaginaPremium";
 import { exportarPDF, type Coluna } from "@/lib/export/relatorioLista";
 import { erroAmigavel } from "@/lib/erroAmigavel";
-import { COLUNAS, MAX_COLUNAS, alinhamentoColuna, colunasValidas, deContrato, dePropostas, filtrarDocs, linhasCsv, totais, valorCelula, type Documento, type FiltroDoc } from "@/lib/pm/relatorioDocumentos";
+import { COLUNAS, MAX_COLUNAS, alinhamentoColuna, aplicarRealizado, colunasValidas, deContrato, dePropostas, filtrarDocs, indexarRealizado, linhasCsv, totais, valorCelula, type Documento, type FiltroDoc, type RealizadoDoc } from "@/lib/pm/relatorioDocumentos";
 
 const CHAVE = "pm-relatorio-documentos-colunas";
+// Colunas com ajuda dedicada (RD-95): as de realizado da GE explicam que é dado financeiro, não o valor do documento.
+const AJUDA_COLUNA: Record<string, string> = {
+  realizado_faturado: "pm.relatorio_documentos.col_realizado_faturado",
+  realizado_recebido: "pm.relatorio_documentos.col_realizado_recebido",
+};
 const TEXTM = "var(--ps-texto-suave)";
 const brl = (n: number | null) => (n === null ? "—" : n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
 const campo: CSSProperties = { borderRadius: "var(--ps-raio-campo)", border: "1px solid var(--ps-borda)", background: "var(--ps-superficie)", padding: "8px", fontSize: "var(--ps-fs-sm)", color: "var(--ps-texto)", minHeight: 40 };
@@ -47,15 +52,20 @@ export default function RelatorioDocumentosPage() {
     let vivo = true;
     setCarregando(true); setErro(null);
     void (async () => {
-      const [c, p, cl, eq] = await Promise.all([
+      const [c, p, cl, eq, rz] = await Promise.all([
         supabase.from("agency_contratos").select("id, tipo, fee_mensal, valor_projeto, status, data_inicio, data_fim, cliente_id, responsavel_id, criado_em, numero_parcelas, dia_vencimento, observacoes").eq("company_id", empresa).limit(5000),
         supabase.from("agency_propostas").select("id, numero, titulo, cliente_id, valor_total, desconto, valor_final, status, created_at, validade_proposta, responsavel_id, condicao_pagamento, prazo_execucao, data_envio, data_aprovacao, observacoes").eq("company_id", empresa).is("deleted_at", null).limit(5000),
         supabase.from("agency_clientes").select("id, nome, nome_fantasia").eq("company_id", empresa).limit(2000),
         supabase.from("agency_equipe").select("user_id, nome").eq("company_id", empresa).limit(500),
+        // REALIZADO lido da GE (fatia 2 · req 1b542419): SÓ LEITURA, guarda de empresa na função. Falha aqui não
+        // derruba a tela — as colunas de realizado só ficam vazias (—).
+        supabase.rpc("fn_pm_documentos_realizado", { p_company_id: empresa }),
       ]);
       if (!vivo) return;
       if (c.error || p.error) { setErro(erroAmigavel(c.error ?? p.error, "Não foi possível carregar os documentos agora. Tente de novo.")); setCarregando(false); return; }
-      setDocs([...(c.data ?? []).map(deContrato), ...(p.data ?? []).map(dePropostas)]);
+      const base = [...(c.data ?? []).map(deContrato), ...(p.data ?? []).map(dePropostas)];
+      const realizado = indexarRealizado((rz.data as { documentos?: RealizadoDoc[] } | null)?.documentos);
+      setDocs(aplicarRealizado(base, realizado));
       setClientes(Object.fromEntries((cl.data ?? []).map((x: { id: string; nome: string; nome_fantasia: string | null }) => [x.id, x.nome_fantasia || x.nome])));
       setResponsaveis(Object.fromEntries((eq.data ?? []).map((x: { user_id: string; nome: string | null }) => [x.user_id, x.nome ?? ""])));
       setCarregando(false);
@@ -110,7 +120,7 @@ export default function RelatorioDocumentosPage() {
   return (
     <PaginaPremium
       titulo="Relatório de Documentos"
-      subtitulo="Fees e orçamentos. Valores do documento comercial; o realizado financeiro fica no Financeiro."
+      subtitulo="Fees e orçamentos. Valor do documento comercial e, ao lado, o realizado da GE (faturado e recebido) — só leitura."
       acaoPrincipal={acoes}
     >
       {config && (
@@ -120,7 +130,7 @@ export default function RelatorioDocumentosPage() {
             {COLUNAS.map((c) => (
               <label key={c.chave} className="flex items-center" style={{ gap: 4, fontSize: "var(--ps-fs-sm)", color: "var(--ps-texto)" }}>
                 <input type="checkbox" checked={colunas.includes(c.chave as string)} onChange={(e) => salvarColunas(e.target.checked ? [...colunas, c.chave as string] : colunas.filter((k) => k !== c.chave))} />
-                {c.rotulo}<AjudaCampo chave="pm.relatorio_documentos.colunas" />
+                {c.rotulo}<AjudaCampo chave={AJUDA_COLUNA[c.chave as string] ?? "pm.relatorio_documentos.colunas"} />
               </label>
             ))}
           </div>
