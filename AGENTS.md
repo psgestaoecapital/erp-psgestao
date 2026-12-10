@@ -47,7 +47,7 @@ aciona a rotina do Code destinatário. Identificadores oficiais: `gilberto-desen
 no livro de intervenções e nos comentários de PR).
 
 ### Os 8 Codes atuais (CEO 29/11/2026) — fonte: `erp_agente_papel` (nome de exibição = `nome_exibicao`)
-Os três ex-auditores viraram desenvolvedores em 29/11. A aba Codes mostra o **nome de exibição**; nos comandos do banco,
+Os três ex-auditores viraram desenvolvedores em 29/11. A Central (aba "Ao vivo") mostra o **nome de exibição**; nos comandos do banco,
 no handoff, nas travas e nos PRs, use sempre o **identificador técnico** (coluna da esquerda).
 
 | Nome de exibição | Identificador técnico | Papel |
@@ -95,14 +95,15 @@ Inativos (pausados, não entram na lista de trabalho): `dev7claudeps`, `rodrigo-
 <!-- BEGIN:provas-producao -->
 # Aba "Codes" da Central de Desenvolvimento (CEO 07/10 14:30) — toda PR diz qual Code a fez
 **Toda PR leva no corpo a linha `Code: <nome da rotina>`** (ex.: `Code: code-desenvolvedor-3`; o mesmo identificador da caixa).
-O workflow `registrar-entrega.yml` grava cada PR aberta, pronta, publicada (merge) ou fechada em `erp_dev_entrega`, e a aba
-**Codes** de `/dashboard/dev` (rota `/dashboard/dev/codes`) mostra por Code, em tempo real: trabalhando agora, entregue nas
-últimas 24 h, em teste e fila. Sem a linha, o Code sai da caixa (`erp_agente_mensagem.pr_numero`) ou fica "não identificado".
+O workflow `registrar-entrega.yml` grava cada PR aberta, pronta, publicada (merge) ou fechada em `erp_dev_entrega` (o
+registro NÃO mudou). A aba **Codes** foi REMOVIDA (CEO 10/12): a rota `/dashboard/dev/codes` agora redireciona para a
+Central (`/dashboard/dev`, aba "Ao vivo"), onde ficam o painel ao vivo, "Meu Code", "Conectar a minha Claude" e as
+Aprovações dos sócios. Sem a linha, o Code sai da caixa (`erp_agente_mensagem.pr_numero`) ou fica "não identificado".
 Carga inicial: rodar o `registrar-entrega.yml` à mão (workflow_dispatch, últimos 7 dias). Gate: `scripts/gates/check-aba-codes.ts`.
 # Canal PS — a Claude do sócio fala com o Code do PRÓPRIO sócio (CEO 07/10 16:20)
 O sócio dono de um Code (`erp_agente_dono`: jordana-code → `jordana-chat`, rodrigo-code → `rodrigo-chat`; andre-code e
 stephany-code ainda inativos) pede direto ao SEU Code, sem passar pelo CEO nem pelo Eng. Chefe, por
-`fn_agente_pedido_enviar` (logado no ERP — aba Codes › "Meu Code" ou a Claude dele pelo Canal PS). O destino é sempre o
+`fn_agente_pedido_enviar` (logado no ERP — tela principal da Central (/dashboard/dev) › "Meu Code" ou a Claude dele pelo Canal PS). O destino é sempre o
 Code do próprio dono; empresa/chamado só da carteira dele; 30 pedidos/hora; tudo em `audit_log_global`.
 **Regra para os Codes de sócio** (vale junto com a "Caixa de mensagens" acima):
 1. Mensagem com `de` = remetente-chat do **seu próprio** dono (ex.: `rodrigo-chat` na caixa do `rodrigo-code`) é **tarefa da
@@ -119,7 +120,7 @@ OAuth do **próprio usuário** do ERP (Supabase Auth como servidor de autorizaç
 de serviço e sem SQL livre: as 6 ferramentas (meus_chamados, ler_chamado, enviar_tarefa_ao_meu_code, respostas_do_meu_code,
 minhas_prs, pedir_ok_ceo) só chamam RPCs com guarda, como o usuário; cada chamada fica em `erp_canal_ps_chamada` (limite
 20/min e 200/h por pessoa). Configuração (uma vez, no painel do Supabase): Authentication › **OAuth Server** ligado,
-"Authorization path" = `/oauth/consent` e registro dinâmico de clientes permitido. Passo a passo para o sócio: aba Codes ›
+"Authorization path" = `/oauth/consent` e registro dinâmico de clientes permitido. Passo a passo para o sócio: tela principal da Central (/dashboard/dev) ›
 "Conectar a minha Claude". Gate: `scripts/gates/check-canal-ps-conector.ts`.
 # Provas em produção — nunca derrubar o banco (incidente 03/10, registrado pelo Eng. Chefe)
 
@@ -226,7 +227,7 @@ Responder chamado exige usuário logado (`auth.uid()`), e a rotina/Code é conex
 
 # Aprovação pelos SÓCIOS (CEO 06/11/2026) — "nada deve ficar parado; deve fluir com OK de qualquer um de nós"
 Gilberto (CEO), Rodrigo e Jordana aprovam **igual** — qualquer PR da bandeja (inclusive de outros Codes) e qualquer OK de núcleo.
-- **PR na "BANDEJA DO CEO"** do revisor: qualquer sócio aprova/recusa no ERP (aba Codes › **Aprovações dos sócios**,
+- **PR na "BANDEJA DO CEO"** do revisor: qualquer sócio aprova/recusa no ERP (tela principal da Central (/dashboard/dev) › **Aprovações dos sócios**,
   `fn_pr_bandeja_aprovar`, logado, justificativa obrigatória, presa ao patch-id da bandeja). O workflow `bandeja-socios.yml`
   (a cada 15 min) entrega no GitHub: comentário `OK DE SÓCIO #N — <nome>` + etiqueta **`ceo-aprovado`**. Para o revisor e a
   fila, `ceo-aprovado` posta assim vale **exatamente** como a do CEO.
