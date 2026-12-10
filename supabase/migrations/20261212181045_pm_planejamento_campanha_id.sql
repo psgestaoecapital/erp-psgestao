@@ -130,21 +130,11 @@ END $function$;
 REVOKE ALL ON FUNCTION public.fn_agency_campanhas_rollup(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_agency_campanhas_rollup(uuid) TO authenticated, service_role;
 
--- 4) Prova RD-38 SÓ-DEMO (is_demo): liga os planejamentos mensais do Café Serra Azul (cliente da DEMO P&M)
--- à campanha agência-wide "Campanha de Verão 2026", para a visão por campanha mostrar a contagem na tela 118.
--- Restrito à empresa DEMO (guarda is_demo + id b0700000-) e a ids b0cafe00- de catálogo DEMO; NÃO toca dado real.
--- Idempotente (só onde campanha_id é nulo). A campanha é agência-wide (cliente_id null), então aceita qualquer cliente.
-UPDATE public.agency_planejamentos p
-   SET campanha_id = 'b0cafe00-0000-4000-a000-000000000c18'
-  FROM public.companies co
- WHERE p.company_id = 'b0700000-0000-4000-a000-000000000002'
-   AND co.id = p.company_id AND co.is_demo = true
-   AND p.cliente_id = '30817fc8-5762-4a33-b5d1-b2206575c416'
-   AND p.excluido_em IS NULL
-   AND p.campanha_id IS NULL
-   AND EXISTS (SELECT 1 FROM public.agency_campanhas ca
-               WHERE ca.id = 'b0cafe00-0000-4000-a000-000000000c18'
-                 AND ca.company_id = p.company_id AND ca.excluido_em IS NULL);
+-- 4) Prova RD-38 SÓ-DEMO: o backfill que liga os planejamentos da DEMO à campanha foi RETIRADO desta
+-- migration (AJUSTES do revisor, rodada 67 · 10/12). Motivo: o UPDATE dispara o gatilho de validação
+-- por linha durante o `supabase db push` (sem sessão de auth) — risco desnecessário de abortar o deploy
+-- (lição da #8246). Esta fatia é só ESTRUTURA (coluna + vínculo + rollup). A ligação dos planejamentos
+-- da DEMO à campanha vai numa PR SÓ-DEMO separada (seed guardada por is_demo), onde já roda com sessão.
 
 -- 5) RD-95: ajuda da nova coluna "planejamentos" na tela 118 (aditiva, idempotente).
 INSERT INTO public.erp_ajuda_campo (rota, chave, grupo, vertical, ordem, rotulo, status, versao, o_que_preencher, para_que_serve, exemplo, erro_comum)
