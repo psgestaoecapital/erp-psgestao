@@ -375,10 +375,13 @@ export default function ManejoPastoPage() {
                     {piquetesOrd.map(pq => <option key={pq.id} value={pq.id}>{pq.nome}</option>)}
                   </select>
                 </label>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  {([['visual', '👁️ Visual'], ['altura_cm', '📏 Altura cm'], ['oferta_ms', '⚖️ Oferta kg/ha']] as const).map(([m, lbl]) => (
-                    <button key={m} onClick={() => setAvalMetodo(m)} style={{ background: avalMetodo === m ? ESP : 'transparent', color: avalMetodo === m ? '#fff' : ESP, border: `1px solid ${LINE}`, borderRadius: 6, padding: '6px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>{lbl}</button>
-                  ))}
+                <div style={{ display: 'grid', gap: 4 }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, color: ESP60 }}>Método da avaliação <AjudaCampo chave="agro.pasto.avaliacao.metodo" /></span>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {([['visual', '👁️ Visual'], ['altura_cm', '📏 Altura cm'], ['oferta_ms', '⚖️ Oferta kg/ha']] as const).map(([m, lbl]) => (
+                      <button key={m} onClick={() => setAvalMetodo(m)} style={{ background: avalMetodo === m ? ESP : 'transparent', color: avalMetodo === m ? '#fff' : ESP, border: `1px solid ${LINE}`, borderRadius: 6, padding: '6px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>{lbl}</button>
+                    ))}
+                  </div>
                 </div>
                 {avalMetodo === 'visual' ? (
                   <div style={{ display: 'flex', gap: 6 }}>
