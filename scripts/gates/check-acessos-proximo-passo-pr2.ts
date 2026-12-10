@@ -1,12 +1,15 @@
 // Gate (CEO 09/12 · Admin › Acessos · PR2 "o sistema diz o próximo passo" — ações).
 // Trava as invariantes de segurança do cancelar convite, corrigir e-mail, link de primeiro acesso e do fix do
 // remover_pessoa. Checagem estática (sem rede/banco): roda no build.
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 
 let falhas = 0
 const ok = (cond: boolean, msg: string) => { if (!cond) { falhas++; console.error('✗', msg) } else console.log('✓', msg) }
 
-const mig = readFileSync('supabase/migrations/20261211120545_acessos_proximo_passo_pr2.sql', 'utf8')
+// acha a migration pelo NOME (não pela versão): a fila renumera a versão sem mudar o conteúdo
+const migNome = readdirSync('supabase/migrations').find((f) => f.endsWith('_acessos_proximo_passo_pr2.sql'))
+if (!migNome) { console.error('✗ migration *_acessos_proximo_passo_pr2.sql não encontrada'); process.exit(1) }
+const mig = readFileSync(`supabase/migrations/${migNome}`, 'utf8')
 
 // 1) toda função nova/recriada é SECURITY DEFINER, guardada por fn_acessos_pode_gerir e sem anon.
 for (const fn of ['fn_acessos_convite_cancelar', 'fn_acessos_convite_corrigir_email', 'fn_acessos_primeiro_acesso_criar', 'fn_acessos_remover_pessoa']) {
