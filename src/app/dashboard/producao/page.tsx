@@ -9,6 +9,7 @@ import { BriefingEditor } from '@/components/pm/BriefingEditor'
 import { BriefingLigado } from '@/components/pm/BriefingLigado'
 import { CopiarJob, JobsParecidos, type ResultadoCopia } from '@/components/pm/CopiarJob'
 import { MarcaDoCliente } from '@/components/pm/MarcaDoCliente'
+import { CamposDoCliente } from '@/components/pm/CamposDoCliente'
 import { StatusBadgePm } from '@/components/pm/StatusBadgePm'
 import { etapaJobPm, etapasJobPm } from '@/lib/pmStatus'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
@@ -696,6 +697,15 @@ function ProducaoPageInner() {
           ) : (
             <p style={hintBox}>💡 Salve o cliente para liberar a aba <b>Marca</b> (kit da marca: tom de voz, cores, fontes, termos e exemplos).</p>
           )}
+          {editId ? (
+            <details style={{ marginTop: 12, border: `1px solid ${BORDA}`, borderRadius: 10, padding: '10px 12px', background: OFFWHITE }}>
+              <summary style={{ cursor: 'pointer', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: DOURADO, display: 'flex', alignItems: 'center', gap: 6 }}>
+                Campos adicionais <span style={{ fontWeight: 400, color: TEXTM }}>— campos personalizados definidos em Configurações</span>
+                <AjudaCampo chave="pm.cliente.campo_adicional" rota="/dashboard/producao" />
+              </summary>
+              <div style={{ marginTop: 10 }}><CamposDoCliente clienteId={editId} /></div>
+            </details>
+          ) : null}
           <div style={actions}>
             <button onClick={() => { setShowForm(null); setEditId(null); setForm({}) }} style={btnGhost}>Cancelar</button>
             <button onClick={saveCliente} style={btnPrimary}>{editId ? 'SALVAR' : 'CRIAR'}</button>
