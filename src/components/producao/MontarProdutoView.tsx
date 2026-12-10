@@ -4,17 +4,20 @@
 // origens (com o rendimento % do histórico, editável) e monta a lista de passos (arrastável). Raia, etapas, postos e a
 // estrutura são criados por trás pelas RPCs fn_prod_montar_* (SECURITY DEFINER, guarda de planta). Resultado imediato:
 // R$/kg estimado de mão de obra por origem (fn__prod_custo_produto), com o passo mais caro e as pendências.
+// Custeio por absorção, fatia 1 (CEO 10/12): cada passo mostra R$/peça e R$/kg da mão de obra e o custo do POSTO (manutenção,
+// depreciação e outros indiretos ÷ horas normais × tempo do passo) — fn_prod_montar_custo_posto / _salvar. Utilidades vêm da
+// tela Utilidades (medição), por isso não são lançadas aqui. Critério: CPC 16 (R1), a confirmar com o contador.
 // Tela cheia (PaginaPremium), só tokens --ps-*, sem emoji, "?" em todo campo, filtro, indicador e ação (RD-95).
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, Copy, GripVertical, LayoutTemplate, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Copy, GripVertical, LayoutTemplate, Pencil, Plus, Search, Trash2, Wrench, X } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import {
-  type Passo, type Origem, type Montagem, type CustoOrigem, type Sugestao, type ModeloPassos, type PassoCusto,
-  fmtTempo, segParaMmss, mmssParaSeg, brl, num, PENDENCIA_TEXTO,
+  type Passo, type Origem, type Montagem, type CustoOrigem, type Sugestao, type ModeloPassos, type PassoCusto, type CustoPosto, type PostoPasso,
+  fmtTempo, segParaMmss, mmssParaSeg, brl, num, porKg, PENDENCIA_TEXTO,
 } from '@/lib/producao/montar'
 
 const ROTA = '/dashboard/produtividade/montar'
@@ -48,6 +51,15 @@ function Campo({ rotulo: r, chave, children, largura }: { rotulo: string; chave:
 const Aj = ({ k }: { k: string }) => <AjudaCampo chave={k} rota={ROTA} />
 
 type Plant = { id: string; nome_planta: string }
+type FormPosto = { passo: Passo; manutencao: string; depreciacao: string; outros: string; horas: string }
+// "1.250,50" → 1250.5; "176,5" → 176.5; "176.5" → 176.5; vazio ou inválido → null
+const numOuNulo = (t: string): number | null => {
+  const x = t.trim()
+  if (!x) return null
+  const v = Number(x.includes(',') ? x.replace(/\./g, '').replace(',', '.') : x)
+  return Number.isFinite(v) ? v : null
+}
+const txtNum = (v: number | null | undefined) => (v == null ? '' : String(v).replace('.', ','))
 type Busca = { cadastro: { id: string; codigo: string; nome: string; papel: string; montado: boolean; origens: number }[]; producao: { codigo: string; descricao: string; registros: number }[] }
 type FormPasso = { id?: string; nome: string; comum: boolean; cargo_id: string; pessoas: string; modo: 'pecas_em_tempo' | 'seg_por_peca'; pecas: string; mmss: string; seg: string; passagem: boolean; recurso: string }
 const FORM_VAZIO: FormPasso = { nome: '', comum: false, cargo_id: '', pessoas: '1', modo: 'seg_por_peca', pecas: '15', mmss: '', seg: '', passagem: false, recurso: '' }
@@ -75,6 +87,8 @@ export function MontarProdutoView() {
   const [buscaOrigem, setBuscaOrigem] = useState<Busca | null>(null)
   // RD-98: excluir pede confirmação antes de gravar (nunca apaga direto). Incluir/editar já confirmam pelo "Salvar passo".
   const [confirmar, setConfirmar] = useState<{ titulo: string; descricao: string; rotulo: string; exec: () => Promise<void> } | null>(null)
+  const [posto, setPosto] = useState<CustoPosto | null>(null)
+  const [formPosto, setFormPosto] = useState<FormPosto | null>(null)
 
   // plantas da empresa (tabela pequena, uma linha por planta)
   useEffect(() => {
@@ -121,10 +135,14 @@ export function MontarProdutoView() {
 
   const carregar = useCallback(async () => {
     if (!empresa || !plantId || !produtoId) { setDados(null); return }
-    const [{ data, error }, sug] = await Promise.all([
+    const [{ data, error }, sug, cp] = await Promise.all([
       supabase.rpc('fn_prod_montar_obter', { p_company_id: empresa, p_plant_id: plantId, p_produto_id: produtoId }),
       supabase.rpc('fn_prod_montar_origens_sugerir', { p_company_id: empresa, p_plant_id: plantId, p_produto_id: produtoId }),
+      supabase.rpc('fn_prod_montar_custo_posto', { p_company_id: empresa, p_plant_id: plantId, p_produto_id: produtoId, p_competencia: null }),
     ])
+    // custo do posto é complementar: se falhar, a tela segue com a mão de obra e mostra "—" nas colunas do posto
+    const cpd = cp.data as CustoPosto | null
+    setPosto(!cp.error && cpd?.ok ? cpd : null)
     if (error) { setErro(erroAmigavel(error, 'Não foi possível carregar o produto.')); return }
     const d = data as Montagem
     if (d && d.ok === false) { setErro(d.erro ?? 'Não foi possível carregar o produto.'); return }
@@ -159,6 +177,12 @@ export function MontarProdutoView() {
     for (const p of custo?.passos ?? []) m.set(p.id, p)
     return m
   }, [custo])
+  const postoDoPasso = useMemo(() => {
+    const m = new Map<string, PostoPasso>()
+    for (const p of posto?.passos ?? []) if (p.comum || !m.has(p.passo_id)) m.set(p.passo_id, p)
+    return m
+  }, [posto])
+  const postoOrigem = useMemo(() => posto?.origens.find((o) => o.origem_produto_id === origemSel) ?? null, [posto, origemSel])
   const maisCaro = useMemo(() => {
     let top: PassoCusto | null = null
     for (const p of custo?.passos ?? []) if ((p.custo_peca ?? 0) > (top?.custo_peca ?? 0)) top = p
@@ -240,6 +264,21 @@ export function MontarProdutoView() {
     const ok = await rodar('fn_prod_montar_copiar', { p_company_id: empresa, p_plant_id: plantId, p_de_produto_id: copiarDe, p_para_produto_id: produtoId },
       'Passos copiados. Ajuste o que for diferente neste produto.', 'Não foi possível copiar os passos.')
     if (ok) setCopiarDe('')
+  }
+  function abrirPosto(p: Passo) {
+    const c = postoDoPasso.get(p.id)
+    setFormPosto({ passo: p, manutencao: txtNum(c?.manutencao_mes), depreciacao: txtNum(c?.depreciacao_mes), outros: txtNum(c?.outros_mes), horas: txtNum(c?.horas_mes) })
+  }
+  async function salvarPosto() {
+    if (!empresa || !plantId || !formPosto) return
+    const m = numOuNulo(formPosto.manutencao), d = numOuNulo(formPosto.depreciacao), o = numOuNulo(formPosto.outros), h = numOuNulo(formPosto.horas)
+    const campos: [string, string, number | null][] = [['manutenção', formPosto.manutencao, m], ['depreciação', formPosto.depreciacao, d], ['outros custos', formPosto.outros, o], ['horas normais', formPosto.horas, h]]
+    const ruim = campos.find(([, txt, v]) => txt.trim() !== '' && v == null)
+    if (ruim) { setErro(`O valor de ${ruim[0]} não é um número. Use só algarismos e vírgula, por exemplo 600 ou 450,50.`); return }
+    const ok = await rodar('fn_prod_montar_custo_posto_salvar', { p_company_id: empresa, p_plant_id: plantId, p_passo_id: formPosto.passo.id,
+      p_manutencao_mes: m, p_depreciacao_mes: d, p_outros_mes: o, p_horas_mes: h },
+      `Custos do posto de "${formPosto.passo.nome}" salvos a partir do 1º dia deste mês.`, 'Não foi possível salvar os custos do posto.')
+    if (ok) setFormPosto(null)
   }
   async function salvarCustoHora(cargoId: string, valor: string) {
     if (!empresa || !plantId) return
@@ -354,7 +393,12 @@ export function MontarProdutoView() {
                           data-testid={`montar-rend-${o.codigo}`} />
                       </Campo>
                       <Campo rotulo="Sala" chave="producao.montar.sala" largura="160px">
+                        {/* Opção neutra: sem ela, quando a origem não tem sala (setor_id null) o value='' não casa
+                            com nenhuma option e o navegador exibe a 1ª sala como se estivesse escolhida, mas o estado
+                            fica vazio — escolher essa 1ª sala não dispara onChange e a troca "não salva sozinha"
+                            (P0 Frioeste 10/12, item C). Com a opção neutra toda escolha de sala salva. */}
                         <select style={campo} value={o.setor_id ?? ''} onChange={(e) => void ajustarOrigem(o, { setor: e.target.value || null })}>
+                          <option value="">Sem sala</option>
                           {dados.setores.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}
                         </select>
                       </Campo>
@@ -414,12 +458,12 @@ export function MontarProdutoView() {
                 {modeloSel && <p style={{ fontSize: FS.xs, color: SUAVE, margin: '0 0 10px' }}>{modelos.find((m) => m.modelo === modeloSel)?.descricao} Só entram os grupos que ainda estão vazios (comuns e/ou próprios).</p>}
 
                 <ListaPassos titulo="Comuns à origem" sub="Cadastrados uma vez e reaproveitados por todos os cortes desta origem." chave="producao.montar.comum"
-                  passos={origem.comuns} custo={custoDoPasso} cargos={dados.cargos} maisCaroId={maisCaro?.id ?? null}
+                  passos={origem.comuns} custo={custoDoPasso} posto={postoDoPasso} kgPeca={dados.kg_peca} onPosto={abrirPosto} cargos={dados.cargos} maisCaroId={maisCaro?.id ?? null}
                   onEditar={abrirEdicao} onExcluir={(p) => setConfirmar({ titulo: `Excluir o passo "${p.nome}"?`, descricao: 'O passo sai desta origem; os tempos medidos ligados a ele deixam de contar. Esta ação não pode ser desfeita.', rotulo: 'Excluir passo', exec: () => excluirPasso(p) })} onMover={(de, para) => void reordenar(origem.comuns, de, para)}
                   onNovo={() => abrirNovo(true)} testid="montar-comuns" />
                 <div style={{ height: 14 }} />
                 <ListaPassos titulo={`Próprios de ${dados.produto.nome}`} sub="Só deste produto, nesta origem." chave="producao.montar.proprio"
-                  passos={origem.proprios} custo={custoDoPasso} cargos={dados.cargos} maisCaroId={maisCaro?.id ?? null}
+                  passos={origem.proprios} custo={custoDoPasso} posto={postoDoPasso} kgPeca={dados.kg_peca} onPosto={abrirPosto} cargos={dados.cargos} maisCaroId={maisCaro?.id ?? null}
                   onEditar={abrirEdicao} onExcluir={(p) => setConfirmar({ titulo: `Excluir o passo "${p.nome}"?`, descricao: 'O passo sai desta origem; os tempos medidos ligados a ele deixam de contar. Esta ação não pode ser desfeita.', rotulo: 'Excluir passo', exec: () => excluirPasso(p) })} onMover={(de, para) => void reordenar(origem.proprios, de, para)}
                   onNovo={() => abrirNovo(false)} testid="montar-proprios" />
 
@@ -508,6 +552,14 @@ export function MontarProdutoView() {
               <div style={{ borderTop: `1px solid ${LINHA}`, paddingTop: 10, marginTop: 6 }}>
                 <Linha r="Passos próprios" v={brl(custo.custo_proprio_peca, 4)} k="producao.montar.r_proprio" sufixo="por peça" testid="montar-r-proprio" />
                 <Linha r="Parte dos comuns" v={custo.custo_comum_peca != null ? brl(custo.custo_comum_peca, 4) : '—'} k="producao.montar.r_comum" sufixo={custo.divisao === 'peso' ? 'pelo peso' : 'por peças'} testid="montar-r-comum" />
+                {postoOrigem && (
+                  <div style={{ borderTop: `1px dashed ${LINHA}`, borderBottom: `1px dashed ${LINHA}`, padding: '8px 0', margin: '4px 0 8px' }} data-testid="montar-r-absorcao">
+                    <Linha r="Custos do posto" v={postoOrigem.rs_kg != null ? `${brl(postoOrigem.rs_kg, 4)}/kg` : '—'} k="producao.montar.r_posto"
+                      sufixo={`${brl(postoOrigem.custo_peca, 4)} por peça${postoOrigem.passos_sem_custo > 0 ? ` · ${postoOrigem.passos_sem_custo} passo(s) sem custo do posto` : ''}`} testid="montar-r-posto" />
+                    <Linha r="Custo de transformação" v={postoOrigem.conversao_rs_kg != null ? `${brl(postoOrigem.conversao_rs_kg, 4)}/kg` : '—'} k="producao.montar.r_conversao"
+                      sufixo={postoOrigem.conversao_peca != null ? `${brl(postoOrigem.conversao_peca, 4)} por peça · mão de obra + posto` : 'Falta dado da mão de obra'} testid="montar-r-conversao" />
+                  </div>
+                )}
                 <Linha r="Kg de saída da origem" v={custo.kg_saida_origem != null ? `${num(custo.kg_saida_origem, 1)} kg` : '—'} k="producao.montar.r_kg_saida"
                   sufixo={custo.kg_peca_origem != null ? `${num(custo.kg_peca_origem, 1)} kg × ${num(custo.soma_rendimento_pct, 1)}%` : ''} />
                 <Campo rotulo="Dividir os comuns" chave="producao.montar.divisao">
@@ -549,6 +601,10 @@ export function MontarProdutoView() {
           </aside>
         </div>
       )}
+      {formPosto && (
+        <FormCustoPosto f={formPosto} ocupado={ocupado} atual={postoDoPasso.get(formPosto.passo.id) ?? null}
+          onMudar={(m) => setFormPosto((x) => x && ({ ...x, ...m }))} onSalvar={() => void salvarPosto()} onFechar={() => setFormPosto(null)} />
+      )}
       {confirmar && (
         <ConfirmarExclusao titulo={confirmar.titulo} descricao={confirmar.descricao} rotulo={confirmar.rotulo} ocupado={ocupado}
           onConfirmar={async () => { await confirmar.exec(); setConfirmar(null) }} onFechar={() => setConfirmar(null)} />
@@ -581,6 +637,55 @@ function ConfirmarExclusao({ titulo, descricao, rotulo, ocupado, onConfirmar, on
   )
 }
 
+// Custos do posto de UM passo (manutenção, depreciação, outros indiretos e horas normais do mês) — custeio por absorção, fatia 1.
+function FormCustoPosto({ f, atual, ocupado, onMudar, onSalvar, onFechar }: {
+  f: FormPosto; atual: PostoPasso | null; ocupado: boolean; onMudar: (m: Partial<FormPosto>) => void; onSalvar: () => void; onFechar: () => void
+}) {
+  const v = (t: string) => numOuNulo(t) ?? 0
+  const total = v(f.manutencao) + v(f.depreciacao) + v(f.outros)
+  const horas = numOuNulo(f.horas)
+  const taxa = horas && horas > 0 ? total / horas : null
+  return (
+    <div onClick={onFechar} role="dialog" aria-modal="true" aria-label="Custos do posto" data-testid="montar-posto-modal"
+      style={{ position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-estrutura) 55%, transparent)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 12 }}>
+      <div onClick={(e) => e.stopPropagation()}
+        style={{ background: SUP, border: `1px solid ${LINHA}`, borderRadius: 'var(--ps-raio-cartao, 12px)', width: '100%', maxWidth: 480, padding: 18, color: TXT, maxHeight: '92vh', overflowY: 'auto' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
+          <span style={{ display: 'inline-flex', width: 34, height: 34, borderRadius: 999, background: DEST_BG, color: DEST, alignItems: 'center', justifyContent: 'center', flex: '0 0 auto' }}><Wrench size={17} /></span>
+          <h2 style={{ fontSize: FS.base, fontWeight: 700, margin: 0, display: 'flex', alignItems: 'center', gap: 6 }}>Custos do posto · {f.passo.nome}<Aj k="producao.montar.posto_custos" /></h2>
+        </div>
+        <p style={{ fontSize: FS.sm, color: SUAVE, lineHeight: 1.5, margin: '0 0 12px' }}>
+          Valores do mês. O custo por hora do posto é o total dividido pelas horas normais e entra no passo pelo tempo de cada peça.
+          Energia, água e frio entram pela tela Utilidades.
+        </p>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+          <Campo rotulo="Manutenção do mês (R$)" chave="producao.montar.posto_manutencao" largura="calc(50% - 5px)">
+            <input style={campo} inputMode="decimal" value={f.manutencao} onChange={(e) => onMudar({ manutencao: e.target.value })} placeholder="0,00" data-testid="montar-posto-manutencao" />
+          </Campo>
+          <Campo rotulo="Depreciação do mês (R$)" chave="producao.montar.posto_depreciacao" largura="calc(50% - 5px)">
+            <input style={campo} inputMode="decimal" value={f.depreciacao} onChange={(e) => onMudar({ depreciacao: e.target.value })} placeholder="0,00" data-testid="montar-posto-depreciacao" />
+          </Campo>
+          <Campo rotulo="Outros indiretos do mês (R$)" chave="producao.montar.posto_outros" largura="calc(50% - 5px)">
+            <input style={campo} inputMode="decimal" value={f.outros} onChange={(e) => onMudar({ outros: e.target.value })} placeholder="0,00" data-testid="montar-posto-outros" />
+          </Campo>
+          <Campo rotulo="Horas normais no mês" chave="producao.montar.posto_horas" largura="calc(50% - 5px)">
+            <input style={campo} inputMode="decimal" value={f.horas} onChange={(e) => onMudar({ horas: e.target.value })} placeholder="ex.: 176" data-testid="montar-posto-horas" />
+          </Campo>
+        </div>
+        <div style={{ marginTop: 12, background: ZEBRA, borderRadius: 8, padding: 10, fontSize: FS.sm }} data-testid="montar-posto-previa">
+          Total do mês <b>{brl(total, 2)}</b> · {taxa != null ? <>posto a <b>{brl(taxa, 2)}/h</b></> : 'informe as horas normais para ver o custo por hora'}
+          {atual?.vigencia_inicio ? <span style={{ display: 'block', fontSize: FS.xs, color: SUAVE, marginTop: 4 }}>Valor atual vale desde {atual.vigencia_inicio.split('-').reverse().join('/')}.</span> : null}
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8, marginTop: 14 }}>
+          <button type="button" style={btn(false)} disabled={ocupado} onClick={onFechar} data-testid="montar-posto-voltar">Voltar</button>
+          <button type="button" style={btn(true, !ocupado)} disabled={ocupado} onClick={onSalvar} data-testid="montar-posto-salvar">{ocupado ? 'Salvando…' : 'Salvar'}</button>
+          <Aj k="producao.montar.posto_salvar" />
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function Linha({ r, v, k, sufixo, testid }: { r: string; v: string; k: string; sufixo?: string; testid?: string }) {
   return (
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, fontSize: FS.sm, marginBottom: 6 }}>
@@ -590,8 +695,9 @@ function Linha({ r, v, k, sufixo, testid }: { r: string; v: string; k: string; s
   )
 }
 
-function ListaPassos({ titulo, sub, chave, passos, custo, cargos, maisCaroId, onEditar, onExcluir, onMover, onNovo, testid }: {
-  titulo: string; sub: string; chave: string; passos: Passo[]; custo: Map<string, PassoCusto>; cargos: Montagem['cargos']; maisCaroId: string | null
+function ListaPassos({ titulo, sub, chave, passos, custo, posto, kgPeca, onPosto, cargos, maisCaroId, onEditar, onExcluir, onMover, onNovo, testid }: {
+  titulo: string; sub: string; chave: string; passos: Passo[]; custo: Map<string, PassoCusto>; posto: Map<string, PostoPasso>; kgPeca: number | null
+  onPosto: (p: Passo) => void; cargos: Montagem['cargos']; maisCaroId: string | null
   onEditar: (p: Passo) => void; onExcluir: (p: Passo) => void; onMover: (de: number, para: number) => void; onNovo: () => void; testid: string
 }) {
   const arrastando = useRef<number | null>(null)
@@ -609,7 +715,8 @@ function ListaPassos({ titulo, sub, chave, passos, custo, cargos, maisCaroId, on
         </span>
       </div>
       {passos.length === 0 && <p style={{ fontSize: FS.sm, color: SUAVE, margin: '4px 0' }}>Nenhum passo ainda. Inclua o primeiro ou aplique um modelo.</p>}
-      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: FS.sm }}>
+      <div style={{ overflowX: 'auto' }}>
+      <table style={{ width: '100%', minWidth: 760, borderCollapse: 'collapse', fontSize: FS.sm }}>
         <thead>
           <tr style={{ color: SUAVE, fontSize: FS.xs, textAlign: 'left' }}>
             <th style={{ width: 28 }} />
@@ -617,14 +724,17 @@ function ListaPassos({ titulo, sub, chave, passos, custo, cargos, maisCaroId, on
             <th style={{ padding: '4px 6px' }}>Cargo<Aj k="producao.montar.cargo" /></th>
             <th style={{ padding: '4px 6px', textAlign: 'right' }}>Pessoas<Aj k="producao.montar.pessoas" /></th>
             <th style={{ padding: '4px 6px' }}>Tempo<Aj k="producao.montar.tempo" /></th>
-            <th style={{ padding: '4px 6px', textAlign: 'right' }}>R$/peça<Aj k="producao.montar.custo_passo" /></th>
-            <th style={{ width: 150 }} />
+            <th style={{ padding: '4px 6px', textAlign: 'right' }}>Mão de obra R$/peça<Aj k="producao.montar.custo_passo" /></th>
+            <th style={{ padding: '4px 6px', textAlign: 'right' }}>Mão de obra R$/kg<Aj k="producao.montar.mo_rs_kg" /></th>
+            <th style={{ padding: '4px 6px', textAlign: 'right' }}>Posto R$/kg<Aj k="producao.montar.posto_rs_kg" /></th>
+            <th style={{ width: 186 }} />
           </tr>
         </thead>
         <tbody>
           {passos.map((p, i) => {
             const c = custo.get(p.id)
             const caro = p.id === maisCaroId
+            const ps = posto.get(p.id)
             return (
               <tr key={p.id} draggable
                 onDragStart={() => { arrastando.current = i }} onDragOver={(e) => { e.preventDefault(); setSobre(i) }} onDragLeave={() => setSobre(null)}
@@ -641,9 +751,19 @@ function ListaPassos({ titulo, sub, chave, passos, custo, cargos, maisCaroId, on
                 <td style={{ padding: '6px', textAlign: 'right' }}>{num(p.pessoas, 1)}</td>
                 <td style={{ padding: '6px' }}>{p.a_medir ? <span style={{ color: VERM, fontWeight: 600 }}>A medir</span> : fmtTempo(p)}</td>
                 <td style={{ padding: '6px', textAlign: 'right' }}>{c?.custo_peca != null ? brl(c.custo_peca, 4) : '—'}</td>
+                <td style={{ padding: '6px', textAlign: 'right' }} data-testid={`${testid}-mo-kg-${i + 1}`}>{c?.custo_peca != null && porKg(c.custo_peca, kgPeca) != null ? brl(porKg(c.custo_peca, kgPeca), 4) : '—'}</td>
+                <td style={{ padding: '6px', textAlign: 'right' }} data-testid={`${testid}-posto-kg-${i + 1}`}>
+                  {!ps ? '—' : ps.situacao === 'sem_custo' ? <span style={{ color: SUAVE }}>informar</span>
+                    : ps.situacao === 'sem_horas' ? <span style={{ color: VERM }}>sem horas</span>
+                    : ps.rs_kg != null ? <span title={`${brl(ps.custo_peca, 4)} por peça · posto a ${brl(ps.taxa_h, 2)}/h`}>{brl(ps.rs_kg, 4)}</span> : '—'}
+                </td>
                 <td style={{ padding: '6px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                   <button type="button" style={{ ...icone, width: 32, height: 32 }} aria-label="Subir" disabled={i === 0} onClick={() => onMover(i, i - 1)}><ArrowUp size={14} /></button>{' '}
                   <button type="button" style={{ ...icone, width: 32, height: 32 }} aria-label="Descer" disabled={i === passos.length - 1} onClick={() => onMover(i, i + 1)}><ArrowDown size={14} /></button>{' '}
+                  <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                    <button type="button" style={{ ...icone, width: 32, height: 32 }} aria-label="Custos do posto" title="Custos do posto (manutenção, depreciação, outros)" onClick={() => onPosto(p)} data-testid={`${testid}-posto-${i + 1}`}><Wrench size={14} /></button>
+                    <Aj k="producao.montar.posto_custos" />
+                  </span>{' '}
                   <button type="button" style={{ ...icone, width: 32, height: 32 }} aria-label="Editar passo" onClick={() => onEditar(p)} data-testid={`${testid}-editar-${i + 1}`}><Pencil size={14} /></button>{' '}
                   <button type="button" style={{ ...icone, width: 32, height: 32, color: VERM }} aria-label="Remover passo" onClick={() => onExcluir(p)} data-testid={`${testid}-excluir-${i + 1}`}><Trash2 size={14} /></button>
                 </td>
@@ -652,6 +772,7 @@ function ListaPassos({ titulo, sub, chave, passos, custo, cargos, maisCaroId, on
           })}
         </tbody>
       </table>
+      </div>
     </div>
   )
 }

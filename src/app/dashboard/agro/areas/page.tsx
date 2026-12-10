@@ -243,10 +243,13 @@ export default function AreasPropriedadePage() {
               ))}
               <span style={{ flex: 1 }} />
               <b style={{ fontSize: 12, color: selec.size ? ESP : ESP60 }}>{selec.size} selecionada(s)</b>
-              <select style={{ ...inp, width: 200, marginTop: 0 }} value={blLote} onChange={(e) => setBlLote(e.target.value)}>
-                <option value="">— não alocada (comum) —</option>
-                {bls.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-              </select>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                <AjudaCampo chave="agro.areas.atribuir_lote" />
+                <select style={{ ...inp, width: 200, marginTop: 0 }} value={blLote} onChange={(e) => setBlLote(e.target.value)}>
+                  <option value="">— não alocada (comum) —</option>
+                  {bls.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                </select>
+              </label>
               <button onClick={() => void atribuirLoteBL()} disabled={busy || selec.size === 0} style={{ ...btnPri, opacity: selec.size === 0 ? 0.5 : 1 }}>
                 Atribuir linha aos {selec.size} selecionados
               </button>
@@ -257,10 +260,13 @@ export default function AreasPropriedadePage() {
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                 <thead><tr style={{ color: ESP60, textAlign: 'left' }}>
                   <th style={{ ...th, textAlign: 'center' }}>
-                    <input type="checkbox"
-                      checked={nAtivas > 0 && areas.filter((a) => a.ativo).every((a) => selec.has(a.id))}
-                      onChange={(e) => selecTodas(areas.filter((a) => a.ativo).map((a) => a.id), e.target.checked)}
-                      aria-label="Selecionar todas" />
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <input type="checkbox"
+                        checked={nAtivas > 0 && areas.filter((a) => a.ativo).every((a) => selec.has(a.id))}
+                        onChange={(e) => selecTodas(areas.filter((a) => a.ativo).map((a) => a.id), e.target.checked)}
+                        aria-label="Selecionar todas" />
+                      <AjudaCampo chave="agro.areas.selecionar" />
+                    </span>
                   </th>
                   <th style={th}>Nome</th><th style={th}>Uso</th><th style={{ ...th, textAlign: 'right' }}>ha</th><th style={th}>Linha</th><th style={th}>Posse</th><th style={{ ...th, textAlign: 'center' }}>Rateio</th><th style={th}></th>
                 </tr></thead>
@@ -303,10 +309,12 @@ export default function AreasPropriedadePage() {
         {/* coluna direita: config + painel de rateio calculado */}
         <div style={{ position: 'sticky', top: 16 }}>
           <div style={card}>
-            <div style={{ fontWeight: 700, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 4 }}>Driver do rateio <AjudaCampo chave="agro.areas.driver" /></div>
-            <select style={inp} value={driver} onChange={(e) => void salvarConfig(e.target.value, incluirImprod)}>
-              {DRIVERS.map((d) => <option key={d} value={d}>{d === 'area' ? 'Área (ha)' : d === 'ua' ? 'UA (unidade animal)' : d === 'receita' ? 'Receita' : d === 'headcount' ? 'Headcount' : 'Manual'}</option>)}
-            </select>
+            <label style={{ display: 'block' }}>
+              <div style={{ fontWeight: 700, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 4 }}>Driver do rateio <AjudaCampo chave="agro.areas.driver" /></div>
+              <select style={inp} value={driver} onChange={(e) => void salvarConfig(e.target.value, incluirImprod)}>
+                {DRIVERS.map((d) => <option key={d} value={d}>{d === 'area' ? 'Área (ha)' : d === 'ua' ? 'UA (unidade animal)' : d === 'receita' ? 'Receita' : d === 'headcount' ? 'Headcount' : 'Manual'}</option>)}
+              </select>
+            </label>
             <label style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 10, fontSize: 12, color: ESP60 }}>
               <input type="checkbox" checked={incluirImprod} onChange={(e) => void salvarConfig(driver, e.target.checked)} disabled={driver !== 'area'} />
               Incluir área improdutiva (reserva/APP/infra) <AjudaCampo chave="agro.areas.incluir_improdutiva" />

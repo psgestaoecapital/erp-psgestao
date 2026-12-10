@@ -109,6 +109,19 @@ type Resposta = {
   clientes: ClienteMargem[]
   total_indiretas: number
 }
+// tela 105 · req 54b08232 — critério de rateio das indiretas da GE DECLARADO e visível (horas ou receita).
+// Só leitura: fn_pm_indiretas_rateio já devolve o critério declarado (agency_rateio_config, padrão receita), o total
+// rateado no período, a base do rateio e as despesas sem conta no plano (que NÃO entram no rateio). Mesma guarda de
+// margem (fn_pm_pode_ver_margem). A tela só EXIBE — não declara nem altera nada (a declaração é na tela de Rateio).
+type RateioMeta = {
+  ok: boolean
+  erro?: string
+  criterio?: 'receita' | 'horas'
+  base_unidade?: 'receita' | 'horas'
+  total_indiretas?: number
+  base_total?: number
+  nao_classificado?: { n: number; valor: number }
+}
 // Z2 item 2 (CEO 28/11 · receita REAL por entrega): fee mensal repartido por serviço/entrega, reconciliado com o MRR.
 type ReceitaLinha = {
   contrato_id: string
@@ -250,6 +263,8 @@ export default function RentabilidadePage() {
   const [semCliente, setSemCliente] = useState<SemCliente | null>(null)
   // Custo por serviço (mesmo mês da Receita por entrega) — fecha a MARGEM por serviço. Some sozinho se a RPC não existe.
   const [custoServ, setCustoServ] = useState<CustoServico | null>(null)
+  // tela 105 · req 54b08232 — critério de rateio declarado + base + despesas não classificadas. Some sozinho se a RPC falhar.
+  const [rateioMeta, setRateioMeta] = useState<RateioMeta | null>(null)
 
   // Sinal por fee (R3) — estado próprio: a RPC é do mês corrente, independente do período dos clientes acima.
   const [fees, setFees] = useState<FeeLinha[] | null>(null)
@@ -316,6 +331,22 @@ export default function RentabilidadePage() {
   }, [empresa, mes])
 
   useEffect(() => { void carregarCustoServico() }, [carregarCustoServico])
+
+  // Critério de rateio das indiretas (req 54b08232): mesma janela dos clientes (ini/fim). Só leitura; some
+  // silenciosamente se a RPC não existir ou negar acesso (estado honesto, sem travar a tela).
+  const carregarRateioMeta = useCallback(async () => {
+    if (!empresa || !ini || !fim) { setRateioMeta(null); return }
+    try {
+      const { data, error } = await supabase.rpc('fn_pm_indiretas_rateio', {
+        p_company_id: empresa, p_ini: ini, p_fim: fim,
+      })
+      if (error) { console.error('rentabilidade: RPC fn_pm_indiretas_rateio indisponível', error); setRateioMeta(null); return }
+      const r = data as RateioMeta
+      setRateioMeta(r?.ok ? r : null)
+    } catch (e: any) { console.error('rentabilidade: erro no critério de rateio', e); setRateioMeta(null) }
+  }, [empresa, ini, fim])
+
+  useEffect(() => { void carregarRateioMeta() }, [carregarRateioMeta])
 
   // Carrega o custo de horas sem cliente do período. Se a RPC ainda não existe na base (tela antes do banco),
   // esconde a seção silenciosamente (estado vazio honesto) — ela aparece sozinha quando a função chega à main.
@@ -587,6 +618,24 @@ export default function RentabilidadePage() {
           A <strong>receita faturada</strong> ao cliente e as <strong>despesas da empresa</strong> nascem e são lançadas na <strong>Gestão Empresarial</strong>. Aqui na P&M a margem de cada cliente é <strong>calculada por leitura</strong>: receita menos o custo direto das horas apontadas e menos as despesas indiretas rateadas. Esta tela <strong>não fatura nem lança nada</strong> — para faturar ou registrar despesas, use a Gestão Empresarial.
         </div>
       </div>
+
+      {/* tela 105 · req 54b08232 — critério de rateio das indiretas da GE DECLARADO e visível. Só leitura: declara
+          qual base reparte as despesas indiretas (receita faturada ou horas apontadas), quanto foi rateado e quais
+          despesas ficaram de fora por não ter conta no plano. A declaração do critério é na tela de Rateio; aqui a
+          Rentabilidade só EXIBE. RD-106: borda/token destaque, sem hex. RD-95: "?" do banco (chave existente). */}
+      {rateioMeta && (
+        <div style={{ margin: '0 0 var(--ps-space-4)', border: '1px solid var(--ps-borda)', borderLeft: '3px solid var(--ps-destaque)', borderRadius: 'var(--ps-raio-cartao, 12px)', background: 'var(--ps-superficie)', padding: '10px 12px' }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: 'var(--ps-texto)', marginBottom: 2 }}>
+            Indiretas rateadas por {rateioMeta.criterio === 'horas' ? 'horas apontadas' : 'receita faturada'}<AjudaCampo chave="pm.rentab.indiretas_rateadas" rota={ROTA} />
+          </div>
+          <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>
+            Critério declarado da empresa: <strong>{rateioMeta.criterio === 'horas' ? 'horas apontadas por cliente' : 'receita faturada por cliente'}</strong>. No período, <strong>{brl(rateioMeta.total_indiretas ?? 0)}</strong> de despesas indiretas da Gestão Empresarial são rateados sobre uma base de <strong>{rateioMeta.criterio === 'horas' ? `${(rateioMeta.base_total ?? 0).toLocaleString('pt-BR')} h` : brl(rateioMeta.base_total ?? 0)}</strong>.
+            {rateioMeta.nao_classificado && rateioMeta.nao_classificado.n > 0 ? (
+              <> Há <strong>{rateioMeta.nao_classificado.n}</strong> despesa(s) sem conta no plano ({brl(rateioMeta.nao_classificado.valor)}) que <strong>não entram</strong> no rateio — classifique na Gestão Empresarial para incluí-las.</>
+            ) : null}
+          </div>
+        </div>
+      )}
 
       {erro && <div style={{ marginBottom: 'var(--ps-space-4)' }}><ErroAmigavel titulo="Não foi possível calcular a rentabilidade" descricao={erro} aoTentar={() => void carregar()} /></div>}
 
