@@ -21,6 +21,7 @@ import { RodapeMutuo } from "@/components/financeiro/RodapeMutuo";
 import { HistoricoMutuoGrupo, type GrupoMutuo } from "@/components/financeiro/HistoricoMutuoGrupo";
 import { MutuoTransferencia } from "@/components/financeiro/MutuoTransferencia";
 import { MutuoComunicado } from "@/components/financeiro/MutuoComunicado";
+import { AvisoIofMutuo } from "@/components/financeiro/AvisoIofMutuo";
 import {
   ArrowLeftRight, Banknote, HandCoins, Plus, RefreshCw, ShieldAlert, CheckCircle2, Clock, FileWarning, History, Undo2,
   Send, FileText, CornerDownLeft,
@@ -531,6 +532,7 @@ function FormContrato({
         Criar contrato do par <AjudaCampo chave="mutuo.contrato.criar" rota={ROTA} testid="mutuo.contrato.criar.form" />
       </h3>
       <p className="mb-3 text-xs" style={corRotulo}>Sem valor: o valor vem de cada transferência que você registrar depois, com as contas bancárias.</p>
+      <div className="mb-3"><AvisoIofMutuo onde="contrato" /></div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="block">
           <span className={rotulo} style={corRotulo}>Quem empresta (sai o dinheiro) <AjudaCampo chave="mutuo.empresa_emprestou" rota={ROTA} /></span>
