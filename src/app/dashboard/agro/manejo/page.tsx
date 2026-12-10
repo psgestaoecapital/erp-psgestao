@@ -59,7 +59,7 @@ export default function ManejoPage() {
   return (
     <div style={{ background: BG, color: ESP, minHeight: '100%' }} className="p-4 sm:p-6">
       <header className="max-w-5xl mx-auto mb-4">
-        <div className="text-xs uppercase tracking-widest font-semibold" style={{ color: GOLD }}>⚖️ Pecuária · {propriedade.nome}</div>
+        <div className="text-xs uppercase tracking-widest font-semibold" style={{ color: GOLD }}>Pecuária · {propriedade.nome}</div>
         <h1 className="text-2xl sm:text-3xl mt-1" style={{ fontFamily: 'ui-serif,Georgia,serif', fontWeight: 600 }}>Manejo &amp; Pesagem</h1>
       </header>
 
@@ -313,33 +313,33 @@ function Pesagem({ companyId, propriedadeId, onDone }: { companyId: string; prop
   return (
     <div className="space-y-3">
       <section className="rounded-2xl p-4 grid grid-cols-2 sm:grid-cols-4 gap-3" style={{ background: '#fff', border: `1px solid ${LINE}` }}>
-        <div>
-          <label className="block text-[11px] uppercase tracking-wider mb-1 font-semibold" style={{ color: ESP60 }}>Data</label>
+        <label className="block">
+          <span className="flex items-center gap-1 text-[11px] uppercase tracking-wider mb-1 font-semibold" style={{ color: ESP60 }}>Data <AjudaCampo chave="agro.manejo.pesagem.data" rota="/dashboard/agro/manejo" /></span>
           <input type="date" className={inp} value={data} onChange={(e) => setData(e.target.value)} />
-        </div>
-        <div>
-          <label className="block text-[11px] uppercase tracking-wider mb-1 font-semibold" style={{ color: ESP60 }}>Método</label>
+        </label>
+        <label className="block">
+          <span className="flex items-center gap-1 text-[11px] uppercase tracking-wider mb-1 font-semibold" style={{ color: ESP60 }}>Método <AjudaCampo chave="agro.manejo.pesagem.metodo" rota="/dashboard/agro/manejo" /></span>
           <select className={inp} value={metodo} onChange={(e) => setMetodo(e.target.value as typeof metodo)}>
             <option value="balanca">Balança</option>
             <option value="fita">Fita</option>
             <option value="visual">Visual</option>
             <option value="estimado">Estimado</option>
           </select>
-        </div>
-        <div>
-          <label className="block text-[11px] uppercase tracking-wider mb-1 font-semibold" style={{ color: ESP60 }}>Lote</label>
+        </label>
+        <label className="block">
+          <span className="flex items-center gap-1 text-[11px] uppercase tracking-wider mb-1 font-semibold" style={{ color: ESP60 }}>Lote <AjudaCampo chave="agro.manejo.pesagem.lote" rota="/dashboard/agro/manejo" /></span>
           <select className={inp} value={filtroLote} onChange={(e) => { setFiltroLote(e.target.value); if (e.target.value) setFiltroArea('') }}>
             <option value="">—</option>
             {lotes.map((l) => <option key={l.id} value={l.id}>{l.codigo}</option>)}
           </select>
-        </div>
-        <div>
-          <label className="block text-[11px] uppercase tracking-wider mb-1 font-semibold" style={{ color: ESP60 }}>Piquete</label>
+        </label>
+        <label className="block">
+          <span className="flex items-center gap-1 text-[11px] uppercase tracking-wider mb-1 font-semibold" style={{ color: ESP60 }}>Piquete <AjudaCampo chave="agro.manejo.pesagem.piquete" rota="/dashboard/agro/manejo" /></span>
           <select className={inp} value={filtroArea} onChange={(e) => { setFiltroArea(e.target.value); if (e.target.value) setFiltroLote('') }}>
             <option value="">—</option>
             {areas.map((a) => <option key={a.id} value={a.id}>{a.nome}</option>)}
           </select>
-        </div>
+        </label>
       </section>
 
       {animais.length === 0 ? (
@@ -761,22 +761,22 @@ function Reproducao({ companyId, propriedadeId, onDone }: { companyId: string; p
   return (
     <div className="space-y-3">
       <section className="rounded-2xl p-4 grid grid-cols-2 sm:grid-cols-3 gap-3" style={{ background: '#fff', border: `1px solid ${LINE}` }}>
-        <div>
-          <label className="block text-[11px] uppercase tracking-wider mb-1 font-semibold" style={{ color: ESP60 }}>Data</label>
+        <label className="block">
+          <span className="flex items-center gap-1 text-[11px] uppercase tracking-wider mb-1 font-semibold" style={{ color: ESP60 }}>Data <AjudaCampo chave="agro.manejo.reproducao.data" rota="/dashboard/agro/manejo" /></span>
           <input type="date" className={inp} value={data} onChange={(e) => setData(e.target.value)} />
-        </div>
-        <div>
-          <label className="block text-[11px] uppercase tracking-wider mb-1 font-semibold" style={{ color: ESP60 }}>DG método</label>
+        </label>
+        <label className="block">
+          <span className="flex items-center gap-1 text-[11px] uppercase tracking-wider mb-1 font-semibold" style={{ color: ESP60 }}>DG método <AjudaCampo chave="agro.manejo.reproducao.dg_metodo" rota="/dashboard/agro/manejo" /></span>
           <select className={inp} value={dgMetodo} onChange={(e) => setDgMetodo(e.target.value as typeof dgMetodo)}>
             <option value="toque">Toque</option>
             <option value="ecografia">Ecografia</option>
             <option value="visual">Visual</option>
           </select>
-        </div>
-        <div>
-          <label className="block text-[11px] uppercase tracking-wider mb-1 font-semibold" style={{ color: ESP60 }}>Previsão de parto</label>
+        </label>
+        <label className="block">
+          <span className="flex items-center gap-1 text-[11px] uppercase tracking-wider mb-1 font-semibold" style={{ color: ESP60 }}>Previsão de parto <AjudaCampo chave="agro.manejo.reproducao.previsao_parto" rota="/dashboard/agro/manejo" /></span>
           <input type="date" className={inp} value={previsao} onChange={(e) => setPrevisao(e.target.value)} />
-        </div>
+        </label>
       </section>
 
       {matrizes.length === 0 ? (

@@ -63,6 +63,8 @@ export interface FichaCusto {
   prov_ferias_pct_ajuste?: number | null
   prov_rescisao_pct_ajuste?: number | null
   dsr_fator_ajuste?: number | null
+  // RD-107/EC 141 (Decreto 13.173/2026): divisor do salário-hora por vigência; ausente = 220 (número de hoje)
+  divisor_salario_hora?: number | null
 }
 
 /** Padrões da empresa para a ficha nova ("Configurar padrões"). */
@@ -271,7 +273,9 @@ export function calcularCustoMaoObra(
 
   let fixoMes = 0, horaFixa = 0
   for (const c of comps) if (c.tipo === 'fixo') { if ((c.subtipo ?? 'mensal') === 'hora') horaFixa += num(c.valor); else fixoMes += num(c.valor) }
-  const ctx = { fixoMes, horaBase: fixoMes / 220 + horaFixa, salarioMinimo: sm }
+  // RD-107/EC 141: divisor do salário-hora vem da ficha (parâmetro legal por vigência); fallback 220 = número de hoje
+  const divisorSh = num(f.divisor_salario_hora, 220) > 0 ? num(f.divisor_salario_hora, 220) : 220
+  const ctx = { fixoMes, horaBase: fixoMes / divisorSh + horaFixa, salarioMinimo: sm }
 
   let heH = 0, heV = 0
   let a = 0, sDsr = 0, s13 = 0, sEnc = 0, sInt = 0, vol = 0, diasDiaria = 0, estimado = false

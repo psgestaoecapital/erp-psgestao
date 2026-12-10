@@ -268,7 +268,7 @@ export default function AreasPropriedadePage() {
                       <AjudaCampo chave="agro.areas.selecionar" />
                     </span>
                   </th>
-                  <th style={th}>Nome</th><th style={th}>Uso</th><th style={{ ...th, textAlign: 'right' }}>ha</th><th style={th}>Linha</th><th style={th}>Posse</th><th style={{ ...th, textAlign: 'center' }}>Rateio</th><th style={th}></th>
+                  <th style={th}>Nome</th><th style={th}>Uso</th><th style={{ ...th, textAlign: 'right' }}>ha</th><th style={th}>Linha</th><th style={th}>Posse</th><th style={{ ...th, textAlign: 'center' }}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>Rateio <AjudaCampo chave="agro.areas.entra_rateio" /></span></th><th style={th}></th>
                 </tr></thead>
                 <tbody>
                   {areas.map((a) => (

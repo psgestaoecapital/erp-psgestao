@@ -46,14 +46,14 @@ const enderecoCompleto = (o: Obra) => {
 type Os = { id: string; numero: string | null; descricao: string | null; status: string }
 type Rdo = {
   id: string; os_id: string; data: string; clima: Clima; praticavel: boolean; efetivo: number
-  atividades: string | null; ocorrencias: string | null; quantidade_executada: number | null; fotos: string[]; criado_em: string
+  atividades: string | null; ocorrencias: string | null; equipamentos: string | null; materiais: string | null; quantidade_executada: number | null; fotos: string[]; criado_em: string
 }
 // §321 req 887660bf+10616e79: legenda da foto (descrição revisada ou sugestão da IA) e quando foi capturada,
 // de projetos_obra_rdo_foto (banco da #8212). Mesma fonte que o relatório consolidado, para o diário mostrar
 // a mesma legenda. Chave do mapa: rdo_id|caminho.
 type FotoMeta = { rdo_id: string; caminho: string; descricao: string | null; descricao_ia: string | null; descricao_ia_revisada: boolean; capturada_em: string | null }
 const dataHoraBR = (ts: string | null) => (ts ? new Date(ts).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '')
-const VAZIO = { os_id: '', data: '', clima: 'sol' as Clima, praticavel: true, efetivo: '', quantidade: '', atividades: '', ocorrencias: '', fotos: [] as string[] }
+const VAZIO = { os_id: '', data: '', clima: 'sol' as Clima, praticavel: true, efetivo: '', quantidade: '', atividades: '', ocorrencias: '', equipamentos: '', materiais: '', fotos: [] as string[] }
 
 export default function RdoObraPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params)
@@ -82,7 +82,7 @@ export default function RdoObraPage({ params }: { params: Promise<{ id: string }
       const [o, os, rd] = await comPrazo(async () => await Promise.all([
         supabase.from('projetos_obras').select('company_id,numero,nome,cliente_nome,cidade,endereco,numero_endereco,bairro,uf,cep,responsavel_nome').eq('id', id).maybeSingle(),
         supabase.from('projetos_obra_os').select('id,numero,descricao,status').eq('obra_id', id).is('excluido_em', null).order('numero', { ascending: true }),
-        supabase.from('projetos_obra_rdo').select('id,os_id,data,clima,praticavel,efetivo,atividades,ocorrencias,quantidade_executada,fotos,criado_em')
+        supabase.from('projetos_obra_rdo').select('id,os_id,data,clima,praticavel,efetivo,atividades,ocorrencias,equipamentos,materiais,quantidade_executada,fotos,criado_em')
           .eq('obra_id', id).is('excluido_em', null).order('data', { ascending: false }).order('criado_em', { ascending: false }),
       ]), { ms: 9000, tentativas: 1, label: 'obra-rdo' })
       if (o.error) { setLoading(false); setErro(erroAmigavel(o.error, 'Não foi possível carregar a obra. Tente de novo.')); return }
@@ -128,7 +128,7 @@ export default function RdoObraPage({ params }: { params: Promise<{ id: string }
       l = l.filter((r) => {
         const os = osMap.get(r.os_id)
         const dataBR = r.data ? new Date(r.data + 'T12:00:00').toLocaleDateString('pt-BR') : ''
-        const hay = [r.data, dataBR, r.atividades, r.ocorrencias, r.clima, os?.numero, os?.descricao]
+        const hay = [r.data, dataBR, r.atividades, r.ocorrencias, r.equipamentos, r.materiais, r.clima, os?.numero, os?.descricao]
           .filter(Boolean).join(' ').toLowerCase()
         return hay.includes(q)
       })
@@ -146,7 +146,7 @@ export default function RdoObraPage({ params }: { params: Promise<{ id: string }
     setErro(null); setNovasFotos([])
     setFr({ os_id: r.os_id, data: r.data, clima: r.clima, praticavel: r.praticavel, efetivo: String(r.efetivo),
       quantidade: r.quantidade_executada == null ? '' : String(r.quantidade_executada).replace('.', ','),
-      atividades: r.atividades ?? '', ocorrencias: r.ocorrencias ?? '', fotos: r.fotos })
+      atividades: r.atividades ?? '', ocorrencias: r.ocorrencias ?? '', equipamentos: r.equipamentos ?? '', materiais: r.materiais ?? '', fotos: r.fotos })
     setEditando(r.id)
   }
   const fechar = () => { setEditando(null); setFr({ ...VAZIO }); setNovasFotos([]) }
@@ -177,7 +177,8 @@ export default function RdoObraPage({ params }: { params: Promise<{ id: string }
     }
     const { error } = await supabase.rpc('fn_obra_rdo_salvar', { p_os_id: fr.os_id, p_dados: {
       data: fr.data, clima: fr.clima, praticavel: fr.praticavel, efetivo: fr.efetivo === '' ? 0 : Number(fr.efetivo),
-      quantidade_executada: qtd, atividades: fr.atividades, ocorrencias: fr.ocorrencias, fotos: [...fr.fotos, ...enviadas] } })
+      quantidade_executada: qtd, atividades: fr.atividades, ocorrencias: fr.ocorrencias,
+      equipamentos: fr.equipamentos, materiais: fr.materiais, fotos: [...fr.fotos, ...enviadas] } })
     setOcupado(false)
     if (error) { setErro(erroAmigavel(error, 'Não foi possível salvar o diário.')); return }
     fechar(); void carregar()
@@ -314,6 +315,14 @@ export default function RdoObraPage({ params }: { params: Promise<{ id: string }
                   <span style={rot}>Ocorrências <AjudaCampo chave="projetos.os_obra.rdo_ocorrencias" rota={ROTA_OS} /></span>
                   <textarea value={fr.ocorrencias} onChange={(e) => setFr({ ...fr, ocorrencias: e.target.value })} rows={2} placeholder="Ex.: faltou perfil de 3 m; chuva parou o serviço às 14h" style={{ ...inp, resize: 'vertical' }} data-testid="obra-rdo-ocorrencias" />
                 </label>
+                <label style={lab}>
+                  <span style={rot}>Equipamentos do dia <AjudaCampo chave="projetos.os_obra.rdo_equipamentos" rota={ROTA_OS} /></span>
+                  <textarea value={fr.equipamentos} onChange={(e) => setFr({ ...fr, equipamentos: e.target.value })} rows={2} placeholder="Ex.: betoneira, andaime fachadeiro, munck (meio período)" style={{ ...inp, resize: 'vertical' }} data-testid="obra-rdo-equipamentos" />
+                </label>
+                <label style={lab}>
+                  <span style={rot}>Materiais recebidos / usados <AjudaCampo chave="projetos.os_obra.rdo_materiais" rota={ROTA_OS} /></span>
+                  <textarea value={fr.materiais} onChange={(e) => setFr({ ...fr, materiais: e.target.value })} rows={2} placeholder="Ex.: recebidas 40 placas de forro; usados 12 sacos de argamassa" style={{ ...inp, resize: 'vertical' }} data-testid="obra-rdo-materiais" />
+                </label>
                 <label style={{ ...lab, gridColumn: '1 / -1' }}>
                   <span style={rot}>Fotos ({fr.fotos.length + novasFotos.length}/10) <AjudaCampo chave="projetos.os_obra.rdo_fotos" rota={ROTA_OS} /></span>
                   <input type="file" accept="image/*" capture="environment" multiple onChange={(e) => setNovasFotos(Array.from(e.target.files ?? []))} style={{ ...inp, padding: 8 }} data-testid="obra-rdo-fotos" />
@@ -364,6 +373,8 @@ export default function RdoObraPage({ params }: { params: Promise<{ id: string }
                         </div>
                         {r.atividades && <p style={{ margin: '4px 0', fontSize: 'var(--ps-fs-sm)' }}><span style={{ color: MUT }}>Feito: </span>{r.atividades}</p>}
                         {r.ocorrencias && <p style={{ margin: '4px 0', fontSize: 'var(--ps-fs-sm)' }}><span style={{ color: MUT }}>Ocorrências: </span>{r.ocorrencias}</p>}
+                        {r.equipamentos && <p style={{ margin: '4px 0', fontSize: 'var(--ps-fs-sm)' }}><span style={{ color: MUT }}>Equipamentos: </span>{r.equipamentos}</p>}
+                        {r.materiais && <p style={{ margin: '4px 0', fontSize: 'var(--ps-fs-sm)' }}><span style={{ color: MUT }}>Materiais: </span>{r.materiais}</p>}
                         {r.fotos.length > 0 && (
                           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', margin: '6px 0', alignItems: 'flex-start' }} data-testid={`obra-rdo-fotos-${r.id}`}>
                             {r.fotos.map((p, i) => {
