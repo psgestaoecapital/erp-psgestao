@@ -40,7 +40,7 @@ function progressoMeta(valor: number, meta: number | null, dir: string): number 
 
 type Kpis = { empty_state?: boolean; mrr?: number; clientes_ativos?: number; jobs_andamento?: number; horas_mes?: number; comissao_pagar?: number; receber_vencido?: number }
 type Ind = { sigla: string; nome: string; meta_numerica: number | null; meta_unidade: string | null; direcao_boa: string; valor_calculado: number | null; status_semaforo: string }
-type Serie = { empty_state?: boolean; receita_12m?: { mes: string; valor: number }[]; margem_clientes?: { cliente: string; receita: number; custo: number; margem: number }[]; top_clientes?: { cliente: string; mrr: number }[]; alertas?: { jobs_atrasados: number; contratos_renovar_60d: number; titulos_vencidos: number } }
+type Serie = { empty_state?: boolean; receita_12m?: { mes: string; valor: number }[]; margem_clientes?: { cliente: string; receita: number; custo: number; margem: number; margem_pct?: number | null }[]; top_clientes?: { cliente: string; mrr: number }[]; alertas?: { jobs_atrasados: number; contratos_renovar_60d: number; titulos_vencidos: number } }
 
 export default function PmBiPage() {
   const { companyIds, selInfo } = useCompanyIds()
@@ -232,9 +232,9 @@ export default function PmBiPage() {
                   <BarRow key={x.cliente} label={x.cliente} valor={fmtR(x.mrr)} pct={(x.mrr / maxMrr) * 100} cor={'var(--ps-grafico-2)'} />
                 ))}
               </Card>
-              <Card titulo="Margem por cliente (fee − custo)" ajuda="pm.painel.grafico_margem">
+              <Card titulo="Margem por cliente e MRA" ajuda="pm.painel.grafico_margem">
                 {(serie?.margem_clientes ?? []).length === 0 ? <Vazinho /> : (serie?.margem_clientes ?? []).map((x) => (
-                  <BarRow key={x.cliente} label={x.cliente} valor={fmtR(x.margem)} pct={(Math.abs(x.margem) / maxMargem) * 100} cor={x.margem < 0 ? VERMELHO : VERDE} />
+                  <BarRow key={x.cliente} label={x.cliente} valor={`${fmtR(x.margem)} · ${x.margem_pct == null ? 'MRA —' : `${x.margem_pct}% MRA`}`} pct={(Math.abs(x.margem) / maxMargem) * 100} cor={x.margem < 0 ? VERMELHO : VERDE} />
                 ))}
               </Card>
             </div>

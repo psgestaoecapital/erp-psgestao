@@ -17,9 +17,12 @@ on:
 permissions:
   contents: read
 
+# Eng. Chefe 10/12: NÃO cancela run em andamento — cancelar no meio do `supabase db dump` deixava a sessão do dump ÓRFÃ na
+# produção ("idle in transaction", ~1.500 travas, sem timeout) e derrubava o deploy-migrations (14:57Z). O run novo da
+# mesma PR espera a vez (no máximo 1 rodando + 1 pendente por PR).
 concurrency:
   group: prova-migration-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   prova:
