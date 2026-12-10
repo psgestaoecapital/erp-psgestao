@@ -8,6 +8,7 @@ import { parseNumBR } from '@/lib/num'
 import { comPrazo, MSG_CARREGAMENTO_FALHOU } from '@/lib/comPrazo'
 import { useEmpresaSelecionada, usePropriedade } from '@/lib/agro/usePecuaria'
 import { erroAmigavel } from '@/lib/erroAmigavel'
+import Modal from '@/components/ui/Modal'
 
 const ESP = '#3D2314'; const BG = '#FAF7F2'; const GOLD = '#C8941A'; const LINE = '#E7DECF'
 const ESP60 = 'rgba(61,35,20,0.6)'; const GREEN = '#5C8D3F'; const RED = '#C44536'
@@ -43,6 +44,9 @@ export default function AreasPropriedadePage() {
   const [base, setBase] = useState<BaseRow[]>([])
   const [msg, setMsg] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // confirmação de exclusão no modal do kit (RD-106: nada de window.confirm)
+  const [excluir, setExcluir] = useState<{ area: Area; emUso: number } | null>(null)
+  const [excluindo, setExcluindo] = useState(false)
 
   // form (capacidade saiu daqui — fonte única é a aba Piquetes/Pecuária · RD-52)
   const vazio = { nome: '', uso: 'pastagem', area_ha: '', business_line_id: '', entra_rateio: true, posse: 'propria', contraparte: '', contrato_ref: '', observacao: '' }
@@ -152,22 +156,26 @@ export default function AreasPropriedadePage() {
     await carregar()
   }
 
-  async function excluirArea(a: Area) {
+  // 1º passo: confere se a área está em uso e abre o modal de confirmação (RD-98 exclusão visível).
+  async function pedirExcluir(a: Area) {
     if (!empresaUnica) return
     // "em uso" = animais/lotes apontando pra esta área (area_atual_id = id). Se em uso, inativar.
     const [an, lo] = await Promise.all([
       supabase.from('erp_pec_animal').select('id', { count: 'exact', head: true }).eq('company_id', empresaUnica).eq('area_atual_id', a.id),
       supabase.from('erp_pec_lote').select('id', { count: 'exact', head: true }).eq('company_id', empresaUnica).eq('area_atual_id', a.id),
     ])
-    const emUso = (an.count ?? 0) + (lo.count ?? 0)
-    const ok = window.confirm(emUso > 0
-      ? `"${a.nome}" está em uso por ${emUso} animal(is)/lote(s). Para não quebrar histórico/rateio, NÃO será excluída — será INATIVADA (some das listagens ativas, sai do rateio). Continuar?`
-      : `Excluir a área "${a.nome}"? Esta ação não pode ser desfeita.`)
-    if (!ok) return
-    setMsg(null)
+    setExcluir({ area: a, emUso: (an.count ?? 0) + (lo.count ?? 0) })
+  }
+
+  // 2º passo: usuário confirmou no modal. Em uso → inativa (preserva histórico/rateio); senão exclui.
+  async function confirmarExcluir() {
+    if (!empresaUnica || !excluir) return
+    const { area: a, emUso } = excluir
+    setExcluindo(true); setMsg(null)
     const { error } = emUso > 0
       ? await supabase.from('erp_propriedade_area').update({ ativo: false }).eq('id', a.id).eq('company_id', empresaUnica)
       : await supabase.from('erp_propriedade_area').delete().eq('id', a.id).eq('company_id', empresaUnica)
+    setExcluindo(false); setExcluir(null)
     if (error) setMsg(erroAmigavel(error))
     else { setMsg(emUso > 0 ? `"${a.nome}" inativada (estava em uso).` : `"${a.nome}" excluída.`); await carregar() }
   }
@@ -272,7 +280,7 @@ export default function AreasPropriedadePage() {
                           {a.ativo ? (
                             <>
                               <button onClick={() => editar(a)} style={linkBtn}>editar</button>
-                              <button onClick={() => void excluirArea(a)} style={{ ...linkBtn, color: '#C44536' }}>excluir</button>
+                              <button onClick={() => void pedirExcluir(a)} style={{ ...linkBtn, color: RED }}>excluir</button>
                             </>
                           ) : (
                             <button onClick={() => void reativarArea(a)} style={linkBtn}>reativar</button>
@@ -323,6 +331,29 @@ export default function AreasPropriedadePage() {
           </div>
         </div>
       </div>
+
+      <Modal
+        open={!!excluir}
+        onClose={() => { if (!excluindo) setExcluir(null) }}
+        title={excluir && excluir.emUso > 0 ? 'Inativar área em uso' : 'Excluir área'}
+        footer={excluir && (
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+            <button type="button" onClick={() => setExcluir(null)} disabled={excluindo} style={btnSec}>Cancelar</button>
+            <button type="button" onClick={() => void confirmarExcluir()} disabled={excluindo}
+              style={{ ...btnPri, background: RED, color: 'var(--ps-superficie)', opacity: excluindo ? 0.6 : 1 }}>
+              {excluindo ? 'Processando…' : excluir.emUso > 0 ? 'Inativar área' : 'Excluir área'}
+            </button>
+          </div>
+        )}
+      >
+        {excluir && (
+          <div style={{ fontSize: 13, color: ESP }}>
+            {excluir.emUso > 0
+              ? <>A área <b>&quot;{excluir.area.nome}&quot;</b> está em uso por <b>{excluir.emUso}</b> animal(is)/lote(s). Para não quebrar histórico e rateio, ela <b>não será excluída</b> — será <b>inativada</b> (sai das listagens ativas e do rateio).</>
+              : <>Excluir a área <b>&quot;{excluir.area.nome}&quot;</b>? Esta ação não pode ser desfeita.</>}
+          </div>
+        )}
+      </Modal>
     </div>
   )
 }
