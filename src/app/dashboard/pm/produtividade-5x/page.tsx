@@ -393,6 +393,40 @@ export default function Produtividade5xPage() {
       .sort((a, b) => b.horas - a.horas)
   }, [tempoEtapa, linhas, podeVerCusto])
 
+  // f45e761d (tela 134): economia por etapa = quanto a IA JÁ poupou no período, medido nas peças finais.
+  // Nada inventado (RD-38): só entra a etapa que tem base dos DOIS lados (horas/peça com IA e sem IA) e em que
+  // a IA reduziu a hora/peça. Horas poupadas = (horas/peça sem IA − horas/peça com IA) × peças feitas com IA.
+  // R$ = horas poupadas × custo/hora médio real da folha (só para quem vê folha; sem folha fica só em horas).
+  // A etapa do Mapa (nome fixo) casa com a etapa do job do cliente pelo nome (sem acento, sem caixa).
+  const normEtapa = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
+  const economiaPorEtapa = useMemo<Map<string, { horas: number; reais: number | null; pecas: number }>>(() => {
+    // custo/hora médio da empresa (ponderado pelas horas confirmadas), só quando a folha está liberada.
+    let custoPond = 0, horasComCusto = 0
+    for (const l of linhas) {
+      const h = Number(l.horas_confirmadas || 0)
+      if (l.custo_hora !== null && l.custo_hora !== undefined) { custoPond += Number(l.custo_hora) * h; horasComCusto += h }
+    }
+    const custoHoraMedio = podeVerCusto && horasComCusto > 0 ? custoPond / horasComCusto : null
+    const m = new Map<string, { horas: number; reais: number | null; pecas: number }>()
+    for (const e of etapasIa) {
+      if (e.horas_peca_com === null || e.horas_peca_sem === null) continue
+      if (e.com_ia <= 0 || e.horas_peca_sem <= e.horas_peca_com) continue
+      const horas = (e.horas_peca_sem - e.horas_peca_com) * e.com_ia
+      const reais = custoHoraMedio !== null ? horas * custoHoraMedio : null
+      m.set(normEtapa(e.etapa), { horas, reais, pecas: e.com_ia })
+    }
+    return m
+  }, [etapasIa, linhas, podeVerCusto])
+
+  // casa o card do Mapa (nome fixo) com a etapa do job do cliente: nome igual ou um contém o outro.
+  const economiaDaAlavanca = (etapa: string) => {
+    const alvo = normEtapa(etapa)
+    for (const [nome, ec] of economiaPorEtapa) {
+      if (nome === alvo || nome.includes(alvo) || alvo.includes(nome)) return ec
+    }
+    return null
+  }
+
   if (!empresa) return <EmpresaNaoResolvida carregando={carregandoEmpresa} temEmpresa={companies.length > 0} tela="o Painel 5×" />
 
   return (
@@ -740,8 +774,9 @@ export default function Produtividade5xPage() {
           </div>
         )}
 
-        {/* f45e761d — Mapa de alavancas por etapa: onde a hora ainda é manual e qual recurso de IA a reduz.
-            Economia por etapa (horas e R$/mês) fica em estado honesto até existir apontamento POR ETAPA (RD-38). */}
+        {/* f45e761d — Mapa de alavancas por etapa: onde a hora ainda é manual, qual recurso de IA a reduz e quanto
+            a IA JÁ poupou (horas e R$) no período. A economia vem das peças finais marcadas (com IA × sem IA) pela
+            RPC fn_pm_pecas_ia_resumo.por_etapa — só aparece na etapa que tem base dos dois lados (RD-38). */}
         <section aria-label="Mapa de alavancas por etapa" style={{ display: 'grid', gap: 'var(--ps-space-3, 12px)' }}>
           <div>
             <h2 style={{ margin: 0, fontSize: 'var(--ps-fs-md, 16px)', color: TEXTO, fontWeight: 700 }}>Mapa de alavancas por etapa</h2>
@@ -751,7 +786,9 @@ export default function Produtividade5xPage() {
             </p>
           </div>
           <div style={{ display: 'grid', gap: 'var(--ps-space-3, 12px)', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))' }}>
-            {ALAVANCAS.map((a) => (
+            {ALAVANCAS.map((a) => {
+              const ec = economiaDaAlavanca(a.etapa)
+              return (
               <article key={a.etapa} style={{ border: `1px solid ${BORDA}`, borderRadius: 14, background: SUPERF, padding: 'var(--ps-space-3, 12px)', display: 'grid', gap: 8 }}>
                 <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTO, fontWeight: 700 }}>{a.etapa}</div>
                 <div>
@@ -763,16 +800,29 @@ export default function Produtividade5xPage() {
                   <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTO }}>{a.ia}</div>
                 </div>
                 <div>
-                  <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, fontWeight: 600 }}>Economia no mês</div>
-                  <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM }}>Sem base por etapa ainda</div>
+                  <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, fontWeight: 600 }}>Economia com IA no período</div>
+                  {ec ? (
+                    <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTO, fontWeight: 600 }}>
+                      {num(ec.horas, 1)} h{ec.reais !== null ? ` · ${fmtR(ec.reais)}` : ''}
+                      <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, fontWeight: 400 }}>
+                        {num(ec.pecas)} peça{ec.pecas === 1 ? '' : 's'} com IA · poupadas vs. fazer sem IA
+                        {ec.reais === null ? ' · R$ só com acesso à folha' : ''}
+                      </div>
+                    </div>
+                  ) : (
+                    <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM }}>Sem base por etapa ainda</div>
+                  )}
                 </div>
               </article>
-            ))}
+              )
+            })}
           </div>
           <p style={{ margin: 0, fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>
-            As horas e o custo por etapa estão na leitura <strong>Por etapa</strong> (botão de visão acima), medidos pelo
-            tempo de permanência dos trabalhos em cada situação do fluxo. Os cards aqui são o mapa qualitativo: a hora
-            manual de cada etapa e o recurso de IA que a reduz. A economia real depende de quanto dessa hora a IA tira.
+            A <strong>economia com IA</strong> de cada etapa é medida nas peças finais marcadas como feitas com IA ou
+            sem IA: horas poupadas = (horas por peça sem IA − com IA) × peças feitas com IA; em R$, pelo custo/hora real
+            da folha (só para quem vê folha). A etapa ainda sem peças marcadas dos dois lados mostra “Sem base por etapa
+            ainda” — nada é estimado (RD-38). O tempo bruto por situação do fluxo continua na leitura
+            <strong> Por etapa</strong> (botão de visão acima).
           </p>
         </section>
       </div>
