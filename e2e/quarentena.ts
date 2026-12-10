@@ -91,15 +91,6 @@ export const QUARENTENA: SpecQuarentenado[] = [
     code: 'desenvolvedor_5_g',
   },
   {
-    spec: 'e2e/jornadas/aceitacao/agency-origens-semente.spec.ts',
-    area: 'agency-origens',
-    motivo: 'asserção da linha 31 falha no banco de testes novo (DEMO da agência sem algum dado da semente); trava o teste da main e ~32 PRs. Conserto: Eng. Chefe msg 8787bb9d, ação 2',
-    desde: '2026-10-11T09:00:00Z',
-    runs: [0, 0], // run da aceitacao-main 01:09 e o seguinte (CEO destrava manual, 11/10)
-    ate: '2026-12-12', // RENOVADO Eng. Chefe 2026-12-10 (conserto-main): venceu 09/12 e re-congelou o portão (@pos run 48435517126); renovação curta, tarefa de conserto ao Code dono
-    code: 'gilberto-desenv',
-  },
-  {
     spec: 'e2e/jornadas/aceitacao/agente-caixa-mensagens.spec.ts',
     area: 'agentes-caixa',
     motivo: 'QUARENTENA TEMPORÁRIA seed-gap banco de testes — restaurar após semear (semente-demo). Eng. Chefe msg 00149d0d, ação 2',
