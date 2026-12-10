@@ -172,6 +172,8 @@ export function fmtDocumento(v: string | null | undefined): string {
 }
 const fmtCep = (v: string | null | undefined) => { const d = so(v); return d.length === 8 ? `${d.slice(0, 5)}-${d.slice(5)}` : (v ?? '') }
 export const n2 = (v: number | null | undefined) => (v == null || Number.isNaN(v)) ? '' : v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+// Colunas de imposto por item do DANFE oficial nunca ficam em branco: sem valor, imprimem "0,00" (B.CÁLC/VALOR/ALÍQ).
+const n2z = (v: number | null | undefined) => (v == null || Number.isNaN(v)) ? '0,00' : n2(v)
 const n4 = (v: number | null | undefined) => (v == null || Number.isNaN(v)) ? '' : v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })
 const dataBR = (iso: string | null | undefined) => { if (!iso) return ''; const [y, m, d] = iso.slice(0, 10).split('-'); return y && m && d ? `${d}/${m}/${y}` : '' }
 const horaBR = (iso: string | null | undefined) => (iso && iso.length >= 16 ? iso.slice(11, 16) : '')
@@ -311,7 +313,7 @@ export async function gerarDanfePdf(d: DanfeDados, o: DanfeOpcoes): Promise<Uint
     const n = Math.min(6, quebra(desc, font, 6.2, colDesc).length)
     return Math.max(11, n * 7 + 4)
   })
-  const FIXO_P1 = 14 + 62 + 88 + 22 + 22 + 75 + 53 + 75 + 9 + 14 // até o cabeçalho da tabela de produtos (pág. 1)
+  const FIXO_P1 = 14 + 74 + 88 + 22 + 22 + 75 + 53 + 75 + 9 + 14 // até o cabeçalho da tabela de produtos (pág. 1) — canhoto 74 (com a linha-resumo)
   const FIXO_PN = 14 + 88 + 9 + 14
   const linhasInfo = quebra(infoTxt, font, 6.5, CW * 0.7 - 6).length
   const alturaAdicionais = 9 + Math.max(62, linhasInfo * 7.4 + 12)
@@ -438,8 +440,8 @@ export async function gerarDanfePdf(d: DanfeDados, o: DanfeOpcoes): Promise<Uint
     const cst = `${it.origem ?? ''}${it.cst ?? ''}`
     const vals: Record<string, string> = {
       cod: it.codigo ?? '', desc: '', ncm: it.ncm ?? '', cst, cfop: it.cfop ?? '', un: it.un ?? '',
-      qtd: n4(it.quantidade), vun: n4(it.valorUnitario), vt: n2(it.valorTotal), bc: n2(it.baseIcms), vi: n2(it.valorIcms),
-      vipi: n2(it.valorIpi), ai: n2(it.aliqIcms), aipi: n2(it.aliqIpi),
+      qtd: n4(it.quantidade), vun: n4(it.valorUnitario), vt: n2(it.valorTotal), bc: n2z(it.baseIcms), vi: n2z(it.valorIcms),
+      vipi: n2z(it.valorIpi), ai: n2z(it.aliqIcms), aipi: n2z(it.aliqIpi),
     }
     let x = M
     for (const col of COLS) {
@@ -487,18 +489,21 @@ export async function gerarDanfePdf(d: DanfeDados, o: DanfeOpcoes): Promise<Uint
     if (!autorizada) marca(page)
     let y = M
     if (p === 0) {
-      // 1) canhoto
+      // 1) canhoto (recibo) — faixa de cima com o "RECEBEMOS DE…" e, abaixo, a LINHA-RESUMO da nota
+      // (data de emissão · DEST/REME · valor total), como na DANFE oficial, para o recebedor conferir sem abrir a nota.
       const wNF = 104
-      campo(c, M, y, CW - wNF, 22, 'RECEBEMOS DE', `${d.emitente.razaoSocial.toUpperCase()} OS PRODUTOS E/OU SERVIÇOS CONSTANTES DA NOTA FISCAL ELETRÔNICA INDICADA AO LADO`, { size: 6.4, linhas: 2 })
-      caixa(c, M + CW - wNF, y, wNF, 40)
-      texto(c, 'NF-e', M + CW - wNF + wNF / 2 - bold.widthOfTextAtSize('NF-e', 11) / 2, y + 13, 11, true)
+      campo(c, M, y, CW - wNF, 34, 'RECEBEMOS DE', `${d.emitente.razaoSocial.toUpperCase()} OS PRODUTOS E/OU SERVIÇOS CONSTANTES DA NOTA FISCAL ELETRÔNICA INDICADA AO LADO`, { size: 6.4, linhas: 2 })
+      const resumo = `DATA DE EMISSÃO: ${dataBR(d.dataEmissaoISO) || '—'}     DEST./REME.: ${(d.destinatario.nome || '—').toUpperCase()}     VALOR TOTAL: R$ ${n2(tot.valorNota) || '0,00'}`
+      texto(c, quebra(resumo, font, 5.8, CW - wNF - 5, 1)[0] ?? '', M + 2.5, y + 31, 5.8)
+      caixa(c, M + CW - wNF, y, wNF, 52)
+      texto(c, 'NF-e', M + CW - wNF + wNF / 2 - bold.widthOfTextAtSize('NF-e', 11) / 2, y + 16, 11, true)
       const nn = `Nº ${fmtNumero(d.numero) || '—'}`
-      texto(c, nn, M + CW - wNF + wNF / 2 - bold.widthOfTextAtSize(nn, 8.2) / 2, y + 24, 8.2, true)
+      texto(c, nn, M + CW - wNF + wNF / 2 - bold.widthOfTextAtSize(nn, 8.2) / 2, y + 30, 8.2, true)
       const ss = `SÉRIE ${d.serie ?? '—'}`
-      texto(c, ss, M + CW - wNF + wNF / 2 - bold.widthOfTextAtSize(ss, 8.2) / 2, y + 34, 8.2, true)
-      campo(c, M, y + 22, 112, 18, 'DATA DE RECEBIMENTO', '')
-      campo(c, M + 112, y + 22, CW - wNF - 112, 18, 'IDENTIFICAÇÃO E ASSINATURA DO RECEBEDOR', '')
-      y += 40 + 8
+      texto(c, ss, M + CW - wNF + wNF / 2 - bold.widthOfTextAtSize(ss, 8.2) / 2, y + 42, 8.2, true)
+      campo(c, M, y + 34, 112, 18, 'DATA DE RECEBIMENTO', '')
+      campo(c, M + 112, y + 34, CW - wNF - 112, 18, 'IDENTIFICAÇÃO E ASSINATURA DO RECEBEDOR', '')
+      y += 52 + 8
       linhaTracejada(page, y - 4)
       y += 14
     }
