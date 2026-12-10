@@ -4,8 +4,11 @@
 // "Lançar produção do dia" no MODO PRÓPRIO: a empresa SEM sistema de produção integrado lança aqui,
 // celular primeiro, em poucos toques. Mesmos campos do modelo canônico (prod_producao_mov). O modo
 // CONECTADO (vem do sistema de produção) é só leitura e entra noutra fatia.
-// Backend já na main: fn_prod_producao_dia_lancar (#8499) + fn_prod_producao_dia_listar (#8476).
-// RD-106: cores por token do design system PS (sem hex cravado). RD-95: "?" em todo campo.
+// Backend já na main: fn_prod_producao_dia_lancar (#8499) + fn_prod_producao_dia_listar (#8476)
+//   + fn_prod_producao_dia_corrigir + fn_prod_producao_dia_excluir (#8499).
+// RD-98 (CRUD completo): esta fatia liga EDITAR e EXCLUIR nos lançamentos do modo próprio; as linhas
+//   conectadas (fonte='conectado') ficam só leitura. Exclusão é lógica (rastreável) no backend.
+// RD-106: cores por token do design system PS (sem hex cravado). RD-95: "?" em todo campo/ação.
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
@@ -22,6 +25,8 @@ const numBR = (s: string): number | null => {
   const n = Number(t.replace(/\./g, '').replace(',', '.'))
   return Number.isFinite(n) ? n : null
 }
+// número → pt-BR em campo de edição (sem separador de milhar, vírgula decimal): 1020 → "1020"; 1200.5 → "1200,5"
+const numParaCampo = (v: number | null | undefined) => (v == null ? '' : String(v).replace('.', ','))
 const fmtN = (v: number | null, dec = 0) =>
   v == null ? '—' : v.toLocaleString('pt-BR', { minimumFractionDigits: dec, maximumFractionDigits: dec })
 
@@ -30,7 +35,7 @@ type Setor = { id: string; nome: string }
 type Mov = {
   id: string; documento: string | null; data: string; turno: string | null
   setor_id: string | null; setor_nome: string | null
-  produto_codigo: string; produto_nome: string; tipo_mov: string
+  produto_id: string | null; produto_codigo: string; produto_nome: string; tipo_mov: string
   quantidade: number; unidade: string; pecas: number | null; volumes: number | null
   lote: string | null; responsavel: string | null; fonte: string; sistema_origem: string | null
 }
@@ -44,7 +49,7 @@ const UNIDADES = ['kg', 'un', 'cx', 'm', 'L']
 const rotuloTipo = (t: string) => TIPOS.find((x) => x.v === t)?.r ?? t
 
 const FORM0 = {
-  data: hojeISO(), tipo_mov: 'producao' as Tipo, produto_codigo: '', produto_nome: '',
+  data: hojeISO(), tipo_mov: 'producao' as Tipo, produto_codigo: '', produto_nome: '', produto_id: '',
   quantidade: '', unidade: 'kg', setor_id: '', turno: '', documento: '',
   pecas: '', volumes: '', lote: '', responsavel: '', observacao: '',
 }
@@ -64,6 +69,10 @@ export default function LancarProducaoDiaPage() {
   const [movs, setMovs] = useState<Mov[]>([])
   const [aviso, setAviso] = useState<{ texto: string; tipo: 'ok' | 'erro' | 'info' } | null>(null)
   const avisar = (texto: string, tipo: 'ok' | 'erro' | 'info' = 'info') => setAviso({ texto, tipo })
+  // RD-98: editar e excluir o lançamento do modo próprio.
+  const [editId, setEditId] = useState<string | null>(null)
+  const [pendenteExcluir, setPendenteExcluir] = useState<Mov | null>(null)
+  const [excluindo, setExcluindo] = useState(false)
 
   const semEmpresa = !companyId
   const semPlanta = !!companyId && !carregandoPl && plantas.length === 0
@@ -108,30 +117,90 @@ export default function LancarProducaoDiaPage() {
     [companyId, plantId, form.produto_codigo, form.produto_nome, form.quantidade],
   )
 
-  async function lancar() {
+  // Começar a corrigir um lançamento do modo próprio: carrega os campos (inclui observacao, que a lista
+  // não traz, lida direto da tabela — a RLS por empresa garante que só vê o da própria empresa).
+  async function iniciarEdicao(m: Mov) {
+    if (m.fonte !== 'proprio') { avisar('Lançamento do sistema de produção é só leitura — corrija na origem.', 'info'); return }
+    let observacao = ''
+    const { data } = await supabase.from('prod_producao_mov').select('observacao').eq('id', m.id).maybeSingle()
+    if (data && typeof (data as { observacao?: string }).observacao === 'string') observacao = (data as { observacao: string }).observacao
+    setForm({
+      data: m.data, tipo_mov: (m.tipo_mov as Tipo), produto_codigo: m.produto_codigo, produto_nome: m.produto_nome,
+      produto_id: m.produto_id ?? '', quantidade: numParaCampo(m.quantidade), unidade: m.unidade,
+      setor_id: m.setor_id ?? '', turno: m.turno ?? '', documento: m.documento ?? '',
+      pecas: numParaCampo(m.pecas), volumes: numParaCampo(m.volumes), lote: m.lote ?? '',
+      responsavel: m.responsavel ?? '', observacao,
+    })
+    setEditId(m.id)
+    if (m.setor_id || m.turno || m.documento || m.pecas != null || m.volumes != null || m.lote || m.responsavel || observacao) setMaisDetalhes(true)
+    setAviso(null)
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  function cancelarEdicao() {
+    setEditId(null)
+    setForm((f) => ({ ...FORM0, data: f.data })) // mantém a data escolhida; limpa o resto
+    setAviso(null)
+  }
+
+  async function salvar() {
     if (!companyId || !plantId) { avisar('Escolha a empresa no topo e a planta antes de lançar.', 'erro'); return }
     const q = numBR(form.quantidade)
     if (!form.produto_codigo.trim() || !form.produto_nome.trim()) { avisar('Informe o código e o nome do produto.', 'erro'); return }
     if (q == null || q <= 0) { avisar('Informe uma quantidade maior que zero.', 'erro'); return }
     setSalvando(true); setAviso(null)
     try {
-      const { error } = await supabase.rpc('fn_prod_producao_dia_lancar', {
-        p_company_id: companyId, p_plant_id: plantId, p_data: form.data,
-        p_produto_codigo: form.produto_codigo.trim(), p_produto_nome: form.produto_nome.trim(),
-        p_tipo_mov: form.tipo_mov, p_quantidade: q, p_unidade: form.unidade,
-        p_setor_id: form.setor_id || null, p_turno: form.turno.trim() || null,
-        p_documento: form.documento.trim() || null, p_pecas: numBR(form.pecas),
-        p_volumes: numBR(form.volumes), p_lote: form.lote.trim() || null,
-        p_responsavel: form.responsavel.trim() || null, p_observacao: form.observacao.trim() || null,
-      })
-      if (error) throw error
-      avisar(`${rotuloTipo(form.tipo_mov)} de ${fmtN(q, q % 1 ? 1 : 0)} ${form.unidade} lançada — ${form.produto_codigo.trim()} ${form.produto_nome.trim()}.`, 'ok')
-      // mantém planta/data/tipo/unidade; limpa só o produto e as quantidades (próximo lançamento rápido)
-      setForm((f) => ({ ...f, produto_codigo: '', produto_nome: '', quantidade: '', pecas: '', volumes: '', lote: '' }))
+      if (editId) {
+        const { error } = await supabase.rpc('fn_prod_producao_dia_corrigir', {
+          p_id: editId, p_company_id: companyId, p_plant_id: plantId, p_data: form.data,
+          p_produto_codigo: form.produto_codigo.trim(), p_produto_nome: form.produto_nome.trim(),
+          p_tipo_mov: form.tipo_mov, p_quantidade: q, p_unidade: form.unidade,
+          p_setor_id: form.setor_id || null, p_produto_id: form.produto_id || null,
+          p_turno: form.turno.trim() || null, p_documento: form.documento.trim() || null,
+          p_pecas: numBR(form.pecas), p_volumes: numBR(form.volumes), p_lote: form.lote.trim() || null,
+          p_responsavel: form.responsavel.trim() || null, p_observacao: form.observacao.trim() || null,
+        })
+        if (error) throw error
+        avisar(`Lançamento corrigido — ${form.produto_codigo.trim()} ${form.produto_nome.trim()}.`, 'ok')
+        setEditId(null)
+        setForm((f) => ({ ...FORM0, data: f.data }))
+      } else {
+        const { error } = await supabase.rpc('fn_prod_producao_dia_lancar', {
+          p_company_id: companyId, p_plant_id: plantId, p_data: form.data,
+          p_produto_codigo: form.produto_codigo.trim(), p_produto_nome: form.produto_nome.trim(),
+          p_tipo_mov: form.tipo_mov, p_quantidade: q, p_unidade: form.unidade,
+          p_setor_id: form.setor_id || null, p_turno: form.turno.trim() || null,
+          p_documento: form.documento.trim() || null, p_pecas: numBR(form.pecas),
+          p_volumes: numBR(form.volumes), p_lote: form.lote.trim() || null,
+          p_responsavel: form.responsavel.trim() || null, p_observacao: form.observacao.trim() || null,
+        })
+        if (error) throw error
+        avisar(`${rotuloTipo(form.tipo_mov)} de ${fmtN(q, q % 1 ? 1 : 0)} ${form.unidade} lançada — ${form.produto_codigo.trim()} ${form.produto_nome.trim()}.`, 'ok')
+        // mantém planta/data/tipo/unidade; limpa só o produto e as quantidades (próximo lançamento rápido)
+        setForm((f) => ({ ...f, produto_codigo: '', produto_nome: '', produto_id: '', quantidade: '', pecas: '', volumes: '', lote: '' }))
+      }
       await carregarLista()
     } catch (e: any) {
-      avisar(erroAmigavel(e, 'Não foi possível lançar a produção agora.'), 'erro')
+      avisar(erroAmigavel(e, editId ? 'Não foi possível corrigir o lançamento agora.' : 'Não foi possível lançar a produção agora.'), 'erro')
     } finally { setSalvando(false) }
+  }
+
+  async function excluir() {
+    const m = pendenteExcluir
+    if (!m || !companyId || !plantId) return
+    setExcluindo(true)
+    try {
+      const { error } = await supabase.rpc('fn_prod_producao_dia_excluir', {
+        p_id: m.id, p_company_id: companyId, p_plant_id: plantId,
+      })
+      if (error) throw error
+      setPendenteExcluir(null)
+      if (editId === m.id) cancelarEdicao()
+      avisar(`Lançamento excluído — ${m.produto_codigo} ${m.produto_nome}.`, 'ok')
+      await carregarLista()
+    } catch (e: any) {
+      avisar(erroAmigavel(e, 'Não foi possível excluir o lançamento agora.'), 'erro')
+    } finally { setExcluindo(false) }
   }
 
   const avisoCor = (t: 'ok' | 'erro' | 'info') => t === 'ok' ? 'var(--ps-verde)' : t === 'erro' ? 'var(--ps-vermelho)' : 'var(--ps-amarelo)'
@@ -145,6 +214,14 @@ export default function LancarProducaoDiaPage() {
           integrado, a produção vem dele e esta tela mostra só para conferência.
         </p>
       </div>
+
+      {editId && (
+        <div className='p-3 rounded text-sm flex items-center justify-between gap-3'
+          style={{ background: 'color-mix(in srgb, var(--ps-destaque, #C8941A) 12%, transparent)', color: 'var(--ps-texto)' }}>
+          <span>Corrigindo um lançamento — altere os campos acima e clique em <strong>Salvar correção</strong>.</span>
+          <button type='button' onClick={cancelarEdicao} className='underline underline-offset-2 shrink-0' style={{ color: 'var(--ps-destaque, #C8941A)' }}>Cancelar</button>
+        </div>
+      )}
 
       {aviso && (
         <div className='p-3 rounded text-sm' style={{
@@ -270,10 +347,10 @@ export default function LancarProducaoDiaPage() {
         )}
       </div>
 
-      <button onClick={lancar} disabled={salvando || !podeLancar}
+      <button onClick={salvar} disabled={salvando || !podeLancar}
         className='w-full py-3 rounded font-medium disabled:opacity-50'
         style={{ background: 'var(--ps-destaque, #C8941A)', color: 'var(--ps-contraste, #FFFFFF)' }}>
-        {salvando ? 'Lançando…' : 'Lançar produção'}
+        {salvando ? (editId ? 'Salvando…' : 'Lançando…') : (editId ? 'Salvar correção' : 'Lançar produção')}
       </button>
 
       <div className='space-y-2 pt-2'>
@@ -299,21 +376,57 @@ export default function LancarProducaoDiaPage() {
                 <th className='px-3 py-2'>Produto</th>
                 <th className='px-3 py-2 text-right'>Quantidade</th>
                 <th className='px-3 py-2'>Origem</th>
+                <th className='px-3 py-2 text-right'><span className='inline-flex items-center justify-end'>Ações<AjudaCampo chave='industria.producao_dia.acoes' rota={ROTA} /></span></th>
               </tr>
             </thead>
             <tbody>
               {movs.map((m) => (
-                <tr key={m.id} className='border-t'>
+                <tr key={m.id} className='border-t' style={editId === m.id ? { background: 'color-mix(in srgb, var(--ps-destaque, #C8941A) 8%, transparent)' } : undefined}>
                   <td className='px-3 py-2'>{rotuloTipo(m.tipo_mov)}</td>
                   <td className='px-3 py-2'>{m.produto_codigo} · {m.produto_nome}</td>
                   <td className='px-3 py-2 text-right' style={{ fontVariantNumeric: 'tabular-nums' }}>{fmtN(m.quantidade, m.quantidade % 1 ? 1 : 0)} {m.unidade}</td>
                   <td className='px-3 py-2'>{m.fonte === 'conectado' ? 'Sistema de produção' : 'Lançado aqui'}</td>
+                  <td className='px-3 py-2 text-right whitespace-nowrap'>
+                    {m.fonte === 'proprio' ? (
+                      <span className='inline-flex gap-3 justify-end'>
+                        <button type='button' onClick={() => iniciarEdicao(m)} className='underline underline-offset-2' style={{ color: 'var(--ps-destaque, #C8941A)' }}>Corrigir</button>
+                        <button type='button' onClick={() => setPendenteExcluir(m)} className='underline underline-offset-2' style={{ color: 'var(--ps-vermelho)' }}>Excluir</button>
+                      </span>
+                    ) : (
+                      <span style={{ color: 'color-mix(in srgb, var(--ps-texto, #3D2314) 45%, transparent)' }}>só leitura</span>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         )}
       </div>
+
+      {pendenteExcluir && (
+        <div className='fixed inset-0 z-50 flex items-center justify-center p-4' style={{ background: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 45%, transparent)' }}
+          role='dialog' aria-modal='true' aria-label='Confirmar exclusão'>
+          <div className='w-full max-w-sm rounded-lg p-5 space-y-4' style={{ background: 'var(--ps-superficie, #FFFFFF)', color: 'var(--ps-texto)' }}>
+            <div className='space-y-1'>
+              <h2 className='text-base font-bold'>Excluir lançamento?</h2>
+              <p className='text-sm' style={{ color: 'color-mix(in srgb, var(--ps-texto, #3D2314) 65%, transparent)' }}>
+                {rotuloTipo(pendenteExcluir.tipo_mov)} de {fmtN(pendenteExcluir.quantidade, pendenteExcluir.quantidade % 1 ? 1 : 0)} {pendenteExcluir.unidade} — {pendenteExcluir.produto_codigo} {pendenteExcluir.produto_nome}.
+                A exclusão é rastreável (guarda quem e quando) e sai da lista do dia.
+              </p>
+            </div>
+            <div className='flex justify-end gap-3'>
+              <button type='button' onClick={() => setPendenteExcluir(null)} disabled={excluindo}
+                className='px-4 py-2 rounded text-sm border disabled:opacity-50'
+                style={{ borderColor: 'var(--ps-borda, #E7DECF)', color: 'var(--ps-texto)' }}>Cancelar</button>
+              <button type='button' onClick={excluir} disabled={excluindo}
+                className='px-4 py-2 rounded text-sm font-medium disabled:opacity-50'
+                style={{ background: 'var(--ps-vermelho)', color: 'var(--ps-contraste, #FFFFFF)' }}>
+                {excluindo ? 'Excluindo…' : 'Excluir'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
