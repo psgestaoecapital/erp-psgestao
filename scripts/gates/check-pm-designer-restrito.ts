@@ -31,8 +31,12 @@ ok(!/PAPEIS\.map\(\(r\) => <option/.test(acessos) || /papeisDaEmpresa\(areasCont
 ok(!/PAPEIS_AGENCIA[\s\S]{0,400}gerente_planta/.test(acessos), 'lista da agência não tem Gerente de Planta, RH Industrial nem SST')
 
 const jf = ler('src/components/pm/JobFluxo.tsx')
-ok(/fn_pm_job_mover_status/.test(jf) && /p_status: "em_producao"/.test(jf) && /p_status: "em_aprovacao"/.test(jf),
-  'tela do job: botões Começar produção e Finalizar / Enviar p/ aprovação')
+// #14618: os botões por etapa saem de acoesEtapaJob (pmStatus) e gravam por fn_pm_job_etapa_mudar, que reusa
+// fn_pm_job_mover_status — o gatilho do designer (só Não iniciada→Em produção→Em aprovação) continua valendo no banco.
+const ps = ler('src/lib/pmStatus.ts')
+ok(/fn_pm_job_etapa_mudar/.test(jf) && /acoesEtapaJob\(estado\.status\)/.test(jf)
+  && /rotulo: 'Iniciar produção', para: 'em_producao'/.test(ps) && /rotulo: 'Enviar para aprovação', para: 'em_aprovacao'/.test(ps),
+  'tela do job: botões Iniciar produção e Enviar para aprovação')
 
 if (falhas) { console.error(`\ncheck-pm-designer-restrito: ${falhas} falha(s)`); process.exit(1) }
 console.log('\nPapéis da agência e fluxo do designer: ok')

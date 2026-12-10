@@ -60,7 +60,9 @@ export default function ApontamentoHorasPage() {
   const [jobSel, setJobSel] = useState(''); const [membroSel, setMembroSel] = useState('')
   // tela 12 · "Horas × estimado" do job em tempo real com alerta em 80% (req kpi 4b99c6da · doc V32 · PM-T 6–8).
   // Realizado = soma VIVA do agency_timesheet do job (reflete o que acabou de ser lançado); estimado = agency_jobs.horas_estimadas.
-  const [jobProg, setJobProg] = useState<{ est: number; real: number } | null>(null)
+  // padrao = tempo padrão aprendido do serviço do job (mediana das entregas das últimas 4 semanas, req de05cacd):
+  // entra como base da previsão de estouro quando não há estimativa manual, e como contraponto quando há.
+  const [jobProg, setJobProg] = useState<{ est: number; real: number; padrao: number | null } | null>(null)
   const [horasManual, setHorasManual] = useState<number | null>(null); const [desc, setDesc] = useState('')
   const [rodando, setRodando] = useState<number | null>(null); const [tick, setTick] = useState(0)
   const timer = useRef<ReturnType<typeof setInterval> | null>(null)
@@ -154,13 +156,23 @@ export default function ApontamentoHorasPage() {
     if (!empresa || !jobSel) { setJobProg(null); return }
     void (async () => {
       const [jr, tr] = await Promise.all([
-        supabase.from('agency_jobs').select('horas_estimadas').eq('company_id', empresa).eq('id', jobSel).is('excluido_em', null).maybeSingle(),
+        supabase.from('agency_jobs').select('horas_estimadas, servico_id').eq('company_id', empresa).eq('id', jobSel).is('excluido_em', null).maybeSingle(),
         supabase.from('agency_timesheet').select('horas').eq('company_id', empresa).eq('job_id', jobSel).is('excluido_em', null),
       ])
       if (!ativo) return
-      const est = Number((jr.data as { horas_estimadas?: number | null } | null)?.horas_estimadas ?? 0)
+      const jrow = jr.data as { horas_estimadas?: number | null; servico_id?: string | null } | null
+      const est = Number(jrow?.horas_estimadas ?? 0)
       const real = ((tr.data ?? []) as Array<{ horas: number | null }>).reduce((s, r) => s + Number(r.horas ?? 0), 0)
-      setJobProg({ est, real })
+      // Tempo padrão aprendido do serviço do job (req de05cacd): mediana por entrega das últimas 4 semanas, só
+      // quando há amostra suficiente (fn_pm_tempo_padrao_entrega devolve mediana_horas null até 5 entregas).
+      let padrao: number | null = null
+      if (jrow?.servico_id) {
+        const { data: tp } = await supabase.rpc('fn_pm_tempo_padrao_entrega', { p_company_id: empresa, p_servico_id: jrow.servico_id, p_semanas: 4 })
+        if (!ativo) return
+        const linha = ((tp ?? []) as Array<{ mediana_horas: number | null; suficiente: boolean }>).find((r) => r.suficiente && r.mediana_horas != null)
+        padrao = linha ? Number(linha.mediana_horas) : null
+      }
+      setJobProg({ est, real, padrao })
     })()
     return () => { ativo = false }
   }, [empresa, jobSel, linhas]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -330,30 +342,34 @@ export default function ApontamentoHorasPage() {
               </select>
             </label>
           </div>
-          {/* tela 12 · Horas × estimado do job em tempo real, com alerta em 80% e aviso de estouro (req kpi 4b99c6da). */}
+          {/* tela 12/135 · Horas × base do job em tempo real, com alerta em 80% e previsão de estouro (req kpi 4b99c6da
+              + de05cacd): a base é a estimativa manual quando existe; senão o tempo padrão aprendido do serviço. */}
           {jobSel && jobProg && (() => {
-            const { est, real } = jobProg
-            if (!(est > 0)) {
+            const { est, real, padrao } = jobProg
+            const fmtH = (v: number) => v.toLocaleString('pt-BR', { maximumFractionDigits: 2 })
+            // Base da previsão de estouro: estimativa manual do job; na falta dela, o tempo padrão aprendido (de05cacd).
+            const base = est > 0 ? est : (padrao ?? 0)
+            const fonte = est > 0 ? 'estimado' : 'tempo padrão do serviço'
+            if (!(base > 0)) {
               return (
                 <div data-testid="apont-horas-estimado" style={{ marginTop: 12, fontSize: 'var(--ps-fs-sm)', color: TEXTM, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                  <span>Sem horas estimadas para este job — defina a estimativa no job para acompanhar o consumo.</span>
+                  <span>Sem horas estimadas e sem tempo padrão aprendido ainda para este serviço — defina a estimativa no job, ou aponte mais entregas (4 semanas) para a previsão de estouro aparecer sozinha.</span>
                   <AjudaCampo chave="pm.apontamento.horas_estimado" />
                 </div>
               )
             }
-            const pct = Math.round((real / est) * 100)
-            const estourou = real > est
+            const pct = Math.round((real / base) * 100)
+            const estourou = real > base
             const atencao = pct >= 80 && !estourou
             const cor = estourou ? RED : atencao ? 'var(--ps-amarelo)' : GREEN
-            const fmtH = (v: number) => v.toLocaleString('pt-BR', { maximumFractionDigits: 2 })
             return (
               <div data-testid="apont-horas-estimado" style={{ marginTop: 12 }}>
                 <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
                   <span style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                    Horas × estimado do job <AjudaCampo chave="pm.apontamento.horas_estimado" />
+                    Horas × {fonte} do job <AjudaCampo chave="pm.apontamento.horas_estimado" />
                   </span>
                   <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 700, color: cor }} data-testid="apont-horas-estimado-valor">
-                    {fmtH(real)} h de {fmtH(est)} h · {pct}%
+                    {fmtH(real)} h de {fmtH(base)} h · {pct}%
                   </span>
                 </div>
                 <div style={{ height: 8, borderRadius: 999, background: 'color-mix(in srgb, var(--ps-texto) 10%, transparent)', overflow: 'hidden', marginTop: 6 }}>
@@ -362,8 +378,15 @@ export default function ApontamentoHorasPage() {
                 {(atencao || estourou) && (
                   <div style={{ marginTop: 6, fontSize: 'var(--ps-fs-sm)', color: cor, fontWeight: 600 }}>
                     {estourou
-                      ? `Estourou o estimado em ${fmtH(real - est)} h — reveja o escopo ou renegocie as horas.`
-                      : 'Atenção: já passou de 80% das horas estimadas deste job.'}
+                      ? `Estourou o ${fonte} em ${fmtH(real - base)} h — reveja o escopo ou renegocie as horas.`
+                      : `Atenção: já passou de 80% do ${fonte} deste job.`}
+                  </div>
+                )}
+                {/* Previsão de estouro pelo tempo padrão aprendido, quando a base é o estimado manual (de05cacd). */}
+                {est > 0 && padrao != null && padrao > 0 && (
+                  <div data-testid="apont-tempo-padrao-previsao" style={{ marginTop: 6, fontSize: 'var(--ps-fs-xs)', color: TEXTM, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <span>No tempo padrão do serviço (<b>{fmtH(padrao)} h</b>, aprendido em 4 semanas), este job {real > padrao ? `já passou em ${fmtH(real - padrao)} h` : `tem folga de ${fmtH(padrao - real)} h`}.</span>
+                    <AjudaCampo chave="pm.apontamento.horas_estimado" />
                   </div>
                 )}
               </div>
