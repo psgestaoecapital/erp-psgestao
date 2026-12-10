@@ -13,13 +13,17 @@
 -- Aditiva e idempotente: a capacidade só entra em posto sem valor; o apontamento usa ON CONFLICT
 -- na chave viva (company, fluxo, posto, produto, data, hora). fn_demo_reset não toca estas
 -- tabelas, logo o seed persiste ao reset da DEMO.
+--
+-- RESOLVE POR CHAVE ESTÁVEL (conserto-main gilberto-esteira 10/12): os UUID de fluxo e posto da
+-- DEMO 005 são regerados pelo fn_demo_reset, então NUNCA se hardcoda id de fluxo/posto aqui — o
+-- seed resolve o fluxo pelo nome ('Linha de Abate'), os postos pela atividade dentro do setor do
+-- fluxo e o produto pelo nome ('Boi em pé'). Qualquer referência ausente → no-op seguro (RETURN),
+-- jamais FK (a versão anterior hardcodava ids já rotacionados e quebrou o deploy-migrations).
 
 DO $$
 DECLARE
-  v_cid    uuid := 'b0700000-0000-4000-a000-000000000005';
-  v_plant  uuid := '49a0d5ae-c5f8-4969-a40e-46f800f1a2a1';
-  v_fluxo  uuid := '400b6e95-236d-46d4-ac58-58f2237f3292'; -- Linha de Abate
-  v_prod   uuid := '9e21e809-b8cd-40be-aae7-90a5618224fe'; -- Boi em pé (cabeças que entram na linha)
+  v_cid   uuid := 'b0700000-0000-4000-a000-000000000005';
+  v_fluxo uuid; v_setor uuid; v_plant uuid; v_prod uuid;
 BEGIN
   -- guarda SÓ-DEMO: só roda na empresa de demonstração
   IF NOT EXISTS (SELECT 1 FROM public.companies c WHERE c.id = v_cid AND c.is_demo = true) THEN
@@ -27,17 +31,37 @@ BEGIN
     RETURN;
   END IF;
 
-  -- 1) capacidade_hora (cb/h) nos postos da Linha de Abate, só onde está em branco
+  -- resolve o fluxo da Linha de Abate (id regenerado a cada reset) e seu setor/planta
+  SELECT id, setor_id, plant_id INTO v_fluxo, v_setor, v_plant
+  FROM public.prod_fluxo
+  WHERE company_id = v_cid AND nome = 'Linha de Abate' AND deleted_at IS NULL
+  ORDER BY created_at
+  LIMIT 1;
+
+  -- resolve o produto (cabeças que entram na linha)
+  SELECT id INTO v_prod
+  FROM public.prod_produto
+  WHERE company_id = v_cid AND nome = 'Boi em pé'
+  LIMIT 1;
+
+  IF v_fluxo IS NULL OR v_setor IS NULL OR v_plant IS NULL OR v_prod IS NULL THEN
+    RAISE NOTICE 'DEMO 005: referências (fluxo/setor/planta/produto) ausentes — seed ignorado (no-op seguro).';
+    RETURN;
+  END IF;
+
+  -- 1) capacidade_hora (cb/h) nos 6 postos da Linha de Abate, resolvidos pela atividade,
+  --    só onde está em branco (nunca sobrescreve valor já informado)
   UPDATE public.prod_posto p SET capacidade_hora = c.cap, updated_at = now()
   FROM (VALUES
-    ('a9aa6501-d71e-4ee4-bfae-b8ccba0c9426'::uuid, 32::numeric), -- 01 Insensibilização
-    ('9dec6753-e651-4999-8019-d67b588bf33d'::uuid, 32::numeric), -- 02 Sangria
-    ('b08af49c-8c29-4ed5-98cc-0962fc09abbb'::uuid, 30::numeric), -- 03 Esfola
-    ('9f1d9e5b-cb9d-4d6e-a9e5-b4ad5ae729f9'::uuid, 30::numeric), -- 04 Evisceração
-    ('31f58e7c-a643-4961-a71e-fb716e2155d6'::uuid, 30::numeric), -- 05 Inspeção oficial (SIF)
-    ('43297728-54a6-4534-a1b6-039577021361'::uuid, 28::numeric)  -- 06 Tipificação e pesagem
-  ) AS c(posto_id, cap)
-  WHERE p.id = c.posto_id AND p.company_id = v_cid AND p.capacidade_hora IS NULL;
+    ('Insensibilização'::text,       32::numeric), -- 01
+    ('Sangria',                      32::numeric), -- 02
+    ('Esfola',                       30::numeric), -- 03
+    ('Evisceração',                  30::numeric), -- 04
+    ('Inspeção oficial (SIF)',       30::numeric), -- 05
+    ('Tipificação e pesagem',        28::numeric)  -- 06
+  ) AS c(atividade, cap)
+  WHERE p.company_id = v_cid AND p.setor_id = v_setor
+    AND p.atividade = c.atividade AND p.capacidade_hora IS NULL;
 
   -- 2) apontamento hora a hora dos últimos dias úteis (produzido fictício com variação)
   INSERT INTO public.prod_apontamento_hora
@@ -49,14 +73,14 @@ BEGIN
     'cb',
     2 + ((h + ps.seq) % 3),  -- 2 a 4 pessoas presentes (só contagem, sem nomes)
     'manual'
-  FROM (VALUES
-    ('a9aa6501-d71e-4ee4-bfae-b8ccba0c9426'::uuid, 32::numeric, 1),
-    ('9dec6753-e651-4999-8019-d67b588bf33d'::uuid, 32::numeric, 2),
-    ('b08af49c-8c29-4ed5-98cc-0962fc09abbb'::uuid, 30::numeric, 3),
-    ('9f1d9e5b-cb9d-4d6e-a9e5-b4ad5ae729f9'::uuid, 30::numeric, 4),
-    ('31f58e7c-a643-4961-a71e-fb716e2155d6'::uuid, 30::numeric, 5),
-    ('43297728-54a6-4534-a1b6-039577021361'::uuid, 28::numeric, 6)
-  ) AS ps(posto_id, cap, seq)
+  FROM (
+    SELECT p.id AS posto_id, p.capacidade_hora AS cap,
+           row_number() OVER (ORDER BY p.ordem_linha, p.numero) AS seq
+    FROM public.prod_posto p
+    WHERE p.company_id = v_cid AND p.setor_id = v_setor
+      AND p.atividade IN ('Insensibilização','Sangria','Esfola','Evisceração','Inspeção oficial (SIF)','Tipificação e pesagem')
+      AND p.capacidade_hora IS NOT NULL
+  ) AS ps
   CROSS JOIN (
     SELECT (CURRENT_DATE - d) AS dia
     FROM generate_series(0, 4) d
