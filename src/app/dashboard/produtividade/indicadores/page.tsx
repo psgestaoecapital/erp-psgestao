@@ -30,7 +30,6 @@ const BASES = [
 
 const iso = (d: Date) => d.toISOString().slice(0, 10)
 const fmt = (n: number | null | undefined, c = 1) => (n == null ? 'sem dado' : n.toLocaleString('pt-BR', { maximumFractionDigits: c }))
-const Ajuda = ({ t }: { t: string }) => <span title={t} aria-label={t} style={{ cursor: 'help', marginLeft: 4, color: C.gold, fontWeight: 700 }}>?</span>
 
 export default function Page() {
   return <Suspense fallback={<div style={{ padding: 40, background: C.bg }}>Carregando…</div>}><Inner /></Suspense>
@@ -122,26 +121,27 @@ function Inner() {
       {erro && <div style={{ color: C.red, marginBottom: 10 }}>{erro}</div>}
       {!companyId && <div>Selecione uma empresa.</div>}
       <div style={{ background: C.white, border: `1px solid ${C.border}`, padding: 10, borderRadius: 8, marginBottom: 12, fontSize: 13 }}>
-        <b>Base do kg<Ajuda t="Define qual produção do ATAK entra no numerador (vale para a Desossa). A Frioeste define a base definitiva na reunião." /></b>: {BASES.find((b) => b.v === base)?.d}
+        <b>Base do kg<AjudaCampo chave="produtividade.indicadores.base" rota={ROTA} testid="base-caixa" /></b>: {BASES.find((b) => b.v === base)?.d}
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(170px,1fr))', gap: 10, marginBottom: 14 }}>
         {[
-          ['Média kg/h-h', fmt(media), 'Média dos dias com dado: produção do dia ÷ horas trabalhadas no ponto.', cor(media)],
-          ['Melhor dia', melhor ? `${fmt(melhor.kg_hh)} (${dm(melhor.data)})` : 'sem dado', 'Maior kg por homem-hora no período.', C.esp],
-          ['Pior dia', pior ? `${fmt(pior.kg_hh)} (${dm(pior.data)})` : 'sem dado', 'Menor kg por homem-hora no período.', C.esp],
-          ['Meta', meta == null ? 'sem meta' : fmt(meta), 'Definida por você; sem meta não há semáforo.', C.esp],
-          ['Tendência', tendencia == null ? 'sem dado' : `${tendencia >= 0 ? '+' : ''}${fmt(tendencia)}`, 'Média da 2ª metade dos dias com dado menos a da 1ª metade (kg/h-h).', C.esp],
-          ['Pessoas (média)', fmt(sr?.pessoas_media), 'Média de pessoas distintas no ponto por dia.', C.esp],
-          ['Horas-homem', fmt(sr?.horas), 'Soma das horas trabalhadas nos dias com dado.', C.esp],
-          ['kg no período', fmt(sr?.kg, 0), 'Soma do kg dos dias com dado.', C.esp],
-          ['Horas extras', fmt(sr?.horas_extras), 'Horas acima de 8h por pessoa/dia.', C.esp],
-        ].map(([t, v, h, c]) => (
+          ['Média kg/h-h', fmt(media), 'produtividade.indicadores.kpi_media', cor(media)],
+          ['Melhor dia', melhor ? `${fmt(melhor.kg_hh)} (${dm(melhor.data)})` : 'sem dado', 'produtividade.indicadores.kpi_melhor', C.esp],
+          ['Pior dia', pior ? `${fmt(pior.kg_hh)} (${dm(pior.data)})` : 'sem dado', 'produtividade.indicadores.kpi_pior', C.esp],
+          ['Meta', meta == null ? 'sem meta' : fmt(meta), 'produtividade.indicadores.kpi_meta', C.esp],
+          ['Tendência', tendencia == null ? 'sem dado' : `${tendencia >= 0 ? '+' : ''}${fmt(tendencia)}`, 'produtividade.indicadores.kpi_tendencia', C.esp],
+          ['Pessoas (média)', fmt(sr?.pessoas_media), 'produtividade.indicadores.kpi_pessoas', C.esp],
+          ['Horas-homem', fmt(sr?.horas), 'produtividade.indicadores.kpi_horas', C.esp],
+          ['kg no período', fmt(sr?.kg, 0), 'produtividade.indicadores.kpi_kg', C.esp],
+          ['Horas extras', fmt(sr?.horas_extras), 'produtividade.indicadores.kpi_horas_extras', C.esp],
+        ].map(([t, v, ch, c]) => (
           <div key={t} style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, padding: 12 }}>
-            <div style={{ fontSize: 12, color: C.espM }}>{t}<Ajuda t={h} /></div>
+            <div style={{ fontSize: 12, color: C.espM }}>{t}<AjudaCampo chave={ch} rota={ROTA} /></div>
             <div style={{ fontSize: 20, fontWeight: 800, color: c }}>{v}</div>
           </div>
         ))}
       </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, color: C.espM, margin: '0 0 4px' }}>kg por homem-hora por dia<AjudaCampo chave="produtividade.indicadores.grafico" rota={ROTA} /></div>
       <div style={{ display: 'flex', alignItems: 'flex-end', gap: 2, height: 90, marginBottom: 14, background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, padding: 8 }} aria-label="kg por homem-hora por dia">
         {comDado.map((d) => <div key={d.data} title={`${dm(d.data)}: ${fmt(d.kg_hh)} kg/h-h`} style={{ flex: 1, height: `${((d.kg_hh as number) / maxHH) * 100}%`, background: cor(d.kg_hh) === C.esp ? C.gold : cor(d.kg_hh) }} />)}
         {comDado.length === 0 && <span style={{ fontSize: 13, color: C.espM }}>sem dado no período</span>}
@@ -150,11 +150,11 @@ function Inner() {
         <table style={{ width: '100%', borderCollapse: 'collapse', background: C.white, fontSize: 13 }}>
           <thead><tr style={{ textAlign: 'left' }}>
             <th>Dia</th>
-            <th>Pessoas<Ajuda t="Pessoas distintas com horas no ponto no setor." /></th>
-            <th>Horas<Ajuda t="Soma das horas trabalhadas (ponto) no setor." /></th>
-            <th>kg<Ajuda t="Produção de desossa no ATAK (perfis PCP0301/PCP0302) na data de estoque." /></th>
-            <th>H. extras<Ajuda t="Horas acima de 8h por pessoa/dia." /></th>
-            <th>kg/h-h<Ajuda t="kg ÷ horas. Dia com menos de 5 pessoas no ponto = sem dado." /></th>
+            <th>Pessoas<AjudaCampo chave="produtividade.indicadores.col_pessoas" rota={ROTA} /></th>
+            <th>Horas<AjudaCampo chave="produtividade.indicadores.col_horas" rota={ROTA} /></th>
+            <th>kg<AjudaCampo chave="produtividade.indicadores.col_kg" rota={ROTA} /></th>
+            <th>H. extras<AjudaCampo chave="produtividade.indicadores.col_horas_extras" rota={ROTA} /></th>
+            <th>kg/h-h<AjudaCampo chave="produtividade.indicadores.col_kg_hh" rota={ROTA} /></th>
           </tr></thead>
           <tbody>
             {dias.map((d) => (
