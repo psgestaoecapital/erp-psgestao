@@ -893,7 +893,7 @@ export default function PautaPage() {
 
       {/* impressão: pauta por responsável, A4, preto e branco, agrupada por prazo */}
       <div className="hidden print:block" data-testid="pauta-impressao">
-        {/* Bloco só de impressão: a página já tem um <h1> (o título da tela), então aqui a hierarquia começa em h2 (RD-106/acessibilidade: um h1 por página). */}
+        {/* Bloco só de impressão: a página já tem o título principal (um só por página, RD-106/acessibilidade), então a hierarquia de impressão começa no nível de seção (h2). */}
         <h2 className="text-[length:var(--ps-fs-lg)] font-semibold">Pauta de Jobs · {selInfo.nome} · {new Date().toLocaleDateString("pt-BR")}</h2>
         {agrupar([...itens].sort((a, b) => (a.responsavel ?? "").localeCompare(b.responsavel ?? "")), "responsavel").map((g) => (
           <section key={g.grupo} className="mt-3 break-inside-avoid">
