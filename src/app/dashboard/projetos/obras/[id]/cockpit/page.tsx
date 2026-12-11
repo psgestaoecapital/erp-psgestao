@@ -518,7 +518,7 @@ export default function CockpitObraPage({ params }: { params: Promise<{ id: stri
                                 {a.quando ? ` · vence ${new Date(a.quando + 'T00:00:00').toLocaleDateString('pt-BR')}` : ' · sem prazo'}
                               </div>
                             </div>
-                            <span style={{ flexShrink: 0, fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, borderRadius: 999, padding: '2px 8px', color: a.atrasada ? VERM : GOLD, background: a.atrasada ? 'rgba(185,28,28,0.10)' : 'rgba(200,148,26,0.12)' }}>{a.atrasada ? 'Atrasada' : (a.status === 'em_andamento' ? 'Em andamento' : 'Aberta')}</span>
+                            <span style={{ flexShrink: 0, fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, borderRadius: 999, padding: '2px 8px', color: a.atrasada ? VERM : GOLD, background: a.atrasada ? 'rgba(185,28,28,0.10)' : 'rgba(200,148,26,0.12)' }}>{a.atrasada ? 'Atrasada' : (a.status === 'em_andamento' ? 'Em andamento' : 'Aberta')}</span>
                           </li>
                         ))}
                       </ul>}
@@ -543,7 +543,7 @@ export default function CockpitObraPage({ params }: { params: Promise<{ id: stri
                                 {d.atividades?.trim() || d.ocorrencias?.trim() || 'Sem atividades anotadas'}
                               </div>
                             </div>
-                            <span style={{ flexShrink: 0, fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, borderRadius: 999, padding: '2px 8px', color: GOLD, background: 'rgba(200,148,26,0.12)' }}>{(d.efetivo ?? 0)} no efetivo{(d.fotos?.length ?? 0) > 0 ? ` · ${d.fotos?.length} foto${(d.fotos?.length ?? 0) > 1 ? 's' : ''}` : ''}</span>
+                            <span style={{ flexShrink: 0, fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, borderRadius: 999, padding: '2px 8px', color: GOLD, background: 'rgba(200,148,26,0.12)' }}>{(d.efetivo ?? 0)} no efetivo{(d.fotos?.length ?? 0) > 0 ? ` · ${d.fotos?.length} foto${(d.fotos?.length ?? 0) > 1 ? 's' : ''}` : ''}</span>
                           </li>
                         ))}
                       </ul>}
@@ -571,7 +571,7 @@ export default function CockpitObraPage({ params }: { params: Promise<{ id: stri
                                   {pct.toFixed(0)}% concluído{e.fim ? ` · prazo ${new Date(e.fim + 'T12:00:00').toLocaleDateString('pt-BR')}` : ' · sem prazo'}
                                 </div>
                               </div>
-                              {dias != null && <span style={{ flexShrink: 0, fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, borderRadius: 999, padding: '2px 8px', color: VERM, background: 'rgba(185,28,28,0.10)' }}>{dias} dia{dias === 1 ? '' : 's'} de atraso</span>}
+                              {dias != null && <span style={{ flexShrink: 0, fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, borderRadius: 999, padding: '2px 8px', color: VERM, background: 'rgba(185,28,28,0.10)' }}>{dias} dia{dias === 1 ? '' : 's'} de atraso</span>}
                             </li>
                           )
                         })}
