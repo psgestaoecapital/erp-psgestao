@@ -7,7 +7,8 @@ import { validateNFeRequest } from '@/lib/fiscal/nfe-validator'
 import { isFiscalError } from '@/lib/fiscal/errors'
 import { notaEspelhoDeNFeReq } from '@/lib/fiscal/espelhoNota'
 import { guardaEmpresaFiscal } from '@/lib/auth/assertAcessoEmpresa'
-import { montarObsDevolucaoCompra } from '@/lib/fiscal/obsDevolucao'
+import { combinarObsDevolucao } from '@/lib/fiscal/obsDevolucaoTexto'
+import { excedeLimiteInfCpl, mensagemLimiteInfCpl } from '@/lib/fiscal/informacoesComplementares'
 import { registrarFalhaEmissaoNFe, registrarTentativaEmissaoNFe, type ContextoEmissaoNFe } from '@/lib/fiscal/nfeRecusa'
 
 export const dynamic = 'force-dynamic'
@@ -15,10 +16,14 @@ export const runtime = 'nodejs'
 
 interface DevolucaoBody {
   companyId: string
-  fornecedorId: string
+  // Opcional: quando a nota de entrada não está vinculada a um fornecedor cadastrado, o destinatário é resolvido
+  // pelo EMITENTE da nota (fornecedor de mesmo CNPJ, se houver; senão os próprios dados do emitente).
+  fornecedorId?: string
   chaveCompra: string
   itens: NFeBuilderItemInput[]
   naturezaOperacao?: string
+  // Texto livre do operador p/ as Informações Complementares (infCpl). Preservado + linha automática da origem.
+  observacoesUsuario?: string
   ambiente?: 'homologacao' | 'producao'
   // devolucao-icms-espelho: CSOSN da devolucao (editavel na tela, default = config da empresa).
   // Aplicado a cada item que tem ICMS a devolver (base/valor espelhados da entrada).
@@ -61,9 +66,6 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
         { status: 400 }
       )
     }
-    if (!body.fornecedorId) {
-      return NextResponse.json({ ok: false, mensagem: 'fornecedorId obrigatorio' }, { status: 400 })
-    }
     if (!Array.isArray(body.itens) || body.itens.length === 0) {
       return NextResponse.json(
         { ok: false, mensagem: 'Informe pelo menos 1 item para devolver' },
@@ -74,41 +76,82 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
     const negado = await guardaEmpresaFiscal({ userId, companyId: body.companyId, papelMinimo: 'membro', log: { notaTipo: 'nfe', operacao: 'devolucao', endpoint: 'nfe/devolucao' } })
     if (negado) return negado
 
-    // Busca o fornecedor (vira destinatario da NF-e de devolucao)
-    const { data: forn, error: errForn } = await supabaseAdmin
-      .from('erp_fornecedores')
-      .select('id, razao_social, nome_fantasia, cnpj_cpf, cpf_cnpj, ie, contribuinte_icms, email, logradouro, numero, complemento, bairro, cidade, uf, cep')
-      .eq('id', body.fornecedorId)
+    // Nota de compra de origem: emitente (p/ resolver o destinatário quando não há fornecedor cadastrado) e
+    // número/série/data (p/ a referência nas Informações Complementares). Lida UMA vez.
+    const { data: notaRec } = await supabaseAdmin
+      .from('erp_nfe_recebidas')
+      .select('emitente_cnpj, emitente_razao, emitente_ie, emitente_uf, numero, serie, data_emissao')
       .eq('company_id', body.companyId)
+      .eq('chave_acesso', chaveCompra)
       .maybeSingle()
 
-    if (errForn || !forn) {
-      return NextResponse.json(
-        { ok: false, mensagem: `Fornecedor nao encontrado: ${errForn?.message ?? 'inexistente'}` },
-        { status: 404 }
-      )
+    // Destinatário da devolução = fornecedor. Fontes, em ordem (o botão "Devolver" dos Documentos Recebidos abre
+    // a tela sem fornecedor quando a nota de entrada veio da Distribuição DF-e sem fornecedor_id — prova RD-38,
+    // nota real 1818330 da KGF): 1) fornecedorId informado; 2) fornecedor ATIVO de mesmo CNPJ do emitente;
+    // 3) sem cadastro: os próprios dados do emitente da nota (CNPJ/razão/IE/UF), sem criar cadastro automático.
+    const cnpjEmit = String(notaRec?.emitente_cnpj ?? '').replace(/\D/g, '')
+    let fornecedorId = (body.fornecedorId ?? '').trim() || null
+    if (!fornecedorId && (cnpjEmit.length === 11 || cnpjEmit.length === 14)) {
+      const { data: candidatos } = await supabaseAdmin
+        .from('erp_fornecedores')
+        .select('id, cnpj_cpf, cpf_cnpj, created_at')
+        .eq('company_id', body.companyId)
+        .eq('ativo', true)
+      const match = (candidatos ?? [])
+        .filter((c) => String(c.cnpj_cpf ?? c.cpf_cnpj ?? '').replace(/\D/g, '') === cnpjEmit)
+        .sort((a, b) => String(a.created_at ?? '').localeCompare(String(b.created_at ?? '')))[0]
+      if (match) fornecedorId = String(match.id)
     }
 
-    const docForn = String(forn.cnpj_cpf ?? forn.cpf_cnpj ?? '').replace(/\D/g, '')
+    let forn: {
+      id: string; razao_social: string | null; nome_fantasia: string | null
+      cnpj_cpf: string | null; cpf_cnpj: string | null; ie: string | null; contribuinte_icms: string | null
+      email: string | null; logradouro: string | null; numero: string | null; complemento: string | null
+      bairro: string | null; cidade: string | null; uf: string | null; cep: string | null
+    } | null = null
+    if (fornecedorId) {
+      const { data, error: errForn } = await supabaseAdmin
+        .from('erp_fornecedores')
+        .select('id, razao_social, nome_fantasia, cnpj_cpf, cpf_cnpj, ie, contribuinte_icms, email, logradouro, numero, complemento, bairro, cidade, uf, cep')
+        .eq('id', fornecedorId)
+        .eq('company_id', body.companyId)
+        .maybeSingle()
+      if (errForn || !data) {
+        return NextResponse.json(
+          { ok: false, mensagem: `Fornecedor nao encontrado: ${errForn?.message ?? 'inexistente'}` },
+          { status: 404 }
+        )
+      }
+      forn = data
+    }
+
+    // Documento e razão do destinatário: do fornecedor cadastrado, ou (sem cadastro) do emitente da nota.
+    const docForn = forn
+      ? String(forn.cnpj_cpf ?? forn.cpf_cnpj ?? '').replace(/\D/g, '')
+      : cnpjEmit
     const ehCnpj = docForn.length === 14
+    const razaoDest = forn
+      ? (forn.razao_social ?? forn.nome_fantasia ?? 'Fornecedor')
+      : (notaRec?.emitente_razao ?? 'Fornecedor')
+
+    if (docForn.length !== 11 && docForn.length !== 14) {
+      return NextResponse.json({
+        ok: false,
+        erro: 'destinatario_nao_identificado',
+        mensagem: 'Não foi possível identificar o destinatário da devolução. Selecione o fornecedor ou confira a '
+          + 'nota de origem (o emitente precisa ter CNPJ/CPF).',
+      }, { status: 422 })
+    }
 
     // IE do destinatario (contribuinte). SEFAZ rejeita a devolucao sem ela ("IE do destinatario
     // nao informada"). Fonte 1: cadastro do fornecedor. Fonte 2 (fallback, auto-cura): a IE do
     // emitente na propria NF-e de compra referenciada — o XML de entrada guardou emitente_ie.
-    let ieDest = String(forn.ie ?? '').replace(/\D/g, '')
-    if (!ieDest) {
-      const { data: notaCompra } = await supabaseAdmin
-        .from('erp_nfe_recebidas')
-        .select('emitente_ie')
-        .eq('company_id', body.companyId)
-        .eq('chave_acesso', chaveCompra)
-        .maybeSingle()
-      ieDest = String(notaCompra?.emitente_ie ?? '').replace(/\D/g, '')
-    }
+    let ieDest = String(forn?.ie ?? '').replace(/\D/g, '')
+    if (!ieDest) ieDest = String(notaRec?.emitente_ie ?? '').replace(/\D/g, '')
 
     // indIEDest declarado no cadastro: contribuinte(1)/isento(2)/nao_contribuinte(9). undefined = nao declarado.
     const indMap: Record<string, 1 | 2 | 9> = { contribuinte: 1, isento: 2, nao_contribuinte: 9 }
-    const indicadorIE = indMap[String((forn as { contribuinte_icms?: string | null }).contribuinte_icms ?? '')]
+    const indicadorIE = indMap[String(forn?.contribuinte_icms ?? '')]
 
     // TRAVA (principio do #32: nao emitir sabendo que vai falhar). Sem IE (nem no cadastro nem na nota de
     // compra) E sem declaracao de isento/nao-contribuinte, a SEFAZ rejeita "IE do destinatario nao
@@ -117,9 +160,9 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
       return NextResponse.json({
         ok: false,
         erro: 'destinatario_sem_ie',
-        fornecedorId: forn.id,
-        mensagem: 'Fornecedor sem Inscrição Estadual. Se é contribuinte de ICMS, informe a IE no cadastro; '
-          + 'se é isento ou não contribuinte, declare isso no campo "Contribuinte ICMS". '
+        fornecedorId: forn?.id ?? null,
+        mensagem: 'Destinatário sem Inscrição Estadual. Se é contribuinte de ICMS, informe a IE no cadastro do '
+          + 'fornecedor; se é isento ou não contribuinte, declare isso no campo "Contribuinte ICMS". '
           + 'Sem isso a SEFAZ rejeita a devolução ("IE do destinatário não informada").',
       }, { status: 422 })
     }
@@ -144,7 +187,13 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
     // #94/#142: a NF de compra de origem tem que aparecer nas OBSERVAÇÕES da DANFE (dados adicionais), não
     // só no grupo NFref estrutural — "Referente à NF X emitida em DD/MM/AAAA". Número/série/data vêm da nota
     // recebida; sem ela, número e série saem da própria chave (posições fixas do leiaute da NF-e).
-    const obsDevolucao = await montarObsDevolucaoCompra(body.companyId, chaveCompra)
+    // O texto livre do operador (observacoesUsuario) é PRESERVADO e vem antes da linha automática (sem duplicar);
+    // a frase fiscal obrigatória (Simples) é acrescentada depois, pelo nfe-builder.
+    const obsDevolucao = combinarObsDevolucao(
+      body.observacoesUsuario,
+      chaveCompra,
+      notaRec ? { numero: notaRec.numero, serie: notaRec.serie, data_emissao: notaRec.data_emissao } : null,
+    )
 
     // #5722 · grupo de transporte (opcional): valida (CNPJ XOR CPF; nome+doc se houver transportador; placa se
     // houver veículo; UF 2 letras) e sanitiza (só dígitos no doc; placa 7 caracteres). Sem transporte = como hoje.
@@ -189,13 +238,15 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
       companyId: body.companyId,
       manual: {
         destinatario: {
-          razaoSocial: forn.razao_social ?? forn.nome_fantasia ?? 'Fornecedor',
+          razaoSocial: razaoDest,
           cnpj: ehCnpj ? docForn : undefined,
           cpf: !ehCnpj ? docForn : undefined,
           inscricaoEstadual: ieDest || undefined,
           indicadorIE,
-          email: forn.email ?? undefined,
-          endereco: forn.logradouro
+          email: forn?.email ?? undefined,
+          // Endereço só do fornecedor cadastrado; sem cadastro (dados do emitente) a nota segue sem endereço
+          // estruturado — como já ocorre hoje com fornecedor sem logradouro (não bloqueia; RD: "usar o emitente").
+          endereco: forn?.logradouro
             ? {
                 logradouro: forn.logradouro,
                 numero: String(forn.numero ?? 'S/N'),
@@ -219,6 +270,15 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
         ...(transporteBuilder ? { transporte: transporteBuilder } : {}),
       },
     })
+
+    // infCpl (leiaute NF-e 4.00): até 5000 caracteres. Nunca corta sozinho — recusa a emissão e manda encurtar,
+    // para o que sai na nota ser exatamente o que a pessoa viu (mesma regra da tela de faturamento).
+    if (excedeLimiteInfCpl(nfeReq.observacoes)) {
+      return NextResponse.json(
+        { ok: false, erro: 'infcpl_excede_limite', mensagem: mensagemLimiteInfCpl((nfeReq.observacoes ?? '').length) },
+        { status: 422 }
+      )
+    }
 
     // #9724 (decisão B) · espelho/prévia: devolve um RESUMO estruturado da nota montada (mesmo formato da
     // /api/fiscal/nfe/remessa) para o operador baixar o PDF "PRÉVIA — SEM VALOR FISCAL". Puramente aditivo —
@@ -312,11 +372,26 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
       )
     }
 
-    // Vincula chave_referenciada (devolucao)
+    // Vincula chave_referenciada (devolucao) e GRAVA o payload enviado — em especial o texto das Informações
+    // Complementares (infCpl) — para a auditoria poder conferir no banco o que foi efetivamente enviado à SEFAZ
+    // (antes o payload_enviado da devolução ficava nulo e não dava para provar o infCpl sem abrir o XML).
     if (registroId) {
       await supabaseAdmin
         .from('erp_nfe_emitidas')
-        .update({ chave_referenciada: chaveCompra })
+        .update({
+          chave_referenciada: chaveCompra,
+          payload_enviado: {
+            informacoes_adicionais_contribuinte: nfeReq.observacoes ?? null,
+            finalidade: nfeReq.finalidade,
+            chave_referenciada: chaveCompra,
+            destinatario: {
+              razao_social: nfeReq.destinatario.razaoSocial,
+              cnpj: nfeReq.destinatario.cnpj ?? null,
+              cpf: nfeReq.destinatario.cpf ?? null,
+              inscricao_estadual: nfeReq.destinatario.inscricaoEstadual ?? null,
+            },
+          },
+        })
         .eq('id', registroId)
     }
 
