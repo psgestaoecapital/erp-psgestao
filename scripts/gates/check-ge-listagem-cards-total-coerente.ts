@@ -19,7 +19,7 @@ let falhas = 0
 const ok = (c: boolean, m: string) => { if (!c) { falhas++; console.error(`✘ ${m}`) } else console.log(`✓ ${m}`) }
 
 // ── (A) migration ───────────────────────────────────────────────────────────────────────────────────
-const mig = readFileSync('supabase/migrations/20261213180020_ge_listagem_cards_agendado_remessa_total_aditivo.sql', 'utf8')
+const mig = readFileSync('supabase/migrations/20261213190020_ge_listagem_cards_agendado_remessa_total_aditivo.sql', 'utf8')
 
 ok(/CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.fn_ge_listagem_v2\(p_company_id uuid, p_tipo text, p_data_inicio date, p_data_fim date, p_status_filtro text[^)]*p_status_filtros text\[\][^)]*\)/.test(mig),
    'migration: recria fn_ge_listagem_v2 com a MESMA assinatura (6 parâmetros) — sem overload')
