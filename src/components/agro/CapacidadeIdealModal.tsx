@@ -65,7 +65,8 @@ export default function CapacidadeIdealModal({
       <div onClick={(e) => e.stopPropagation()} style={{ background: '#fff', border: `1px solid ${LINE}`, borderRadius: 14, padding: 18, width: '100%', maxWidth: 380 }}>
         <div style={{ fontSize: 15, fontWeight: 800, color: ESP }}>Capacidade ideal — {area.nome}</div>
         <div style={{ fontSize: 12, color: ESP60, margin: '2px 0 12px' }}>Área {area.area_ha ?? '—'} ha · fonte da lotação (muda aqui, muda em todo lugar).</div>
-        <label style={{ fontSize: 11, color: ESP60, display: 'block', marginBottom: 10 }}>Forrageira (define o UA/ha de referência)
+        {/* modal compartilhado (pasto + rebanho): rota fixa para a ajuda não depender de onde foi aberto */}
+        <label style={{ fontSize: 11, color: ESP60, display: 'block', marginBottom: 10 }}>Forrageira (define o UA/ha de referência) <AjudaCampo chave="agro.capacidade.forrageira" rota="/dashboard/agro/pasto" />
           <select value={forr} onChange={(e) => onForr(e.target.value)} style={inpStyle}>
             <option value="">— não informada —</option>
             {forrageiras.map((f) => <option key={f.id} value={f.id}>{f.nome}{f.ua_ha_sugerido != null ? ` (${f.ua_ha_sugerido} UA/ha)` : ''}</option>)}

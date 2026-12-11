@@ -59,6 +59,10 @@ const brlc = (v: number | null | undefined) => v == null ? '—' : Math.abs(v) >
 const n1 = (v: number | null | undefined, d = 1) => v == null ? '—' : nf({ minimumFractionDigits: d, maximumFractionDigits: d }).format(v)
 const int = (v: number | null | undefined) => v == null ? '—' : nf({ maximumFractionDigits: 0 }).format(v)
 const pct = (v: number | null | undefined, d = 1) => v == null || !isFinite(v) ? '—' : nf({ minimumFractionDigits: d, maximumFractionDigits: d }).format(v) + '%'
+// CEO 11/12: todo preço por arroba aparece também em R$/kg de carcaça. A arroba deste painel é kg de carcaça ÷ 15
+// (fn_bi_compra_gado_painel: rs_arroba = 15 × valor ÷ kg), então R$/kg = R$/@ ÷ 15 — mesma conta, sem arredondar duas vezes.
+const rsKg = (rsArroba: number | null | undefined) => rsArroba == null ? null : rsArroba / 15
+const pk = (rsArroba: number | null | undefined) => `${brl2(rsKg(rsArroba))}/kg`
 const varp = (a: number | null | undefined, b: number | null | undefined) => a == null || b == null || b === 0 ? null : 100 * (a - b) / b
 const sinal = (v: number | null) => v == null ? '' : `${v >= 0 ? '+' : ''}${pct(v)}`
 const dataBR = (s: string) => { const [a, m, d] = String(s).slice(0, 10).split('-'); return `${d}/${m}/${a}` }
@@ -275,28 +279,28 @@ export default function BiCompraAnimais() {
             <section style={{ ...card, borderLeft: `5px solid ${C.gold}` }} aria-label="Leituras para a decisão">
               <Titulo t="Leituras para a decisão" ajuda="compra.leituras" />
               <ul style={{ margin: 0, paddingLeft: 18, display: 'grid', gap: 6, fontSize: 'var(--ps-fs-sm, 14px)' }}>
-                {vArroba != null && <li><b>Preço do boi:</b> {brl2(r.rs_arroba)} por arroba contra {brl2(a.rs_arroba)} no período anterior ({sinal(vArroba)}).{v12 != null && <> Em 12 meses a arroba {v12 >= 0 ? 'subiu' : 'caiu'} {pct(Math.abs(v12))}.</>}</li>}
+                {vArroba != null && <li><b>Preço do boi:</b> {brl2(r.rs_arroba)} por arroba ({pk(r.rs_arroba)}) contra {brl2(a.rs_arroba)} ({pk(a.rs_arroba)}) no período anterior ({sinal(vArroba)}).{v12 != null && <> Em 12 meses a arroba {v12 >= 0 ? 'subiu' : 'caiu'} {pct(Math.abs(v12))}.</>}</li>}
                 {ab.proprias > 0 && <li><b>Compra × abate:</b> o gado para abate comprado no período custou {brl(ab.custo_por_cab_abatida)} por cabeça abatida pela planta ({int(ab.proprias)} cabeças próprias, {brl2(ab.custo_por_kg_carcaca_abatida)} por kg de carcaça abatida). {Math.abs(ab.saldo_cab) > 0.05 * ab.proprias ? <>Foram {int(Math.abs(ab.saldo_cab))} cabeças a {ab.saldo_cab > 0 ? 'mais compradas que abatidas (estoque no curral ou abate no período seguinte)' : 'menos compradas que abatidas (abate de gado comprado antes)'}.</> : <>Compra e abate andaram juntos.</>}</li>}
                 {cc.top10_pct != null && <li><b>Concentração:</b> os 10 maiores produtores fizeram {pct(cc.top10_pct)} da compra e o maior, {pct(cc.maior_pct)}. {cc.top10_pct > 50 ? 'Base concentrada: a perda de um grande fornecedor afeta a escala do abate.' : 'Base pulverizada: o risco de oferta está distribuído.'}</li>}
                 {premioN10 != null && <li><b>Qualidade paga mais:</b> o macho Nota 10 saiu {pct(premioN10)} {premioN10 >= 0 ? 'acima' : 'abaixo'} do macho comum por arroba. Vale cruzar com o rendimento da desossa.</li>}
-                {fem && mac && fem.rs_arroba != null && mac.rs_arroba != null && <li><b>Fêmea × macho:</b> fêmeas foram {pct(r.femeas_pct)} das cabeças, a {brl2(fem.rs_arroba)}/@ (carcaça {n1(fem.carcaca_media)} kg) contra {brl2(mac.rs_arroba)}/@ dos machos (carcaça {n1(mac.carcaca_media)} kg).</li>}
-                {cid0 && <li><b>Origem:</b> {cid0.cidade}/{cid0.uf} foi a praça que mais vendeu ({pct(cid0.participacao)} do valor, {int(cid0.cab)} cabeças) a {brl2(cid0.rs_arroba)}/@. {r.cidades} cidades venderam no período.</li>}
+                {fem && mac && fem.rs_arroba != null && mac.rs_arroba != null && <li><b>Fêmea × macho:</b> fêmeas foram {pct(r.femeas_pct)} das cabeças, a {brl2(fem.rs_arroba)}/@ ou {pk(fem.rs_arroba)} (carcaça {n1(fem.carcaca_media)} kg) contra {brl2(mac.rs_arroba)}/@ ou {pk(mac.rs_arroba)} dos machos (carcaça {n1(mac.carcaca_media)} kg).</li>}
+                {cid0 && <li><b>Origem:</b> {cid0.cidade}/{cid0.uf} foi a praça que mais vendeu ({pct(cid0.participacao)} do valor, {int(cid0.cab)} cabeças) a {brl2(cid0.rs_arroba)}/@ ({pk(cid0.rs_arroba)}). {r.cidades} cidades venderam no período.</li>}
                 {r.prazo_medio != null && <li><b>Prazo:</b> a compra vira pagamento em {n1(r.prazo_medio)} dias em média{a.prazo_medio != null && Math.abs(r.prazo_medio - a.prazo_medio) >= 0.5 ? <> ({r.prazo_medio > a.prazo_medio ? 'mais longo' : 'mais curto'} que os {n1(a.prazo_medio)} dias do período anterior)</> : null}. Cada dia a mais de prazo sobre {brlc(r.valor)} alivia o caixa da planta.</li>}
                 {transp0 && transp0.participacao != null && transp0.participacao >= 90 && <li><b>Frete:</b> {pct(transp0.participacao)} do gado veio com um só transportador ({transp0.transportador}).</li>}
                 {r.reposicao_cab > 0 && <li><b>Reposição:</b> {int(r.reposicao_cab)} cabeças compradas para engorda ({brlc(r.reposicao_valor)}). Entram no valor e nas cabeças, mas não no preço da arroba (são pagas por cabeça).</li>}
-                {mesesArroba.fora.length > 0 && <li><b>A conferir no ERP de origem:</b> {mesesArroba.fora.map((m) => `${mesRot(m.mes)} (${brl(m.rs_arroba)})`).join(', ')} com arroba fora do padrão — provável lançamento a revisar.</li>}
+                {mesesArroba.fora.length > 0 && <li><b>A conferir no ERP de origem:</b> {mesesArroba.fora.map((m) => `${mesRot(m.mes)} (${brl(m.rs_arroba)}/@ · ${pk(m.rs_arroba)})`).join(', ')} com arroba fora do padrão — provável lançamento a revisar.</li>}
               </ul>
             </section>
 
             <section style={grade(380)} aria-label="Evolução do preço do boi">
               <div style={card}>
-                <Titulo t="Preço da arroba mês a mês" nota="Gado para abate, R$ por arroba de carcaça paga ao produtor. O mês corrente vai até hoje." ajuda="compra.evolucao" />
-                <Linha cor={C.verde} fmt={(v) => brl(v)} rotulo="Preço da arroba mês a mês" dados={mesesArroba.bons.map((m) => ({ rot: mesRot(m.mes).slice(0, 3), v: m.rs_arroba }))} />
+                <Titulo t="Preço da arroba mês a mês" nota="Gado para abate, R$ por arroba de carcaça paga ao produtor (R$/kg = R$/@ ÷ 15). O mês corrente vai até hoje." ajuda="compra.evolucao" />
+                <Linha cor={C.verde} fmt={(v) => `${brl(v)}/@ · ${pk(v)}`} rotulo="Preço da arroba mês a mês" dados={mesesArroba.bons.map((m) => ({ rot: mesRot(m.mes).slice(0, 3), v: m.rs_arroba }))} />
               </div>
               <div style={card}>
                 <Titulo t="Arrobas compradas por mês" nota="Toque numa barra para ver o detalhe do mês." ajuda="compra.arrobas" />
                 <Colunas cor={C.gold2} onPick={setDica} fmtTopo={(v) => nf({ notation: 'compact', maximumFractionDigits: 1 }).format(v)}
-                  dados={p.meses.map((m) => ({ rot: mesRot(m.mes), v: m.arrobas, dica: `${mesRot(m.mes)} · ${int(m.arrobas)} @ · ${int(m.cab)} cabeças · ${brlc(m.valor)} · ${brl2(m.rs_arroba)}/@ · ${int(m.produtores)} produtores · prazo ${n1(m.prazo)} dias` }))} />
+                  dados={p.meses.map((m) => ({ rot: mesRot(m.mes), v: m.arrobas, dica: `${mesRot(m.mes)} · ${int(m.arrobas)} @ · ${int(m.cab)} cabeças · ${brlc(m.valor)} · ${brl2(m.rs_arroba)}/@ · ${pk(m.rs_arroba)} · ${int(m.produtores)} produtores · prazo ${n1(m.prazo)} dias` }))} />
                 {dica && <div role="status" style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: C.esp, background: C.bg2, borderRadius: 8, padding: '6px 10px' }}>{dica}</div>}
               </div>
             </section>
@@ -305,7 +309,7 @@ export default function BiCompraAnimais() {
               <section style={card} aria-label="Preço por semana">
                 <Titulo t="Preço da arroba semana a semana no período" nota="O traço é a média do período." ajuda="compra.evolucao" />
                 <BarrasH cor={C.gold} fmt={(v) => brl2(v)} refv={r.rs_arroba}
-                  dados={p.semanas.filter((s) => s.rs_arroba != null).map((s) => ({ rot: `Semana de ${dataBR(s.semana).slice(0, 5)}`, v: s.rs_arroba ?? 0, extra: `${int(s.arrobas)} @` }))} />
+                  dados={p.semanas.filter((s) => s.rs_arroba != null).map((s) => ({ rot: `Semana de ${dataBR(s.semana).slice(0, 5)}`, v: s.rs_arroba ?? 0, extra: `${pk(s.rs_arroba)} · ${int(s.arrobas)} @` }))} />
               </section>
             )}
 
@@ -373,14 +377,14 @@ export default function BiCompraAnimais() {
               <div style={card}>
                 <Titulo t="Região de origem" nota={`Valor comprado por cidade do produtor (${p.ufs.map((u) => `${u.uf}: ${int(u.produtores)} produtores`).join(' · ')}).`} ajuda="compra.regiao" />
                 <BarrasH cor={C.verde} fmt={(v) => brlc(v)} onAmpliar={ampliarPainel}
-                  dados={p.cidades.map((x) => ({ rot: `${x.cidade}/${x.uf}`, v: x.valor, extra: `${brl2(x.rs_arroba)}/@` }))} />
+                  dados={p.cidades.map((x) => ({ rot: `${x.cidade}/${x.uf}`, v: x.valor, extra: `${brl2(x.rs_arroba)}/@ · ${pk(x.rs_arroba)}` }))} />
               </div>
               <div style={card}>
-                <Titulo t="Categoria e sexo" nota="R$ por arroba por categoria. O traço é a média do período; reposição é paga por cabeça." ajuda="compra.categoria" />
+                <Titulo t="Categoria e sexo" nota="R$ por arroba por categoria, com o R$/kg de carcaça ao lado. O traço é a média do período; reposição é paga por cabeça." ajuda="compra.categoria" />
                 <BarrasH cor={C.gold} fmt={(v) => brl2(v)} refv={r.rs_arroba} onAmpliar={ampliarPainel}
-                  dados={p.categorias.filter((x) => x.rs_arroba != null && x.finalidade === 'abate').sort((x, y) => (y.rs_arroba ?? 0) - (x.rs_arroba ?? 0)).map((x) => ({ rot: catRot(x.categoria), v: x.rs_arroba ?? 0, extra: `${int(x.cab)} cab.` }))} />
+                  dados={p.categorias.filter((x) => x.rs_arroba != null && x.finalidade === 'abate').sort((x, y) => (y.rs_arroba ?? 0) - (x.rs_arroba ?? 0)).map((x) => ({ rot: catRot(x.categoria), v: x.rs_arroba ?? 0, extra: `${pk(x.rs_arroba)} · ${int(x.cab)} cab.` }))} />
                 <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: C.m }}>
-                  {p.sexo.map((s) => `${sexoRot(s.sexo)}: ${int(s.cab)} cab. a ${brl2(s.rs_arroba)}/@`).join(' · ')}
+                  {p.sexo.map((s) => `${sexoRot(s.sexo)}: ${int(s.cab)} cab. a ${brl2(s.rs_arroba)}/@ (${pk(s.rs_arroba)})`).join(' · ')}
                   {p.categorias.filter((x) => x.finalidade === 'reposicao').map((x) => ` · ${catRot(x.categoria)}: ${int(x.cab)} cab., ${brl(x.custo_cab)}/cab.`).join('')}
                 </div>
               </div>
@@ -411,6 +415,7 @@ export default function BiCompraAnimais() {
                     <th style={th}>Arrobas <AjudaCampo chave="compra.arrobas" rota={ROTA} /></th>
                     <th style={th}>Valor <AjudaCampo chave="compra.valor" rota={ROTA} /></th>
                     <th style={th}>R$/@ <AjudaCampo chave="compra.rs_arroba" rota={ROTA} /></th>
+                    <th style={th}>R$/kg <AjudaCampo chave="compra.rs_kg" rota={ROTA} /></th>
                     <th style={th}>Carcaça <AjudaCampo chave="compra.prod_carcaca" rota={ROTA} /></th>
                     <th style={th}>Prazo <AjudaCampo chave="compra.prazo" rota={ROTA} /></th>
                     <th style={th}>Partic. <AjudaCampo chave="compra.concentracao" rota={ROTA} /></th>
@@ -425,6 +430,7 @@ export default function BiCompraAnimais() {
                           <td style={{ ...td, textAlign: 'left' }}>{x.cidade}/{x.uf}</td>
                           <td style={td}>{int(x.cab)}</td><td style={td}>{int(x.arrobas)}</td><td style={td}>{brl(x.valor)}</td>
                           <td style={{ ...td, color: d != null && d > 3 ? C.bad : d != null && d < -3 ? C.ok : C.esp }}>{brl2(x.rs_arroba)}</td>
+                          <td style={{ ...td, color: d != null && d > 3 ? C.bad : d != null && d < -3 ? C.ok : C.esp }}>{brl2(rsKg(x.rs_arroba))}</td>
                           <td style={td}>{n1(x.carcaca_media)} kg</td><td style={td}>{n1(x.prazo)} d</td><td style={td}>{pct(x.participacao)}</td>
                           <td style={td}>{dataBR(x.ult_compra).slice(0, 5)}</td>
                         </tr>

@@ -467,18 +467,18 @@ function Inner() {
             <div key={m.id} id={`chamado-${m.numero}`} style={{ background: C.white, border: `1px solid ${foco === String(m.numero) ? C.gold : C.border}`, borderRadius: 10, padding: 12, boxShadow: foco === String(m.numero) ? `0 0 0 2px ${C.gold}` : 'none', transition: 'box-shadow .3s, border-color .3s' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <b style={{ fontSize: 14 }}><span style={{ color: C.gold, fontWeight: 800 }}>#{m.numero}</span> <span style={{ fontWeight: 600, fontSize: 11.5, color: C.espM }}>· {quando(m.created_at)}</span> {m.titulo || m.descricao.slice(0, 60)}</b>
-                <span style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 999, background: m.status === 'concluida' ? C.greenBg : m.status === 'recusada' ? C.redBg : C.cream, color: m.status === 'concluida' ? C.green : m.status === 'recusada' ? C.red : C.espM, fontWeight: 700 }}>{rotuloStatusAutor(m)}</span>
+                <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 999, background: m.status === 'concluida' ? C.greenBg : m.status === 'recusada' ? C.redBg : C.cream, color: m.status === 'concluida' ? C.green : m.status === 'recusada' ? C.red : C.espM, fontWeight: 700 }}>{rotuloStatusAutor(m)}</span>
               </div>
               {/* de qual empresa é o chamado (útil pra papel de plataforma, que abre nas 10 empresas) */}
-              <div style={{ fontSize: 10.5, color: m.empresa ? C.espL : C.amber, marginTop: 2 }}>🏢 {m.empresa || 'Sem empresa (chamado antigo)'}
+              <div style={{ fontSize: 11, color: m.empresa ? C.espL : C.amber, marginTop: 2 }}>🏢 {m.empresa || 'Sem empresa (chamado antigo)'}
                 {m.user_id !== userId && <span data-testid="chamado-de-colega" style={{ color: C.espM }}> · aberto por {m.user_name || 'um colega'}</span>}</div>
               <div style={{ fontSize: 12.5, color: C.espM, marginTop: 4 }}>{m.descricao}</div>
               {/* A resposta só aparece ao autor DEPOIS de aprovada (§2.1) — em carregar já vem null se não aprovada. */}
               {m.resposta && (
                 <div style={{ marginTop: 6, background: C.cream, padding: '8px 10px', borderRadius: 8 }}>
-                  <div style={{ fontSize: 10.5, fontWeight: 700, color: C.esp, textTransform: 'uppercase', letterSpacing: 0.4 }}>Resposta da equipe PS
+                  <div style={{ fontSize: 11, fontWeight: 700, color: C.esp, textTransform: 'uppercase', letterSpacing: 0.4 }}>Resposta da equipe PS
                     {!m.resposta_aprovada && ehSuporte && m.user_id === userId && (
-                      <span data-testid="resposta-nao-liberada" style={{ marginLeft: 8, fontSize: 9.5, padding: '1px 7px', borderRadius: 999, background: C.amberBg, color: C.amber, border: '1px solid #F0DDB0', letterSpacing: 0.2 }}>ainda não liberada ao autor</span>
+                      <span data-testid="resposta-nao-liberada" style={{ marginLeft: 8, fontSize: 11, padding: '1px 7px', borderRadius: 999, background: C.amberBg, color: C.amber, border: '1px solid #F0DDB0', letterSpacing: 0.2 }}>ainda não liberada ao autor</span>
                     )}
                   </div>
                   <div style={{ fontSize: 12.5, color: C.esp, marginTop: 3, whiteSpace: 'pre-wrap' }}>{m.resposta}</div>
@@ -546,7 +546,7 @@ function Inner() {
                 <button type="button" onClick={() => setConversaAberta((c) => (c === m.id ? null : m.id))} style={{ border: 'none', background: 'none', color: C.blue, cursor: 'pointer', fontSize: 12, fontWeight: 600, padding: 0 }}>
                   {conversaAberta === m.id ? '▲ fechar conversa' : (m.user_id === userId || ehSuporte ? '💬 conversar / mandar foto nova' : '💬 ver conversa')}
                 </button>
-                <span style={{ fontSize: 10.5 }}>
+                <span style={{ fontSize: 11 }}>
                   {m.tem_ia
                     ? <span style={{ color: C.blue }}>🤖 análise da IA disponível ao atendente</span>
                     : (!STATUS_TERMINAL.includes(m.status) && <span style={{ color: C.espL }}>não analisada pela IA</span>)}

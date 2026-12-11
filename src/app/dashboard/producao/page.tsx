@@ -176,6 +176,10 @@ function ProducaoPageInner() {
   const [etapasLoading, setEtapasLoading] = useState(false)
   const [novaEtapa, setNovaEtapa] = useState<{ titulo: string; responsavel_id: string; data_prazo: string; horas_estimadas: string }>({ titulo: '', responsavel_id: '', data_prazo: '', horas_estimadas: '' })
   const [etapaBusy, setEtapaBusy] = useState<string | null>(null)
+  // RD-106: exclusão por MODAL de confirmação (nunca window.confirm). alvo = registro escolhido; a baixa real é confirmarExcluir().
+  const [excluirAlvo, setExcluirAlvo] = useState<{ table: string; id: string } | null>(null)
+  const [excluirEtapaAlvo, setExcluirEtapaAlvo] = useState<Tarefa | null>(null)
+  const [excluindo, setExcluindo] = useState(false)
   const [maisDetalhesJob, setMaisDetalhesJob] = useState(false)
   // Alerta amarelo (nunca bloqueia) quando o job novo ultrapassa o contratado do item (RD-38, blueprint)
   const [previaContratado, setPreviaContratado] = useState<string | null>(null)
@@ -394,12 +398,18 @@ function ProducaoPageInner() {
     setForm({ job_id: t.job_id, data: t.data, horas: t.horas, tipo_atividade: t.tipo_atividade, descricao: t.descricao })
     setEditId(t.id); setShowForm('timesheet')
   }
-  async function excluir(table: string, id: string) {
-    if (!confirm('EXCLUIR este registro?')) return
+  // RD-106: abre o modal de confirmação (sem window.confirm); a exclusão real é confirmarExcluir().
+  function excluir(table: string, id: string) { if (!excluindo) setExcluirAlvo({ table, id }) }
+  async function confirmarExcluir() {
+    const alvo = excluirAlvo
+    if (!alvo || excluindo) return
+    setExcluindo(true)
     // RD-98 p4: exclusão rastreável (soft-delete + audit_log) — nunca DELETE físico de dado de cliente.
-    const { error } = await supabase.rpc('fn_pm_registro_excluir', { p_tabela: table, p_id: id })
+    const { error } = await supabase.rpc('fn_pm_registro_excluir', { p_tabela: alvo.table, p_id: alvo.id })
+    setExcluindo(false)
     if (error) { setToast(erroAmigavel(error)); return }
-    setToast('Registro EXCLUIDO.')
+    setExcluirAlvo(null)
+    setToast('Registro excluído.')
     loadAll()
   }
 
@@ -475,12 +485,17 @@ function ProducaoPageInner() {
     setEtapaBusy(null)
     await carregarEtapas(jobEtapas.id)
   }
-  async function excluirEtapa(t: Tarefa) {
-    if (!jobEtapas) return
-    if (!confirm('Excluir esta etapa?')) return
+  // RD-106: abre o modal de confirmação (sem window.confirm); a exclusão real é confirmarExcluirEtapa().
+  function excluirEtapa(t: Tarefa) { if (!excluindo) setExcluirEtapaAlvo(t) }
+  async function confirmarExcluirEtapa() {
+    const t = excluirEtapaAlvo
+    if (!jobEtapas || !t || excluindo) return
+    setExcluindo(true)
     // RD-98 p4: exclusão rastreável (soft-delete + audit_log) — nunca DELETE físico.
     const { error } = await supabase.rpc('fn_pm_registro_excluir', { p_tabela: 'agency_tarefas', p_id: t.id })
+    setExcluindo(false)
     if (error) { setToast(erroAmigavel(error)); return }
+    setExcluirEtapaAlvo(null)
     await carregarEtapas(jobEtapas.id)
   }
 
@@ -503,7 +518,7 @@ function ProducaoPageInner() {
     if (sel && jobMovido?.cliente_id && jobMovido.tipo) {
       const { data: pc } = await supabase.rpc('fn_pm_job_previa_contratado', { p_company_id: sel, p_cliente_id: jobMovido.cliente_id, p_tipo: jobMovido.tipo, p_servico_id: null })
       const rc = pc as { estouraria?: boolean; mensagem?: string } | null
-      if (rc?.estouraria) setToast(`Job movido para ${estagioCfg(novo).l}. ⚠️ ${rc.mensagem ?? 'Este job ultrapassa o contratado do item no período.'} O job seguiu mesmo assim.`)
+      if (rc?.estouraria) setToast(`Job movido para ${estagioCfg(novo).l}. ${rc.mensagem ?? 'Este job ultrapassa o contratado do item no período.'} O job seguiu mesmo assim.`)
     }
     loadAll()
   }
@@ -706,7 +721,7 @@ function ProducaoPageInner() {
           <Field label="Observações" v={form.observacoes} on={(v) => setForm({ ...form, observacoes: v })} multiline />
           {form.contrato_id ? (
             <p style={hintBox}>
-              💡 Este cliente está vinculado a um contrato recorrente da Gestão Empresarial. As cobranças são geradas pelo motor da GE — a P&M não duplica financeiro.
+              Este cliente está vinculado a um contrato recorrente da Gestão Empresarial. As cobranças são geradas pelo motor da GE — a P&M não duplica financeiro.
             </p>
           ) : null}
           {editId ? (
@@ -718,7 +733,7 @@ function ProducaoPageInner() {
               <MarcaDoCliente clienteId={editId} />
             </details>
           ) : (
-            <p style={hintBox}>💡 Salve o cliente para liberar a aba <b>Marca</b> (kit da marca: tom de voz, cores, fontes, termos e exemplos).</p>
+            <p style={hintBox}>Salve o cliente para liberar a aba <b>Marca</b> (kit da marca: tom de voz, cores, fontes, termos e exemplos).</p>
           )}
           {editId ? (
             <details style={{ marginTop: 12, border: `1px solid ${BORDA}`, borderRadius: 10, padding: '10px 12px', background: OFFWHITE }}>
@@ -895,7 +910,7 @@ function ProducaoPageInner() {
           )}
           {(form.valor_job && form.percentual_comissao) ? (
             <p style={hintBox}>
-              💰 Comissão calculada (preview): <b>{brl(Number(form.valor_job) * Number(form.percentual_comissao) / 100)}</b>.
+              Comissão calculada (preview): <b>{brl(Number(form.valor_job) * Number(form.percentual_comissao) / 100)}</b>.
               Quando o job for marcado como <b>publicado</b>, a comissão será lançada em <b>Contas a Pagar</b> da GE (em PR futuro — sem gravação automática nesta versão).
             </p>
           ) : null}
@@ -1005,6 +1020,36 @@ function ProducaoPageInner() {
       {copiar !== null && sel && (
         <CopiarJob empresa={sel} jobInicial={copiar || null} responsaveis={responsaveis}
           onFechar={() => setCopiar(null)} onCopiado={(r) => { void aposCopiar(r) }} />
+      )}
+
+      {excluirAlvo && (
+        <Modal titulo="Excluir registro?" onClose={() => { if (!excluindo) setExcluirAlvo(null) }}>
+          <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, margin: '0 0 4px', lineHeight: 1.5 }}>
+            Tem certeza que quer excluir {EXCLUIR_ROTULO[excluirAlvo.table] ?? 'este registro'}?
+          </p>
+          <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTD, margin: 0, lineHeight: 1.5 }}>
+            A exclusão fica registrada (rastreável) e pode ser auditada depois.
+          </p>
+          <div style={actions}>
+            <button type="button" onClick={() => setExcluirAlvo(null)} disabled={excluindo} style={btnGhost}>Cancelar</button>
+            <button type="button" onClick={() => void confirmarExcluir()} disabled={excluindo} style={btnDanger}>{excluindo ? 'Excluindo…' : 'Excluir'}</button>
+          </div>
+        </Modal>
+      )}
+
+      {excluirEtapaAlvo && (
+        <Modal titulo="Excluir etapa?" onClose={() => { if (!excluindo) setExcluirEtapaAlvo(null) }}>
+          <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, margin: '0 0 4px', lineHeight: 1.5 }}>
+            Tem certeza que quer excluir a etapa <b style={{ color: ESPRESSO }}>{excluirEtapaAlvo.titulo || 'sem título'}</b>?
+          </p>
+          <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTD, margin: 0, lineHeight: 1.5 }}>
+            A exclusão fica registrada (rastreável) e pode ser auditada depois.
+          </p>
+          <div style={actions}>
+            <button type="button" onClick={() => setExcluirEtapaAlvo(null)} disabled={excluindo} style={btnGhost}>Cancelar</button>
+            <button type="button" onClick={() => void confirmarExcluirEtapa()} disabled={excluindo} style={btnDanger}>{excluindo ? 'Excluindo…' : 'Excluir'}</button>
+          </div>
+        </Modal>
       )}
 
       {toast && <div style={toastStyle}>{toast}</div>}
@@ -1709,7 +1754,7 @@ function ClientesTabela({
                     <Td>{c.contato_principal || '—'}<br /><span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>{c.email}</span></Td>
                     <Td>{c.segmento || '—'}</Td>
                     <Td align="right">{c.fee_mensal > 0 ? brl(c.fee_mensal) : '—'}</Td>
-                    <Td>{ct ? <span style={contratoChip}>📜 {ct.numero ?? ct.id.slice(0, 8)}</span> : '—'}</Td>
+                    <Td>{ct ? <span style={contratoChip}>{ct.numero ?? ct.id.slice(0, 8)}</span> : '—'}</Td>
                     <Td align="center">
                       <span style={{ ...statusChip, ...(c.status === 'ativo' ? statusOk : c.status === 'prospect' ? statusPend : statusOff) }}>
                         {c.status}
@@ -2029,6 +2074,12 @@ const inp: CSSProperties = {
   border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 'var(--ps-fs-sm, 14px)',
   minHeight: 40, background: OFFWHITE, color: ESPRESSO,
   colorScheme: 'light' as CSSProperties['colorScheme'],
+}
+// Rótulo humano por tabela para o modal de exclusão (RD-106 · RD-95: fala na língua do usuário).
+const EXCLUIR_ROTULO: Record<string, string> = {
+  agency_jobs: 'este job',
+  agency_clientes: 'este cliente',
+  agency_timesheet: 'este lançamento de horas',
 }
 const actions: CSSProperties = { display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 16 }
 const btnPrimary: CSSProperties = {

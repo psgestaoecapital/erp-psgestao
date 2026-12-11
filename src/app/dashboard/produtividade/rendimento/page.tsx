@@ -184,6 +184,9 @@ export default function RendimentoPage() {
         {!carregando && empresa && plantId && (
           <ConciliacaoExtra companyId={empresa} plantId={plantId} ini={ini} fim={fim} />
         )}
+        {!carregando && empresa && plantId && (
+          <RendimentoPorLote companyId={empresa} plantId={plantId} ini={ini} fim={fim} />
+        )}
 
         {!carregando && data && cortes.length === 0 && origens.length === 0 && (
           <div style={{ ...card, marginTop: 14, textAlign: 'center', padding: '34px 16px' }}>
@@ -584,6 +587,108 @@ function ConciliacaoExtra({ companyId, plantId, ini, fim }: { companyId: string;
             <div style={{ fontSize: 12, color: RED }}>{fora.length} código(s) saíram da desossa e não estão em nenhuma família/estrutura. Cadastre a família (tela Produtos) ou a ligação (acima) para entrarem na conciliação:</div>
             {fora.map((x) => <div key={x.codigo} style={{ fontSize: 12.5, color: ESP, padding: '4px 6px', border: `1px solid ${LINE}`, borderRadius: 6 }}><b style={{ color: GOLD }}>{x.codigo}</b> · {x.descricao} <span style={{ color: MUT }}>· {kg(x.kg)}</span></div>)}
           </div>}
+    </div>
+  )
+}
+
+// ─────────── Rendimento por LOTE de desossa (tela 60 · req 9e85b2c0) ───────────
+// Rastro de cada lote de carcaça/matéria-prima que entrou: real × padrão por corte, desvio kg/% e R$.
+// Genérico para qualquer indústria/planta; RD-100 "sistema vinculado", nunca o fornecedor.
+type SaidaLote = { produto_id: string; codigo: string | null; nome: string | null; tipo_saida: string | null; padrao_pct: number | null; esperado_kg: number | null; real_kg: number | null; real_pct: number | null; diff_kg: number | null; diff_pct: number | null; preco_ref: number | null; diff_rs: number | null }
+type OrigemLote = { origem_produto_id: string; origem_codigo: string | null; origem_nome: string | null; origem_kg: number | null; tem_real: boolean; soma_padrao_pct: number | null; soma_fora_100: boolean; saidas: SaidaLote[] }
+type Lote = { lote: string; data: string | null; origens: OrigemLote[] }
+type LoteResp = { ok?: boolean; erro?: string; lotes?: Lote[] }
+
+function RendimentoPorLote({ companyId, plantId, ini, fim }: { companyId: string; plantId: string; ini: string; fim: string }) {
+  const [aberto, setAberto] = useState(false)
+  const [carregando, setCarregando] = useState(false)
+  const [erro, setErro] = useState<string | null>(null)
+  const [lotes, setLotes] = useState<Lote[] | null>(null)
+
+  const carregar = useCallback(async () => {
+    setCarregando(true); setErro(null)
+    const { data, error } = await supabase.rpc('fn_prod_rendimento_por_lote', { p_company_id: companyId, p_plant_id: plantId, p_data_ini: ini, p_data_fim: fim })
+    setCarregando(false)
+    if (error) { setErro(erroAmigavel(error, 'Não foi possível carregar o rendimento por lote. Tente de novo.')); setLotes(null); return }
+    const resp = (data ?? {}) as LoteResp
+    if (!resp.ok) { setErro(resp.erro === 'periodo_invalido' ? 'Período inválido: a data final não pode ser anterior à inicial.' : 'Não foi possível carregar o rendimento por lote.'); setLotes(null); return }
+    setLotes(resp.lotes ?? [])
+  }, [companyId, plantId, ini, fim])
+
+  // recarrega quando já aberto e o período/planta muda
+  useEffect(() => { if (aberto) void carregar() }, [aberto, carregar])
+
+  return (
+    <div style={{ ...card, marginTop: 14, padding: 0, overflow: 'hidden' }}>
+      <button type="button" data-testid="rend-lote-toggle" onClick={() => setAberto((a) => !a)}
+        style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 6, padding: '12px 16px', background: CREAM, border: 'none', borderBottom: aberto ? `0.5px solid ${LINE}` : 'none', cursor: 'pointer', textAlign: 'left' }}>
+        <span style={{ fontSize: 15, fontWeight: 800, color: ESP }}>{aberto ? 'Rendimento por lote (rastro)' : 'Ver rendimento por lote (rastro)'}</span>
+        <Aj k="prod.rendimento.por_lote" />
+        <span style={{ marginLeft: 'auto', fontSize: 12.5, color: MUT }}>{aberto ? 'ocultar ▲' : 'cada lote de desossa separado ▼'}</span>
+      </button>
+
+      {aberto && (
+        <div style={{ padding: '4px 0 2px' }}>
+          {erro && <div style={{ background: REDBG, color: RED, fontSize: 12.5, padding: '10px 16px' }}>{erro}</div>}
+          {carregando && <div style={{ color: MUT, fontSize: 13, padding: '14px 16px' }}>Carregando rendimento por lote…</div>}
+          {!carregando && lotes && lotes.length === 0 && (
+            <div style={{ fontSize: 12.5, color: MUT, padding: '14px 16px' }}>
+              Nenhum lote de desossa com produção no período. O rastro por lote aparece quando há entrada de origem e saída de cortes registradas no sistema vinculado nessas datas.
+            </div>
+          )}
+          {!carregando && lotes && lotes.map((l) => (
+            <div key={l.lote} data-testid={`rend-lote-${l.lote}`} style={{ borderBottom: `0.5px solid ${LINE}`, padding: '10px 16px 14px' }}>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+                <span style={{ fontSize: 13.5, fontWeight: 800, color: ESP }}>Lote {l.lote} <Aj k="prod.rendimento.lote" /></span>
+                {l.data && <span style={{ fontSize: 12, color: MUT }}>{new Date(`${l.data}T00:00:00`).toLocaleDateString('pt-BR')}</span>}
+              </div>
+              {l.origens.map((o) => (
+                <div key={o.origem_produto_id} style={{ marginTop: 6 }}>
+                  <div style={{ fontSize: 12.5, color: ESP, fontWeight: 600 }}>
+                    {o.origem_codigo ? `${o.origem_codigo} · ` : ''}{o.origem_nome ?? 'Origem'}
+                    <span style={{ fontWeight: 400, color: MUT }}> · entrada {kg(o.origem_kg)}</span>
+                    <span style={{ fontWeight: 600, marginLeft: 8, color: o.soma_fora_100 ? AMBER : GREEN }}>soma padrão {pct(o.soma_padrao_pct)} <Aj k="prod.rendimento.soma" /></span>
+                  </div>
+                  <div style={{ overflowX: 'auto', marginTop: 4 }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 640 }}>
+                      <thead>
+                        <tr style={{ background: WHITE }}>
+                          <th style={{ ...th, textAlign: 'left' }}>Corte</th>
+                          <th style={th}>Padrão <Aj k="prod.rendimento.padrao_pct" /></th>
+                          <th style={th}>Esperado <Aj k="prod.rendimento.esperado_kg" /></th>
+                          <th style={th}>Real <Aj k="prod.rendimento.real_kg" /></th>
+                          <th style={th}>Real % <Aj k="prod.rendimento.real_pct" /></th>
+                          <th style={th}>Dif. p.p. <Aj k="prod.rendimento.diff_pct" /></th>
+                          <th style={th}>Dif. kg <Aj k="prod.rendimento.diff_kg" /></th>
+                          <th style={th}>Dif. R$ <Aj k="prod.rendimento.diff_rs" /></th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {o.saidas.map((s) => {
+                          const neg = s.diff_kg != null && s.diff_kg < 0, pos = s.diff_kg != null && s.diff_kg > 0
+                          return (
+                            <tr key={s.produto_id}>
+                              <td style={{ ...td, textAlign: 'left' }}>{s.codigo ? `${s.codigo} · ` : ''}{s.nome ?? 'Corte'}</td>
+                              <td style={td}>{pct(s.padrao_pct)}</td>
+                              <td style={td}>{kg(s.esperado_kg)}</td>
+                              <td style={td}>{s.real_kg == null ? '—' : kg(s.real_kg)}</td>
+                              <td style={td}>{pct(s.real_pct)}</td>
+                              <td style={{ ...td, color: s.diff_pct == null ? MUT : s.diff_pct < 0 ? RED : s.diff_pct > 0 ? GREEN : ESP }}>{s.diff_pct != null ? `${s.diff_pct > 0 ? '+' : ''}${pct(s.diff_pct)}` : '—'}</td>
+                              <td style={{ ...td, color: s.diff_kg == null ? MUT : neg ? RED : pos ? GREEN : ESP }}>{s.diff_kg != null ? `${s.diff_kg > 0 ? '+' : ''}${kg(s.diff_kg)}` : '—'}</td>
+                              <td style={{ ...td, fontWeight: 600, color: s.diff_rs == null ? MUT : neg ? RED : pos ? GREEN : ESP }}>{s.diff_rs != null ? `${s.diff_rs > 0 ? '+' : ''}${brl(s.diff_rs)}` : (s.preco_ref == null ? 'sem preço' : '—')}</td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  {!o.tem_real && <div style={{ fontSize: 12, color: MUT, marginTop: 3 }}>Sem kg real de entrada deste lote — só o padrão vale como referência.</div>}
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

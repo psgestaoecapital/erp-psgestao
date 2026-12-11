@@ -292,7 +292,10 @@ export default function VisaoExecucaoModal({ companyId, osId, osResumo, mecanico
         )}
 
         {/* mecânico (assina apontamento/registro) */}
-        <input value={mecanico} onChange={(e) => setMecanico(e.target.value)} placeholder="Seu nome (mecânico/auxiliar)" style={{ ...inp, marginTop: 12 }} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 12 }}>
+          <input value={mecanico} onChange={(e) => setMecanico(e.target.value)} placeholder="Seu nome (mecânico/auxiliar)" style={{ ...inp, flex: 1, marginTop: 0 }} />
+          <AjudaCampo chave="oficina.execucao.mecanico_assina" rota="/dashboard/oficina/patio" />
+        </div>
 
         {/* MECÂNICO DA OS — responsável + auxiliar (RD-98: incluir, trocar, remover). Indica quem é da OS;
             aparece aqui, no card de gestão e na ficha. Mesma via (RPCs) do card de gestão do pátio. */}

@@ -451,7 +451,7 @@ export default function CronogramaObraPage({ params }: { params: Promise<{ id: s
                       ] as const).map((c) => (
                         <div key={c.label} style={{ background: BG, border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '10px 12px' }}>
                           <div style={{ fontSize: 18, fontWeight: 700, color: ESP }}>{c.v == null ? '—' : `${c.v.toFixed(0)}%`}</div>
-                          <div style={{ fontSize: 10.5, color: MUT, marginTop: 2, textTransform: 'uppercase', letterSpacing: 0.4 }}>{c.label} <AjudaCampo chave={c.ajuda} rota={ROTA_AJUDA} /></div>
+                          <div style={{ fontSize: 11, color: MUT, marginTop: 2, textTransform: 'uppercase', letterSpacing: 0.4 }}>{c.label} <AjudaCampo chave={c.ajuda} rota={ROTA_AJUDA} /></div>
                           <div style={{ fontSize: 11, color: MUT, marginTop: 4 }}>{c.nota}</div>
                         </div>
                       ))}
@@ -567,9 +567,9 @@ export default function CronogramaObraPage({ params }: { params: Promise<{ id: s
                       return (
                         <div key={t.id} style={{ ...gridGantt, padding: '6px 0', borderTop: `0.5px solid ${LINE}` }}>
                           <div>
-                            <div style={{ fontSize: 12.5, fontWeight: 600, color: ESP }}>{t.nome}{critica && <span style={{ marginLeft: 6, fontSize: 9.5, fontWeight: 700, color: VERM, textTransform: 'uppercase', letterSpacing: 0.4 }}>crítica</span>}</div>
-                            <div style={{ fontSize: 10.5, color: MUT }}>{fmt(t.inicio)} a {fmt(t.fim)} · {t.percentual}%{diasTrab?.porTarefa[t.id] != null ? ` · ${diasTrab.porTarefa[t.id]} dia${diasTrab.porTarefa[t.id] === 1 ? '' : 's'} trab.` : ''}{p ? ` · após ${nomePorId.get(p.predecessora_id) ?? '—'}` : ''}{!critica ? ` · folga ${folga} d` : ''}</div>
-                            {atras && t.fim_base && <div style={{ fontSize: 10.5, color: VERM, fontWeight: 600 }}>{concluida ? 'terminou' : 'termina'} depois da linha de base ({fmt(t.fim_base)})</div>}
+                            <div style={{ fontSize: 12.5, fontWeight: 600, color: ESP }}>{t.nome}{critica && <span style={{ marginLeft: 6, fontSize: 11, fontWeight: 700, color: VERM, textTransform: 'uppercase', letterSpacing: 0.4 }}>crítica</span>}</div>
+                            <div style={{ fontSize: 11, color: MUT }}>{fmt(t.inicio)} a {fmt(t.fim)} · {t.percentual}%{diasTrab?.porTarefa[t.id] != null ? ` · ${diasTrab.porTarefa[t.id]} dia${diasTrab.porTarefa[t.id] === 1 ? '' : 's'} trab.` : ''}{p ? ` · após ${nomePorId.get(p.predecessora_id) ?? '—'}` : ''}{!critica ? ` · folga ${folga} d` : ''}</div>
+                            {atras && t.fim_base && <div style={{ fontSize: 11, color: VERM, fontWeight: 600 }}>{concluida ? 'terminou' : 'termina'} depois da linha de base ({fmt(t.fim_base)})</div>}
                           </div>
                           <div style={{ position: 'relative', height: 22 }}>
                             {hojeX !== null && <div aria-hidden style={{ position: 'absolute', top: -6, bottom: -6, left: `${hojeX}%`, borderLeft: `1px dashed ${MUT}` }} />}
@@ -584,7 +584,7 @@ export default function CronogramaObraPage({ params }: { params: Promise<{ id: s
                               <div style={{ width: `${Number(t.percentual)}%`, height: '100%', background: atras ? VERM : GOLD }} />
                               {/* % de avanço legível na própria barra (PDCA): texto branco com leve sombra lê sobre a parte cheia e a vazia; barra muito curta fica só com o % do texto abaixo */}
                               {larg(t.inicio, t.fim) >= 9 && (
-                                <span aria-hidden style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 9, fontWeight: 700, color: '#fff', textShadow: '0 0 2px rgba(61,35,20,0.65)', fontVariantNumeric: 'tabular-nums', pointerEvents: 'none', letterSpacing: 0.2 }}>{Number(t.percentual)}%</span>
+                                <span aria-hidden style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700, color: '#fff', textShadow: '0 0 2px rgba(61,35,20,0.65)', fontVariantNumeric: 'tabular-nums', pointerEvents: 'none', letterSpacing: 0.2 }}>{Number(t.percentual)}%</span>
                               )}
                             </div>
                           </div>
@@ -661,16 +661,16 @@ export default function CronogramaObraPage({ params }: { params: Promise<{ id: s
                       <div style={{ minWidth: 'max-content' }}>
                         {/* cabeçalho: rótulo do serviço + um mês por coluna */}
                         <div style={{ display: 'grid', gridTemplateColumns: `180px repeat(${balanco.meses.length}, 40px)`, alignItems: 'end', gap: 2, marginBottom: 4 }}>
-                          <div style={{ fontSize: 10.5, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT, fontWeight: 700 }}>Serviço</div>
+                          <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT, fontWeight: 700 }}>Serviço</div>
                           {balanco.meses.map((m) => (
-                            <div key={m} title={mesLabel(m)} style={{ fontSize: 9.5, color: MUT, textAlign: 'center', lineHeight: 1.1, fontVariantNumeric: 'tabular-nums' }}>{mesCurto(m)}</div>
+                            <div key={m} title={mesLabel(m)} style={{ fontSize: 11, color: MUT, textAlign: 'center', lineHeight: 1.1, fontVariantNumeric: 'tabular-nums' }}>{mesCurto(m)}</div>
                           ))}
                         </div>
                         {balanco.linhas.map((l) => (
                           <div key={l.id} data-testid="cronograma-balanco-linha" style={{ display: 'grid', gridTemplateColumns: `180px repeat(${balanco.meses.length}, 40px)`, alignItems: 'center', gap: 2, padding: '3px 0', borderTop: `0.5px solid ${LINE}` }}>
                             <div style={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
                               <span style={{ fontSize: 12, color: ESP, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={`${l.nome} · ${l.pct}%`}>{l.nome}</span>
-                              {cpm.criticas.has(l.id) && <span style={{ flex: '0 0 auto', fontSize: 8.5, fontWeight: 700, color: VERM, textTransform: 'uppercase' }}>crít.</span>}
+                              {cpm.criticas.has(l.id) && <span style={{ flex: '0 0 auto', fontSize: 11, fontWeight: 700, color: VERM, textTransform: 'uppercase' }}>crít.</span>}
                             </div>
                             {l.meses.map((dentro, i) => (
                               <div key={i} style={{ height: 14, display: 'flex' }}>
@@ -711,8 +711,8 @@ export default function CronogramaObraPage({ params }: { params: Promise<{ id: s
                     <div style={{ fontSize: 12.5, color: MUT }}>Nenhuma tarefa pendente neste período.</div>
                   ) : prox.itens.map(({ tarefa: t, situacao, diasAtraso }) => (
                     <div key={t.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0', borderTop: `0.5px solid ${LINE}`, flexWrap: 'wrap' }}>
-                      <span style={{ fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.4, borderRadius: 6, padding: '2px 6px', background: situacao === 'atrasada' ? '#FBEAEA' : '#FBF4E4', color: situacao === 'atrasada' ? VERM : '#A57A15', flexShrink: 0 }}>{rotuloSituacao(situacao, diasAtraso)}</span>
-                      <span style={{ fontSize: 12.5, fontWeight: 600, color: ESP, flex: 1, minWidth: 120 }}>{t.nome}{cpm.criticas.has(t.id) && <span style={{ marginLeft: 6, fontSize: 9.5, fontWeight: 700, color: VERM, textTransform: 'uppercase' }}>crítica</span>}</span>
+                      <span style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.4, borderRadius: 6, padding: '2px 6px', background: situacao === 'atrasada' ? '#FBEAEA' : '#FBF4E4', color: situacao === 'atrasada' ? VERM : '#A57A15', flexShrink: 0 }}>{rotuloSituacao(situacao, diasAtraso)}</span>
+                      <span style={{ fontSize: 12.5, fontWeight: 600, color: ESP, flex: 1, minWidth: 120 }}>{t.nome}{cpm.criticas.has(t.id) && <span style={{ marginLeft: 6, fontSize: 11, fontWeight: 700, color: VERM, textTransform: 'uppercase' }}>crítica</span>}</span>
                       <span style={{ fontSize: 11, color: MUT }}>{fmt(t.inicio)} a {fmt(t.fim)} · {t.percentual}%</span>
                     </div>
                   ))}
@@ -722,7 +722,7 @@ export default function CronogramaObraPage({ params }: { params: Promise<{ id: s
                   <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
                     <div style={{ fontSize: 13, fontWeight: 700, color: ESP }}>Compras do período — até {fmt(prox.ate)} <AjudaCampo chave="projetos.cronograma.compras" rota={ROTA_AJUDA} /></div>
                     {compras && compras.insumos.length > 0 && (
-                      <div style={{ fontSize: 12.5, fontWeight: 700, color: ESP }}>{brl(Number(compras.total_estimado))} <span style={{ fontSize: 10, color: MUT, textTransform: 'uppercase', letterSpacing: 0.4 }}>estimado</span> <AjudaCampo chave="projetos.cronograma.compras_custo" rota={ROTA_AJUDA} /></div>
+                      <div style={{ fontSize: 12.5, fontWeight: 700, color: ESP }}>{brl(Number(compras.total_estimado))} <span style={{ fontSize: 11, color: MUT, textTransform: 'uppercase', letterSpacing: 0.4 }}>estimado</span> <AjudaCampo chave="projetos.cronograma.compras_custo" rota={ROTA_AJUDA} /></div>
                     )}
                   </div>
                   {comprasErro ? (
@@ -735,7 +735,7 @@ export default function CronogramaObraPage({ params }: { params: Promise<{ id: s
                     <div style={{ fontSize: 12.5, color: MUT }}>Nada a comprar neste período: as tarefas com itens já terminaram ou começam depois.</div>
                   ) : compras.insumos.map((c) => (
                     <div key={c.insumo_id} style={{ display: 'flex', alignItems: 'baseline', gap: 8, padding: '6px 0', borderTop: `0.5px solid ${LINE}`, flexWrap: 'wrap' }}>
-                      <span style={{ fontSize: 12.5, fontWeight: 600, color: ESP, flex: 1, minWidth: 140 }}>{c.nome}<span style={{ display: 'block', fontSize: 10.5, fontWeight: 400, color: MUT }}>{c.tarefas.join(' · ')}</span></span>
+                      <span style={{ fontSize: 12.5, fontWeight: 600, color: ESP, flex: 1, minWidth: 140 }}>{c.nome}<span style={{ display: 'block', fontSize: 11, fontWeight: 400, color: MUT }}>{c.tarefas.join(' · ')}</span></span>
                       <span style={{ fontSize: 12.5, color: ESP, fontVariantNumeric: 'tabular-nums' }}>{Number(c.quantidade).toLocaleString('pt-BR', { maximumFractionDigits: 3 })} {c.unidade ?? ''}</span>
                       <span style={{ fontSize: 12, color: MUT, minWidth: 90, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{brl(Number(c.custo_estimado))}</span>
                     </div>
@@ -819,7 +819,7 @@ function Mini({ label, valor, cor = ESP, ajuda }: { label: string; valor: string
   return (
     <div style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '8px 10px' }}>
       <div style={{ fontSize: 16, fontWeight: 700, color: cor }}>{valor}</div>
-      <div style={{ fontSize: 10, color: MUT, marginTop: 1, textTransform: 'uppercase', letterSpacing: 0.4 }}>{label} <AjudaCampo chave={ajuda} rota={ROTA_AJUDA} /></div>
+      <div style={{ fontSize: 11, color: MUT, marginTop: 1, textTransform: 'uppercase', letterSpacing: 0.4 }}>{label} <AjudaCampo chave={ajuda} rota={ROTA_AJUDA} /></div>
     </div>
   )
 }
@@ -847,13 +847,13 @@ function Histograma({ hist }: { hist: NonNullable<ReturnType<typeof histogramaOb
         {hist.semanas.map((s) => (
           <div key={s.semana} title={`Semana de ${fmt(s.semana)}: ${s.horas.toLocaleString('pt-BR')} h (equipe média ${s.equipe.toLocaleString('pt-BR')})${s.diasRdo ? ` · ${s.diasChuva} dia(s) de chuva · ${s.diasParados} parado(s)` : ''}`}
             style={{ flex: 1, minWidth: 26, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
-            <span style={{ fontSize: 9.5, color: MUT, fontVariantNumeric: 'tabular-nums' }}>{s.horas > 0 ? s.horas.toLocaleString('pt-BR') : ''}</span>
+            <span style={{ fontSize: 11, color: MUT, fontVariantNumeric: 'tabular-nums' }}>{s.horas > 0 ? s.horas.toLocaleString('pt-BR') : ''}</span>
             <div style={{ width: '100%', height: H, display: 'flex', alignItems: 'flex-end' }}>
               <div style={{ width: '100%', height: `${(s.horas / max) * 100}%`, minHeight: s.horas > 0 ? 2 : 0, background: GOLD, borderRadius: '3px 3px 0 0' }} />
             </div>
-            <span style={{ fontSize: 9.5, color: '#2563EB', minHeight: 12 }}>{s.diasChuva > 0 ? `${s.diasChuva} ch` : ''}</span>
+            <span style={{ fontSize: 11, color: '#2563EB', minHeight: 12 }}>{s.diasChuva > 0 ? `${s.diasChuva} ch` : ''}</span>
             <div style={{ width: '100%', height: 3, background: s.diasParados > 0 ? VERM : 'transparent', borderRadius: 2 }} />
-            <span style={{ fontSize: 9, color: MUT, whiteSpace: 'nowrap' }}>{fmt(s.semana).slice(0, 5)}</span>
+            <span style={{ fontSize: 11, color: MUT, whiteSpace: 'nowrap' }}>{fmt(s.semana).slice(0, 5)}</span>
           </div>
         ))}
       </div>

@@ -182,8 +182,8 @@ export default function CartoesPage() {
 
   return (
     <div style={{ padding: 24, background: BG, minHeight: '100vh', color: ESP }}>
-      <div style={{ fontSize: 9, color: GOLD, letterSpacing: 2, textTransform: 'uppercase' }}>Financeiro</div>
-      <div style={{ fontSize: 22, fontWeight: 800 }}>💳 Cartões / Adquirentes</div>
+      <div style={{ fontSize: 11, color: GOLD, letterSpacing: 2, textTransform: 'uppercase' }}>Financeiro</div>
+      <h1 style={{ fontSize: 22, fontWeight: 800, margin: 0 }}>Cartões / Adquirentes</h1>
       <div style={{ fontSize: 13, color: ESP60, marginBottom: 16 }}>Cadastre adquirentes e as taxas por bandeira × modalidade × parcelas. A taxa vem do cadastro (RD-52) — o motor pré-calcula o líquido e a data de repasse.</div>
       {msg && <div style={{ marginBottom: 12, fontSize: 13, color: msg.ok ? GREEN : RED }}>{msg.t}</div>}
 

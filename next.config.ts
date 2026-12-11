@@ -134,6 +134,22 @@ const nextConfig: NextConfig = {
         destination: '/dashboard/cadastros/clientes',
         permanent: true,
       },
+      // Auditoria do Eng. Chefe 10/12 (404 do menu · tarefa e8d35714): as telas COMPARTILHADAS
+      // moravam em /dashboard/_compartilhado/*, mas no App Router do Next uma pasta com "_" é
+      // PRIVADA e nunca vira rota — os itens de menu (module_catalog) caíam em 404. As rotas
+      // públicas canônicas passam a ser /dashboard/compartilhado/* (mesma tela; RD-30: a pasta
+      // privada e o gate que a lê continuam intactos). 308 do caminho antigo preserva o menu,
+      // a sidebar, os links do Planejamento e o redirect de /dashboard/industrial/plano-acao.
+      {
+        source: '/dashboard/_compartilhado/plano-acao',
+        destination: '/dashboard/compartilhado/plano-acao',
+        permanent: true,
+      },
+      {
+        source: '/dashboard/_compartilhado/divergencias',
+        destination: '/dashboard/compartilhado/divergencias',
+        permanent: true,
+      },
     ]
   },
 }
