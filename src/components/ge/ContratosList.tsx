@@ -332,11 +332,11 @@ function CardContrato({ contrato, onEditar, onAlterado }: { contrato: Contrato; 
       <div style={{ flex: 1, minWidth: 200 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <span style={{ fontSize: 14, fontWeight: 600, color: ESTRUTURA }}>{contrato.nome}</span>
-          <span style={{ fontSize: 10, padding: '2px 6px', borderRadius: 3, background: destaqueAlfa(15), color: DESTAQUE_ESCURO, textTransform: 'uppercase', fontWeight: 700, letterSpacing: 0.3 }}>
+          <span style={{ fontSize: 12, padding: '2px 6px', borderRadius: 3, background: destaqueAlfa(15), color: DESTAQUE_ESCURO, textTransform: 'uppercase', fontWeight: 700, letterSpacing: 0.3 }}>
             {contrato.tipo}
           </span>
           {alertaProximo && (
-            <span style={{ fontSize: 10, padding: '2px 8px', borderRadius: 3, background: amareloAlfa(15), color: AMARELO, fontWeight: 700 }}>
+            <span style={{ fontSize: 12, padding: '2px 8px', borderRadius: 3, background: amareloAlfa(15), color: AMARELO, fontWeight: 700 }}>
               ⏰ Vence em {diasAteVencer} dia{diasAteVencer > 1 ? 's' : ''}
             </span>
           )}
@@ -346,7 +346,7 @@ function CardContrato({ contrato, onEditar, onAlterado }: { contrato: Contrato; 
         </div>
       </div>
       <div style={{ textAlign: 'right' }}>
-        <div style={{ fontSize: 10, color: estruturaAlfa(55), textTransform: 'uppercase', letterSpacing: 0.6 }}>
+        <div style={{ fontSize: 12, color: estruturaAlfa(55), textTransform: 'uppercase', letterSpacing: 0.6 }}>
           {contrato.periodicidade}
         </div>
         <div style={{ fontSize: 16, fontWeight: 600, color: ESTRUTURA, fontVariantNumeric: 'tabular-nums' }}>
