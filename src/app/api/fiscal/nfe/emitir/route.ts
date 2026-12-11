@@ -15,6 +15,7 @@ import { registrarFalhaEmissaoNFe, registrarTentativaEmissaoNFe, type ContextoEm
 import { carregarVendaVeiculo, carregarEntradaVeiculo, carregarConsignacaoRetorno, carregarConsignacaoEntrada, carregarDevolucaoVenda, camposFaltandoRemetenteEntrada, mensagemRemetenteEntradaIncompleto, type ItemVeiculoMontado, type ItemVeiculoEntradaMontado, type OperacaoEntrada } from '@/lib/fiscal/nfe-veiculo'
 import { conferirOperacaoFornecimento, normalizarCodigoIndOp, type LocalRetirada, type OperacaoFornecimento } from '@/lib/fiscal/rtcIndOp'
 import { LIMITE_INF_CPL, excedeLimiteInfCpl, mensagemLimiteInfCpl, textoInformacoesComplementares } from '@/lib/fiscal/informacoesComplementares'
+import { ehConsumidorFinalNFe, itemStRetIncompleto } from '@/lib/fiscal/stRetObrigatorio'
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
@@ -379,6 +380,12 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
     nfeReq.observacoes = textoInformacoesComplementares(nfeReq.observacoes, body.informacoesComplementares)
     if (operacaoFornecimento) nfeReq.operacaoFornecimento = operacaoFornecimento
     const tamanhoInfCpl = (nfeReq.observacoes ?? '').length
+    // ST retido a consumidor final (NT 2018.005 v1.30): quando a operação é a consumidor final e há item CST
+    // 60/500 sem os campos de ST retido, a nota SAI sem esses campos (o validador não barra — a SEFAZ não os
+    // exige nesse caso). AVISO, não bloqueio: se a UF rejeitar, o operador preenche no cadastro do produto.
+    const avisoStRet = (ehConsumidorFinalNFe(nfeReq) && nfeReq.itens.some(itemStRetIncompleto))
+      ? 'Para consumidor final, o ICMS ST retido não é obrigatório; se a SEFAZ rejeitar, preencha no cadastro do produto (bloco Fiscal).'
+      : null
     if (body.apenasPrevia) {
       // #7641 etapa 2 · card de conferência: além do texto das Informações Complementares, devolve um
       // RESUMO estruturado da nota montada (sem emitir, sem gravar) para o operador conferir antes de enviar.
@@ -388,7 +395,7 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
         ok: true,
         // #11424 · avisoCreditoSN (soft-gate): a nota sai sem o crédito de ICMS do mês porque a competência não foi
         // lançada — o operador vê antes de enviar. NÃO bloqueia a emissão (decisão alerta×bloqueio é do Eng. Chefe).
-        previa: { informacoesComplementares: nfeReq.observacoes ?? '', tamanho: tamanhoInfCpl, limite: LIMITE_INF_CPL, avisoIbpt, avisoCreditoSN: nfeReq.avisoCreditoSN ?? null, nota },
+        previa: { informacoesComplementares: nfeReq.observacoes ?? '', tamanho: tamanhoInfCpl, limite: LIMITE_INF_CPL, avisoIbpt, avisoCreditoSN: nfeReq.avisoCreditoSN ?? null, avisoStRet, nota },
       })
     }
     if (excedeLimiteInfCpl(nfeReq.observacoes)) {
