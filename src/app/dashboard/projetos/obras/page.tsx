@@ -329,7 +329,7 @@ function CalendarioConsolidado({ obras }: { obras: Obra[] }) {
             <div style={{ width: LW, flex: `0 0 ${LW}px` }} />
             <div style={{ position: 'relative', flex: 1, height: 18, borderBottom: `0.5px solid ${LINE}` }}>
               {span.meses.map((m, i) => (
-                <div key={i} style={{ position: 'absolute', left: `${m.leftPct}%`, width: `${m.widthPct}%`, textAlign: 'center', fontSize: 10.5, color: MUT, textTransform: 'capitalize', borderLeft: i ? `0.5px solid ${LINE}` : 'none' }}>{m.label}</div>
+                <div key={i} style={{ position: 'absolute', left: `${m.leftPct}%`, width: `${m.widthPct}%`, textAlign: 'center', fontSize: 11, color: MUT, textTransform: 'capitalize', borderLeft: i ? `0.5px solid ${LINE}` : 'none' }}>{m.label}</div>
               ))}
             </div>
           </div>
@@ -343,7 +343,7 @@ function CalendarioConsolidado({ obras }: { obras: Obra[] }) {
               <div key={o.id} style={{ display: 'flex', alignItems: 'center', marginBottom: 6 }}>
                 <div style={{ width: LW, flex: `0 0 ${LW}px`, paddingRight: 8, overflow: 'hidden' }}>
                   <Link href={`/dashboard/projetos/obras/${o.id}/cronograma`} style={{ fontSize: 12, fontWeight: 600, color: ESP, textDecoration: 'none', display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={o.nome}>{o.nome}</Link>
-                  <span style={{ fontSize: 10.5, color: MUT }}>{o.numero} · {st.label} · {pct}%</span>
+                  <span style={{ fontSize: 11, color: MUT }}>{o.numero} · {st.label} · {pct}%</span>
                 </div>
                 <div style={{ position: 'relative', flex: 1, height: 22 }}>
                   {span.meses.map((m, i) => (i ? <div key={i} style={{ position: 'absolute', left: `${m.leftPct}%`, top: 0, bottom: 0, borderLeft: `0.5px solid ${LINE}` }} /> : null))}
@@ -398,7 +398,7 @@ function ObraCard({ o, fiscalPend, semOrcamento, onLigar, receita, onStatus, bus
           <span style={{ fontSize: 11, fontWeight: 700, color: st.cor, fontFamily: 'monospace' }}>{o.numero}</span>
           {atrasada && (
             <span data-testid="obra-atrasada" title={`Prazo previsto: ${new Date(o.data_prevista_fim + 'T00:00:00').toLocaleDateString('pt-BR')}`}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 10, fontWeight: 700, color: VERM, background: '#FDECEC', border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '1px 6px' }}>
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11, fontWeight: 700, color: VERM, background: '#FDECEC', border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '1px 6px' }}>
               <AlertTriangle size={11} aria-hidden />Atrasada
               <AjudaCampo chave="projetos.obras.atrasada" />
             </span>
@@ -413,7 +413,7 @@ function ObraCard({ o, fiscalPend, semOrcamento, onLigar, receita, onStatus, bus
       {contr && (
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 6 }}>
           <span data-testid="obra-selo-contratacao" title={contr.papel ? `${contr.etiqueta} — ${contr.papel}` : contr.etiqueta}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10, fontWeight: 700, color: contr.cor, background: '#fff', border: `0.5px solid ${contr.cor}33`, borderRadius: 6, padding: '2px 7px' }}>
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, fontWeight: 700, color: contr.cor, background: '#fff', border: `0.5px solid ${contr.cor}33`, borderRadius: 6, padding: '2px 7px' }}>
             <HardHat size={11} aria-hidden />{contr.etiqueta}{contr.papel ? <span style={{ fontWeight: 600, color: MUT }}>· {contr.papel}</span> : null}
           </span>
           <AjudaCampo chave="projetos.obras.selo_contratacao" />
@@ -424,7 +424,7 @@ function ObraCard({ o, fiscalPend, semOrcamento, onLigar, receita, onStatus, bus
         <div style={{ background: BG, borderRadius: 6, height: 8, overflow: 'hidden' }}>
           <div style={{ width: `${o.pct_conclusao}%`, height: '100%', background: st.cor, opacity: 0.85 }} />
         </div>
-        <div style={{ fontSize: 10.5, color: MUT, marginTop: 2, display: 'flex', justifyContent: 'space-between' }}>
+        <div style={{ fontSize: 11, color: MUT, marginTop: 2, display: 'flex', justifyContent: 'space-between' }}>
           <span>{o.pct_conclusao}% concluído</span>
           <span>{o.responsavel_nome || 'sem responsável'}</span>
         </div>
@@ -490,13 +490,13 @@ const fmtRc = (v: number) => Number(v || 0).toLocaleString('pt-BR', { style: 'cu
 function ResultadoObra({ r }: { r: Receita | null | undefined }) {
   const cel = (label: string, valor: string, cor: string, testId: string, ajuda: string) => (
     <div>
-      <div style={{ fontSize: 9.5, textTransform: 'uppercase', letterSpacing: 0.6, color: MUT, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 2 }}>{label}<AjudaCampo chave={ajuda} /></div>
+      <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.6, color: MUT, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 2 }}>{label}<AjudaCampo chave={ajuda} /></div>
       <div data-testid={testId} style={{ fontSize: 12.5, fontWeight: 700, color: cor, fontVariantNumeric: 'tabular-nums' }}>{valor}</div>
     </div>
   )
   return (
     <div data-testid="obra-resultado" style={{ marginTop: 10, background: BG, border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '8px 10px' }}>
-      <div style={{ fontSize: 10.5, fontWeight: 700, color: ESP, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 2 }}>Resultado da obra<AjudaCampo chave="projetos.obras.resultado_card" /></div>
+      <div style={{ fontSize: 11, fontWeight: 700, color: ESP, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 2 }}>Resultado da obra<AjudaCampo chave="projetos.obras.resultado_card" /></div>
       {r === undefined ? (
         <div style={{ fontSize: 11.5, color: MUT }}>Não deu para carregar o faturado agora.</div>
       ) : (
@@ -518,7 +518,7 @@ function ResultadoObra({ r }: { r: Receita | null | undefined }) {
             const cor = margem >= 0 ? VERDE : VERM
             return (
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6, paddingTop: 6, borderTop: `0.5px solid ${LINE}` }}>
-                <span style={{ fontSize: 9.5, textTransform: 'uppercase', letterSpacing: 0.6, color: MUT, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                <span style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.6, color: MUT, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 2 }}>
                   Resultado realizado<AjudaCampo chave="projetos.obras.res_margem" />
                 </span>
                 <span data-testid="obra-margem" style={{ fontSize: 13, fontWeight: 800, color: temBase ? cor : MUT, fontVariantNumeric: 'tabular-nums' }}>
@@ -527,7 +527,7 @@ function ResultadoObra({ r }: { r: Receita | null | undefined }) {
               </div>
             )
           })()}
-          <div style={{ fontSize: 10.5, color: MUT, marginTop: 4 }} data-testid="obra-notas">
+          <div style={{ fontSize: 11, color: MUT, marginTop: 4 }} data-testid="obra-notas">
             {r && r.notas > 0
               ? `${r.notas} NFS-e autorizada(s)`
               : (Number(r?.receita_reconhecida ?? 0) > 0 || Number(r?.custo ?? 0) > 0)
@@ -756,7 +756,7 @@ function FiscalObraModal({ obra, onClose, onSaved }: { obra: Obra; onClose: () =
     onSaved(); onClose()
   }
   const inp: React.CSSProperties = { border: `1px solid ${LINE}`, borderRadius: 8, padding: '8px 10px', fontSize: 12.5, color: ESP, background: '#fff', width: '100%', boxSizing: 'border-box' }
-  const lbl: React.CSSProperties = { fontSize: 10.5, color: MUT, fontWeight: 600, display: 'block', marginBottom: 3 }
+  const lbl: React.CSSProperties = { fontSize: 11, color: MUT, fontWeight: 600, display: 'block', marginBottom: 3 }
   const campo = (label: string, k: keyof typeof f, ph = '', ajuda = '') => (
     <label style={{ display: 'block' }}><span style={lbl}>{label}{ajuda && <AjudaCampo chave={ajuda} />}</span>
       <input style={inp} value={f[k]} placeholder={ph} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></label>
@@ -834,7 +834,7 @@ function EditarObraModal({ obra, onClose, onSaved }: { obra: Obra; onClose: () =
     onSaved(); onClose()
   }
   const inp: React.CSSProperties = { border: `1px solid ${LINE}`, borderRadius: 8, padding: '8px 10px', fontSize: 12.5, color: ESP, background: '#fff', width: '100%', boxSizing: 'border-box' }
-  const lbl: React.CSSProperties = { fontSize: 10.5, color: MUT, fontWeight: 600, display: 'block', marginBottom: 3 }
+  const lbl: React.CSSProperties = { fontSize: 11, color: MUT, fontWeight: 600, display: 'block', marginBottom: 3 }
   const campo = (label: string, k: keyof typeof f, ajuda: string, tipo = 'text', testId?: string) => (
     <label style={{ display: 'block' }}><span style={lbl}>{label}<AjudaCampo chave={ajuda} /></span>
       <input style={inp} type={tipo} value={f[k]} data-testid={testId} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></label>
@@ -888,7 +888,7 @@ function ExcluirObraModal({ obra, onClose, onDone }: { obra: Obra; onClose: () =
       <div onClick={(e) => e.stopPropagation()} style={{ background: BG, borderRadius: 14, width: '100%', maxWidth: 480, padding: 18 }}>
         <div style={{ fontSize: 15, fontWeight: 700, color: ESP }}>Excluir a obra {obra.numero}?</div>
         <div style={{ fontSize: 12.5, color: MUT, marginTop: 6, lineHeight: 1.5 }}>{obra.nome}. A obra sai da lista, mas fica guardada na auditoria (quem excluiu, quando e o motivo). Obra com medição ou NFS-e não pode ser excluída — use Cancelar.</div>
-        <label style={{ display: 'block', marginTop: 12 }}><span style={{ fontSize: 10.5, color: MUT, fontWeight: 600 }}>Motivo *<AjudaCampo chave="projetos.obras.acao_excluir" /></span>
+        <label style={{ display: 'block', marginTop: 12 }}><span style={{ fontSize: 11, color: MUT, fontWeight: 600 }}>Motivo *<AjudaCampo chave="projetos.obras.acao_excluir" /></span>
           <input data-testid="excluir-motivo" value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: obra cadastrada em duplicidade" style={{ border: `1px solid ${LINE}`, borderRadius: 8, padding: '8px 10px', fontSize: 12.5, color: ESP, background: '#fff', width: '100%', boxSizing: 'border-box', marginTop: 3 }} /></label>
         {msg && <div style={{ background: '#FBEAEA', color: VERM, borderRadius: 8, padding: '8px 10px', fontSize: 12, marginTop: 10 }}>{msg}</div>}
         <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
@@ -953,7 +953,7 @@ function LigarOrcamentoModal({ obra, onClose, onLigado }: { obra: Obra; onClose:
           <div style={{ marginTop: 12, fontSize: 12.5, color: MUT, lineHeight: 1.5, border: `0.5px dashed ${LINE}`, borderRadius: 10, padding: 14 }}>Nenhuma proposta aprovada ou convertida nesta empresa para ligar. Aprove um orçamento em <Link href="/dashboard/projetos/propostas" style={{ color: ESP, fontWeight: 600 }}>Propostas</Link>.</div>
         ) : (
           <label style={{ display: 'block', marginTop: 12 }}>
-            <span style={{ fontSize: 10.5, color: MUT, fontWeight: 600 }}>Proposta <AjudaCampo chave="projetos.obras.ligar_orcamento" /></span>
+            <span style={{ fontSize: 11, color: MUT, fontWeight: 600 }}>Proposta <AjudaCampo chave="projetos.obras.ligar_orcamento" /></span>
             <select data-testid="ligar-orc-select" value={sel} onChange={(e) => setSel(e.target.value)} style={{ border: `1px solid ${LINE}`, borderRadius: 8, padding: '8px 10px', fontSize: 12.5, color: ESP, background: '#fff', width: '100%', boxSizing: 'border-box', marginTop: 3 }}>
               <option value="">— escolha a proposta —</option>
               {orcs.map((x) => <option key={x.id} value={x.id}>{x.numero} · {x.cliente_nome || 'sem cliente'} · {fmtR(Number(x.total || 0))}{x.status === 'convertido' ? ' (virou pedido)' : ''}</option>)}
@@ -974,11 +974,11 @@ function MiniKpi({ label, valor, cor }: { label: string; valor: string; cor: str
   return (
     <div style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '9px 11px' }}>
       <div style={{ fontSize: 15, fontWeight: 700, color: cor }}>{valor}</div>
-      <div style={{ fontSize: 10.5, color: MUT, marginTop: 1, textTransform: 'uppercase', letterSpacing: 0.4 }}>{label}</div>
+      <div style={{ fontSize: 11, color: MUT, marginTop: 1, textTransform: 'uppercase', letterSpacing: 0.4 }}>{label}</div>
     </div>
   )
 }
-const th: React.CSSProperties = { padding: '7px 9px', fontSize: 10.5, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.4, whiteSpace: 'nowrap' }
+const th: React.CSSProperties = { padding: '7px 9px', fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.4, whiteSpace: 'nowrap' }
 const thR: React.CSSProperties = { ...th, textAlign: 'right' }
 const td: React.CSSProperties = { padding: '6px 9px' }
 const tdR: React.CSSProperties = { ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }
