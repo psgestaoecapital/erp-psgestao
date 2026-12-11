@@ -363,7 +363,7 @@ export default function SimuladorPage() {
                       <td className="py-2 pr-3 text-[#3D2314]">{q.insumo}</td>
                       <td className="py-2 px-3 text-right font-mono text-[#3D2314]/70">{num(q.qtd_m2, 3)}</td>
                       <td className="py-2 px-3 text-right font-mono text-[#3D2314]/70">{pct(q.perda_pct)}</td>
-                      <td className="py-2 px-3 text-right font-mono font-semibold text-[#3D2314]">{num(q.qtd_total, 2)} <span className="text-[10px] font-normal text-[#3D2314]/45">{q.unidade || ""}</span></td>
+                      <td className="py-2 px-3 text-right font-mono font-semibold text-[#3D2314]">{num(q.qtd_total, 2)} <span className="text-[12px] font-normal text-[#3D2314]/45">{q.unidade || ""}</span></td>
                       <td className="py-2 px-3 text-right font-mono text-[#3D2314]/70">{brl(q.custo_unitario)}</td>
                       <td className="py-2 pl-3 text-right font-mono text-[#3D2314]">{brl(q.custo_total)}</td>
                     </tr>
@@ -400,7 +400,7 @@ export default function SimuladorPage() {
                 <Row l="Comissão" v={brl(preco?.comissao)} />
                 <Row l={`Custo fixo${preco?.custo_fixo_em_uso?.metodo === "m2_digitado" ? " (R$/m² digitado)" : preco?.custo_fixo_em_uso?.metodo === "rateio" ? " (mensal ÷ produção)" : preco?.custo_fixo_em_uso?.metodo === "mensal_div_meta" ? " (mensal ÷ meta)" : ""}`} v={brl(preco?.custo_fixo_m2)} />
                 {preco?.custo_fixo_em_uso?.divisor != null && (
-                  <div className="-mt-1 text-right text-[10px] text-[#3D2314]/45">
+                  <div className="-mt-1 text-right text-[12px] text-[#3D2314]/45">
                     R$ {num(preco.custo_fixo_em_uso.numerador)} ÷ {num(preco.custo_fixo_em_uso.divisor)} {sim.unidade || "m²"} = {brl(preco?.custo_fixo_m2)}
                   </div>
                 )}
