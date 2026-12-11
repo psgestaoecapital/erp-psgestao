@@ -5,7 +5,7 @@
 // com o cliente e o job de origem e o link de nuvem como fonte. Busca por texto e marcação por IA vêm na fatia 09.
 // RD-106: casco PaginaPremium + kit (TabelaPremium, EstadoVazio, Esqueleto) + tokens --ps-*. RD-95: "?" nos campos.
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
-import { Images, ExternalLink, CheckCircle2, Tag } from 'lucide-react'
+import { Images, ExternalLink, CheckCircle2, Tag, Sparkles } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
@@ -60,6 +60,7 @@ export default function BibliotecaPage() {
   const [marcando, setMarcando] = useState<Peca | null>(null)
   const [tagsInput, setTagsInput] = useState('')
   const [salvandoTags, setSalvandoTags] = useState(false)
+  const [sugerindo, setSugerindo] = useState(false)
   const [msgTags, setMsgTags] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(null)
 
   useEffect(() => {
@@ -127,6 +128,35 @@ export default function BibliotecaPage() {
     const novas = Array.isArray(j.tags) ? j.tags : tags
     setPecas((lista) => lista.map((p) => (p.id === marcando.id ? { ...p, tags: novas } : p)))
     setMarcando(null)
+  }
+
+  // Marcação automática (req 34215aaf · sem custo): o sistema lê título, descrição, job e cliente da peça e
+  // propõe palavras-chave; o usuário revisa antes de salvar. Mescla com o que já está no campo, limita a 5.
+  async function sugerirMarcacoes() {
+    if (!marcando) return
+    setSugerindo(true)
+    setMsgTags(null)
+    const { data, error } = await supabase.rpc('fn_agency_peca_tags_sugerir', { p_peca_id: marcando.id })
+    setSugerindo(false)
+    const j = data as { ok?: boolean; sugestoes?: string[]; erro?: string } | null
+    if (error || !j?.ok) {
+      setMsgTags({ tipo: 'erro', texto: j?.erro ?? 'Não foi possível sugerir marcações agora. Tente de novo em instantes.' })
+      return
+    }
+    const sugestoes = Array.isArray(j.sugestoes) ? j.sugestoes : []
+    if (sugestoes.length === 0) {
+      setMsgTags({ tipo: 'ok', texto: 'Esta peça não tem texto suficiente para sugerir marcações — digite as suas abaixo.' })
+      return
+    }
+    const atuais = tagsInput.split(',').map((t) => t.trim()).filter(Boolean)
+    const mescladas: string[] = []
+    for (const t of [...atuais, ...sugestoes]) {
+      const chave = t.toLowerCase()
+      if (!mescladas.some((m) => m.toLowerCase() === chave)) mescladas.push(t)
+      if (mescladas.length >= 5) break
+    }
+    setTagsInput(mescladas.join(', '))
+    setMsgTags({ tipo: 'ok', texto: 'Sugestões adicionadas. Revise, tire ou acrescente e salve.' })
   }
 
   const colunas: ColunaTabela<Peca>[] = [
@@ -359,6 +389,19 @@ export default function BibliotecaPage() {
                 }}
               />
             </label>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--ps-space-2, 8px)', marginTop: 'var(--ps-space-2, 8px)' }}>
+              <button
+                type="button"
+                disabled={sugerindo || salvandoTags}
+                onClick={() => void sugerirMarcacoes()}
+                data-testid="biblioteca-marcar-sugerir"
+                style={btnSugerir}
+              >
+                <Sparkles size={14} strokeWidth={2} aria-hidden />
+                {sugerindo ? 'Sugerindo…' : 'Sugerir marcações'}
+              </button>
+              <AjudaCampo chave="pm.biblioteca.sugerir" />
+            </div>
             {msgTags && (
               <div style={{ fontSize: 'var(--ps-fs-xs)', marginTop: 8, color: msgTags.tipo === 'ok' ? 'var(--ps-verde)' : 'var(--ps-vermelho)' }}>{msgTags.texto}</div>
             )}
@@ -397,4 +440,10 @@ const btnPri: CSSProperties = {
 const btnGhost: CSSProperties = {
   border: '1px solid var(--ps-borda)', color: 'var(--ps-texto)', background: 'var(--ps-superficie)',
   borderRadius: 'var(--ps-raio-botao, 8px)', padding: '9px 14px', minHeight: 40, fontWeight: 600, cursor: 'pointer',
+}
+const btnSugerir: CSSProperties = {
+  display: 'inline-flex', alignItems: 'center', gap: 'var(--ps-space-2, 8px)',
+  border: '1px solid var(--ps-borda)', color: 'var(--ps-destaque)', background: 'var(--ps-superficie)',
+  borderRadius: 'var(--ps-raio-botao, 8px)', padding: '7px 12px', minHeight: 36,
+  fontSize: 'var(--ps-fs-sm)', fontWeight: 700, cursor: 'pointer',
 }
