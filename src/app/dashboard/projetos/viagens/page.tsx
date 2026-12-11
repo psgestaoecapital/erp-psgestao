@@ -490,7 +490,7 @@ export default function ViagensPage() {
             <div className="flex items-center gap-2">
               <button type="button" aria-expanded={filtroAberto} aria-controls="viagens-filtros" onClick={() => setFiltroAberto((v) => !v)} className="inline-flex items-center gap-1.5 rounded-lg border bg-white px-3 py-1.5 text-sm" style={{ borderColor: LINE }}>
                 <Filter size={14} aria-hidden />Filtrar{filtrosAtivos > 0 && <span className="rounded-full px-1.5 text-xs font-semibold leading-tight text-white" style={{ background: GOLD }}>{filtrosAtivos}</span>}
-                <span aria-hidden className="text-[10px] opacity-50">{filtroAberto ? '▲' : '▼'}</span>
+                <span aria-hidden className="text-[12px] opacity-50">{filtroAberto ? '▲' : '▼'}</span>
               </button>
               {filtrosAtivos > 0 && <button type="button" className="text-xs underline opacity-70 hover:opacity-100" onClick={limparFiltro}>Limpar</button>}
             </div>
@@ -532,7 +532,7 @@ export default function ViagensPage() {
                   <div className="flex items-start gap-1 text-xs font-medium" style={{ color: ESP }}><MapPin size={12} aria-hidden className="mt-0.5 shrink-0" style={{ color: GOLD }} /><span className="min-w-0 break-words">{obraNome(v.obra_id)}</span></div>
                   <div className="text-xs opacity-60">{dt(v.periodo_inicio)} a {dt(v.periodo_fim)}{(kmTxt || rota) ? ` · ${[rota, kmTxt].filter(Boolean).join(' · ')}` : ''}</div>
                 </button>
-                <span className="flex min-w-fit shrink-0 flex-col items-end gap-1.5 text-right"><b className="whitespace-nowrap text-sm tabular-nums" style={{ color: ESP }}>{brl(totais[v.id] ?? 0)}</b><span className="flex flex-wrap items-center justify-end gap-1 text-[10px] font-medium leading-none"><span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-1.5 py-0.5 capitalize" style={v.status === 'aberta' ? { borderColor: GOLD, color: GOLD, background: 'color-mix(in srgb, var(--ps-destaque) 14%, var(--ps-superficie))' } : { borderColor: LINE, color: ESP, background: 'var(--ps-superficie)' }}><span aria-hidden className="h-1.5 w-1.5 rounded-full" style={{ background: v.status === 'aberta' ? GOLD : 'color-mix(in srgb, var(--ps-estrutura) 35%, var(--ps-superficie))' }} />{v.status}</span>{noGe[v.id] ? <span className="shrink-0 whitespace-nowrap rounded-full border px-1.5 py-0.5" style={{ borderColor: GOLD, color: GOLD }}>no GE</span> : null}</span>
+                <span className="flex min-w-fit shrink-0 flex-col items-end gap-1.5 text-right"><b className="whitespace-nowrap text-sm tabular-nums" style={{ color: ESP }}>{brl(totais[v.id] ?? 0)}</b><span className="flex flex-wrap items-center justify-end gap-1 text-[12px] font-medium leading-none"><span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-1.5 py-0.5 capitalize" style={v.status === 'aberta' ? { borderColor: GOLD, color: GOLD, background: 'color-mix(in srgb, var(--ps-destaque) 14%, var(--ps-superficie))' } : { borderColor: LINE, color: ESP, background: 'var(--ps-superficie)' }}><span aria-hidden className="h-1.5 w-1.5 rounded-full" style={{ background: v.status === 'aberta' ? GOLD : 'color-mix(in srgb, var(--ps-estrutura) 35%, var(--ps-superficie))' }} />{v.status}</span>{noGe[v.id] ? <span className="shrink-0 whitespace-nowrap rounded-full border px-1.5 py-0.5" style={{ borderColor: GOLD, color: GOLD }}>no GE</span> : null}</span>
                   {conta.length > 0 && <span className="flex items-center gap-0.5"><button type="button" aria-expanded={verConta === v.id} className="whitespace-nowrap text-[11px] underline opacity-70" onClick={() => setVerConta(verConta === v.id ? null : v.id)}>{verConta === v.id ? 'Ocultar a conta' : 'Ver a conta'}</button><AjudaCampo chave="projetos.viagem.composicao_custo" /></span>}</span>
               </div>
               {podeGravar && v.status === 'aberta' && !noGe[v.id] && (
@@ -761,7 +761,7 @@ function VeiculoCard({ viagem, veiculos }: { viagem: Viagem; veiculos: Veic[] })
         {v && <a href={`/dashboard/projetos/frota?veiculo=${viagem.veiculo_id}`} className="inline-flex items-center gap-1 text-xs font-medium underline" style={{ color: GOLD }}><ExternalLink size={11} aria-hidden />Ver na Frota<AjudaCampo chave="projetos.viagem.ver_na_frota" /></a>}
       </div>
       {temVeiculo
-        ? <div><b>{viagem.placa ?? v?.placa ?? 'sem placa'}</b>{v?.modelo ? <span className="opacity-70"> · {v.modelo}</span> : null}{!v && viagem.placa ? <span className="ml-1 rounded-full border px-1.5 py-0.5 text-[10px] opacity-70" style={{ borderColor: LINE }}>terceiro/particular</span> : null}</div>
+        ? <div><b>{viagem.placa ?? v?.placa ?? 'sem placa'}</b>{v?.modelo ? <span className="opacity-70"> · {v.modelo}</span> : null}{!v && viagem.placa ? <span className="ml-1 rounded-full border px-1.5 py-0.5 text-[12px] opacity-70" style={{ borderColor: LINE }}>terceiro/particular</span> : null}</div>
         : <div className="text-xs opacity-60">Sem veículo. Edite a viagem para escolher o veículo da Frota ou informar um de terceiro.</div>}
     </div>
   )
@@ -879,7 +879,7 @@ function QuemVai({ empresa, viagem, pessoas, equipes, podeGravar, onSaved, autoE
           : <ul className="space-y-0.5">{itens.map((i) => (
               <li key={i.id} className="flex items-center justify-between gap-2">
                 <span className="min-w-0 break-words">{i.nome}{i.equipe_id ? <span className="opacity-60"> · equipe</span> : null}</span>
-                {i.papel !== 'passageiro' && <span className="shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-medium" style={{ borderColor: GOLD, color: GOLD }}>{papelRotulo(i.papel)}</span>}
+                {i.papel !== 'passageiro' && <span className="shrink-0 rounded-full border px-1.5 py-0.5 text-[12px] font-medium" style={{ borderColor: GOLD, color: GOLD }}>{papelRotulo(i.papel)}</span>}
               </li>))}</ul>
       ) : (
         <div className="space-y-2">

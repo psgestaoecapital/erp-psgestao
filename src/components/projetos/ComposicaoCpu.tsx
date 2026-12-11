@@ -186,7 +186,7 @@ export function ComposicaoCpu({
         </div>
         <div className="flex items-center gap-2">
           {data?.regime_tributario && (
-            <span className="rounded-full bg-[#3D2314]/8 px-2.5 py-1 text-[10px] uppercase tracking-wider text-[#3D2314]/70">
+            <span className="rounded-full bg-[#3D2314]/8 px-2.5 py-1 text-[12px] uppercase tracking-wider text-[#3D2314]/70">
               {REGIME_LABEL[data.regime_tributario] ?? data.regime_tributario}
             </span>
           )}
@@ -243,7 +243,7 @@ export function ComposicaoCpu({
           <div className="overflow-x-auto">
             <table className="w-full min-w-[720px] text-sm">
               <thead>
-                <tr className="border-b border-[#3D2314]/10 text-left text-[11px] uppercase tracking-wider text-[#3D2314]/55">
+                <tr className="border-b border-[#3D2314]/10 text-left text-[12px] uppercase tracking-wider text-[#3D2314]/55">
                   <th className="py-2 pr-3 font-medium">Tipo</th>
                   <th className="py-2 pr-3 font-medium">Código</th>
                   <th className="py-2 pr-3 font-medium">Item</th>
@@ -269,7 +269,7 @@ export function ComposicaoCpu({
                   return (
                     <tr key={i} className="border-b border-[#3D2314]/6 last:border-0">
                       <td className="py-2 pr-3">
-                        <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-medium ${meta.chip}`}>
+                        <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[12px] font-medium ${meta.chip}`}>
                           <Icon size={11} /> {meta.label}
                         </span>
                       </td>
@@ -330,13 +330,13 @@ export function ComposicaoCpu({
                   <button
                     type="button"
                     onClick={() => setVerBdi((v) => !v)}
-                    className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-[#C8941A] hover:text-[#B07F12]"
+                    className="mt-1 inline-flex items-center gap-1 text-[12px] font-medium text-[#C8941A] hover:text-[#B07F12]"
                   >
                     {verBdi ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                     {verBdi ? "Ocultar quebra do BDI" : "Ver quebra do BDI (AC, S, R, G, DF, I, L)"}
                   </button>
                   {verBdi && (
-                    <div className="mt-1 space-y-0.5 rounded-lg bg-[#3D2314]/[0.03] px-2.5 py-2 text-[11px] text-[#3D2314]/70">
+                    <div className="mt-1 space-y-0.5 rounded-lg bg-[#3D2314]/[0.03] px-2.5 py-2 text-[12px] text-[#3D2314]/70">
                       {quebraBdi.map((b) => (
                         <div key={b.k} className="flex items-center justify-between">
                           <span>{b.k} · {b.label}</span>
@@ -355,7 +355,7 @@ export function ComposicaoCpu({
                     </span>
                   </div>
                   {!data.sem_config && (
-                    <div className="mt-2 flex items-start gap-1.5 rounded-lg border border-[#3D2314]/10 bg-white/60 px-2.5 py-2 text-[11px] text-[#3D2314]/60">
+                    <div className="mt-2 flex items-start gap-1.5 rounded-lg border border-[#3D2314]/10 bg-white/60 px-2.5 py-2 text-[12px] text-[#3D2314]/60">
                       <Info size={12} className="mt-0.5 shrink-0" />
                       <span>
                         Simulação por regime (config de precificação): BDI {pct(data.header.bdi_pct)} · preço {brl(data.header.preco_venda)}.
@@ -396,7 +396,7 @@ export function ComposicaoCpu({
           </div>
 
           {verImpostos && data.config && (
-            <p className="mt-3 text-[11px] text-[#3D2314]/50">
+            <p className="mt-3 text-[12px] text-[#3D2314]/50">
               {temHubBdi && <b className="text-[#3D2314]/70">Simulação de impostos e margem por regime (não é o preço de venda). </b>}
               Impostos por regime (da config): créditos {pct(data.config.creditos_pct)} · ICMS {pct(data.config.icms_pct)} ·
               PIS/COFINS {pct(data.config.pis_cofins_pct)} · imposto MO {pct(data.config.imposto_mo_pct)} · margem material {pct(data.config.margem_material_pct)} · margem MO {pct(data.config.margem_mo_pct)}.
