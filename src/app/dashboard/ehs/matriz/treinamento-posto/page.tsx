@@ -207,11 +207,11 @@ export default function MatrizTreinamentoPostoPage() {
                           <div key={pt.id} style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, padding: '10px 16px', borderTop: i === 0 ? 'none' : `1px solid ${C.borderLt}`, flexWrap: 'wrap' }}>
                             <div style={{ flex: '1 1 320px', minWidth: 240 }}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                                {tipo?.nr_codigo && <span style={{ fontSize: 10, fontWeight: 700, color: C.blue, backgroundColor: '#e8f0fe', padding: '2px 8px', borderRadius: 4 }}>{nrLabel(tipo)}</span>}
+                                {tipo?.nr_codigo && <span style={{ fontSize: 12, fontWeight: 700, color: C.blue, backgroundColor: '#e8f0fe', padding: '2px 8px', borderRadius: 4 }}>{nrLabel(tipo)}</span>}
                                 <span style={{ fontWeight: 600, color: C.espresso, fontSize: 14 }}>{tipo?.nome || 'Treinamento'}</span>
                                 {pt.obrigatorio
-                                  ? <span style={{ fontSize: 10, fontWeight: 700, color: C.red, backgroundColor: C.redBg, padding: '2px 8px', borderRadius: 4 }}>OBRIGATÓRIO</span>
-                                  : <span style={{ fontSize: 10, fontWeight: 700, color: C.muted, backgroundColor: C.beigeLt, padding: '2px 8px', borderRadius: 4 }}>recomendado</span>}
+                                  ? <span style={{ fontSize: 12, fontWeight: 700, color: C.red, backgroundColor: C.redBg, padding: '2px 8px', borderRadius: 4 }}>OBRIGATÓRIO</span>
+                                  : <span style={{ fontSize: 12, fontWeight: 700, color: C.muted, backgroundColor: C.beigeLt, padding: '2px 8px', borderRadius: 4 }}>recomendado</span>}
                               </div>
                               <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>
                                 {[carga, period].filter(Boolean).join(' · ') || 'sem carga/periodicidade definida'}
