@@ -337,7 +337,7 @@ function LicencaFormModal({ companyId, licenca, onClose, onSaved, onErro }: {
           </div>
           {condicionantes.length === 0 && (<div style={{ fontSize: 12, color: C.muted, marginTop: 4 }}>Sem condicionantes registradas.</div>)}
           {condicionantes.map((c, i) => (
-            <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6, flexWrap: 'wrap' }}>
+            <div key={i} data-ajuda="ehs.meio_ambiente.licenca.condicionantes" style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6, flexWrap: 'wrap' }}>
               <input value={c.texto} onChange={(e) => setCond(i, { texto: e.target.value })} placeholder="Exigência da licença" style={{ ...inputStyle, flex: 2, minWidth: 180 }} />
               <input type="date" value={c.prazo || ''} onChange={(e) => setCond(i, { prazo: e.target.value || null })} style={{ ...inputStyle, flex: 1, minWidth: 130 }} />
               <input value={c.responsavel || ''} onChange={(e) => setCond(i, { responsavel: e.target.value || null })} placeholder="Responsável" style={{ ...inputStyle, flex: 1, minWidth: 120 }} />
@@ -366,8 +366,10 @@ function ExcluirModal({ licenca, onClose, onConfirmar }: { licenca: Licenca; onC
       <div onClick={(e) => e.stopPropagation()} style={{ background: 'white', borderRadius: 12, padding: 24, width: 'min(460px, 94vw)' }}>
         <h2 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 20, fontWeight: 400, margin: '0 0 8px' }}>Encerrar licença</h2>
         <p style={{ fontSize: 13, color: C.muted, margin: '0 0 12px' }}>{TIPO_LABEL[licenca.tipo] || licenca.tipo} · {licenca.numero}. O registro é encerrado com motivo e fica no histórico.</p>
-        <label style={labelStyle}>Motivo<AjudaCampo chave="ehs.meio_ambiente.licenca.excluir" rota={ROTA_AJUDA} /></label>
-        <textarea value={motivo} onChange={(e) => setMotivo(e.target.value)} rows={2} placeholder="Ex: substituída pela LO 456/2027" style={{ ...inputStyle, resize: 'vertical', fontFamily: 'inherit' }} />
+        <div data-ajuda="ehs.meio_ambiente.licenca.excluir">
+          <label style={labelStyle}>Motivo<AjudaCampo chave="ehs.meio_ambiente.licenca.excluir" rota={ROTA_AJUDA} /></label>
+          <textarea value={motivo} onChange={(e) => setMotivo(e.target.value)} rows={2} placeholder="Ex: substituída pela LO 456/2027" style={{ ...inputStyle, resize: 'vertical', fontFamily: 'inherit' }} />
+        </div>
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 16 }}>
           <button onClick={onClose} style={btnSec}>Cancelar</button>
           <button onClick={() => onConfirmar(motivo)} disabled={!motivo.trim()} style={{ ...btnPrim, backgroundColor: C.red, opacity: motivo.trim() ? 1 : 0.5 }}>Encerrar</button>
