@@ -35,6 +35,29 @@ const FASE_INFO = Object.fromEntries(FASES.map((f) => [f.v, f])) as Record<Fase,
 type Item = {
   id: string; tipo: 'obra' | 'orcamento' | 'oportunidade'; titulo: string; cliente: string; cidade: string
   fase: Fase; valor: number | null; lat: number | null; lng: number | null; rota: string
+  uf?: string | null
+  // sem GPS: posição aproximada pelo centro (sede) da cidade da obra — CEO 11/12: o mapa já mostra a distribuição
+  aproxLat?: number | null; aproxLng?: number | null
+}
+
+// Centro de cada município (IBGE, public/dados/municipios-coord.json): nome normalizado → [lat, lng, UF][]
+type Municipios = Record<string, [number, number, string][]>
+const normNome = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/['-]/g, ' ').replace(/\s+/g, ' ').trim()
+// siglas e grafias comuns no cadastro (o resto vai pelo nome oficial do IBGE)
+const APELIDOS: Record<string, string> = { SMO: 'SAO MIGUEL DO OESTE', CHEPECO: 'CHAPECO' }
+// "CHAPECÓ/SC", "Chapecó - SC", "CHAPECÓ" (+ UF à parte) → [nome, UF]
+function separarCidade(cidade: string, uf?: string | null): [string, string | null] {
+  const m = cidade.match(/^(.*?)\s*(?:\/|-|,)\s*([A-Za-z]{2})\s*$/)
+  if (m) return [m[1], m[2].toUpperCase()]
+  return [cidade, uf ? uf.trim().toUpperCase() : null]
+}
+// pequeno deslocamento fixo por item (~até 1,5 km) para vários pontos da mesma cidade não ficarem um em cima do outro
+function deslocar(id: string): [number, number] {
+  let h = 0
+  for (let k = 0; k < id.length; k++) h = (h * 31 + id.charCodeAt(k)) | 0
+  const ang = ((h >>> 0) % 360) * Math.PI / 180
+  const r = 0.004 + ((h >>> 8) % 100) / 100 * 0.01
+  return [Math.sin(ang) * r, Math.cos(ang) * r]
 }
 
 const brl = (v: number | null) => (v == null ? '—' : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 }))
@@ -58,6 +81,14 @@ export default function MapaObrasPage() {
   const [fases, setFases] = useState<Fase[]>(FASES.map((f) => f.v))
   const [busca, setBusca] = useState('')
   const [soSemLocal, setSoSemLocal] = useState(false)
+  const [municipios, setMunicipios] = useState<Municipios | null>(null)
+  useEffect(() => {
+    let vivo = true
+    fetch('/dados/municipios-coord.json').then((r) => (r.ok ? r.json() : null))
+      .then((j: { municipios?: Municipios } | null) => { if (vivo && j?.municipios) setMunicipios(j.municipios) })
+      .catch(() => { /* sem a base: só os pontos com GPS */ })
+    return () => { vivo = false }
+  }, [])
 
   const carregar = useCallback(async () => {
     if (!empresa) { setLoading(false); return }
@@ -89,7 +120,7 @@ export default function MapaObrasPage() {
       const st = (o.status || '').toLowerCase()
       lista.push({
         id: `obra:${o.id}`, tipo: 'obra', titulo: o.nome || 'Obra', cliente: o.cliente_nome || orc?.cliente_nome || '',
-        cidade: [o.cidade, o.uf].filter(Boolean).join('/') || orc?.obra_cidade || '',
+        cidade: [o.cidade, o.uf].filter(Boolean).join('/') || orc?.obra_cidade || '', uf: o.uf || orc?.obra_uf || null,
         fase: st === 'concluida' ? 'concluida' : st === 'cancelada' ? 'perdida' : 'em_execucao',
         valor: num(orc?.total), lat: c?.[0] ?? null, lng: c?.[1] ?? null, rota: `/dashboard/projetos/obras/${o.id}/ficha`,
       })
@@ -102,7 +133,7 @@ export default function MapaObrasPage() {
       const st = (o.status || '').toLowerCase()
       lista.push({
         id: `orc:${o.id}`, tipo: 'orcamento', titulo: o.numero || 'Orçamento', cliente: o.cliente_nome || '',
-        cidade: [o.obra_cidade, o.obra_uf].filter(Boolean).join('/') || opo?.obra_cidade || '',
+        cidade: [o.obra_cidade, o.obra_uf].filter(Boolean).join('/') || opo?.obra_cidade || '', uf: o.obra_uf || null,
         fase: st === 'cancelado' ? 'perdida' : (st === 'aprovado' || st === 'convertido') ? 'aprovado' : 'orcamento',
         valor: num(o.total), lat: c?.[0] ?? null, lng: c?.[1] ?? null, rota: `/dashboard/projetos/orcamentos?id=${o.id}`,
       })
@@ -123,19 +154,44 @@ export default function MapaObrasPage() {
   }, [empresa])
   useEffect(() => { void carregar() }, [carregar])
 
+  // posição aproximada (centro da cidade) para quem não tem GPS. UF ausente e nome repetido no Brasil: usa a UF mais
+  // comum entre as obras da empresa; sem como decidir, fica fora do mapa (melhor nada do que um ponto errado).
+  const itensPos: Item[] = useMemo(() => {
+    if (!municipios) return itens
+    const ufs: Record<string, number> = {}
+    for (const i of itens) { const [, u] = separarCidade(i.cidade, i.uf); if (u) ufs[u] = (ufs[u] ?? 0) + 1 }
+    const ufComum = Object.entries(ufs).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
+    return itens.map((i) => {
+      if (i.lat != null || !i.cidade.trim()) return i
+      const [nome, uf] = separarCidade(i.cidade, i.uf)
+      const chave = normNome(nome)
+      const ops = municipios[APELIDOS[chave] ?? chave]
+      if (!ops?.length) return i
+      const alvo = (uf && ops.find((o) => o[2] === uf)) || (ops.length === 1 ? ops[0] : null) || (ufComum ? ops.find((o) => o[2] === ufComum) : null)
+      if (!alvo) return i
+      const [dy, dx] = deslocar(i.id)
+      return { ...i, aproxLat: alvo[0] + dy, aproxLng: alvo[1] + dx }
+    })
+  }, [itens, municipios])
+
   const filtrados = useMemo(() => {
     const q = busca.trim().toLowerCase()
-    return itens.filter((i) => fases.includes(i.fase)
+    return itensPos.filter((i) => fases.includes(i.fase)
       && (!soSemLocal || i.lat == null)
       && (!q || `${i.titulo} ${i.cliente} ${i.cidade}`.toLowerCase().includes(q)))
-  }, [itens, fases, busca, soSemLocal])
+  }, [itensPos, fases, busca, soSemLocal])
 
-  const pontos: PontoMapa[] = useMemo(() => filtrados.filter((i) => i.lat != null && i.lng != null).map((i) => ({
-    id: i.id, lat: i.lat as number, lng: i.lng as number, cor: FASE_INFO[i.fase].cor,
-    titulo: `${i.titulo}${i.cliente ? ` · ${i.cliente}` : ''}`,
-    detalhe: `${FASE_INFO[i.fase].l}${i.cidade ? ` · ${i.cidade}` : ''}${i.valor != null ? ` · ${brl(i.valor)}` : ''}`,
-    rota: i.rota,
-  })), [filtrados])
+  const pontos: PontoMapa[] = useMemo(() => filtrados
+    .filter((i) => (i.lat != null && i.lng != null) || (i.aproxLat != null && i.aproxLng != null))
+    .map((i) => {
+      const aprox = i.lat == null
+      return {
+        id: i.id, lat: (aprox ? i.aproxLat : i.lat) as number, lng: (aprox ? i.aproxLng : i.lng) as number, cor: FASE_INFO[i.fase].cor, aprox,
+        titulo: `${i.titulo}${i.cliente ? ` · ${i.cliente}` : ''}`,
+        detalhe: `${FASE_INFO[i.fase].l}${i.cidade ? ` · ${i.cidade}` : ''}${i.valor != null ? ` · ${brl(i.valor)}` : ''}${aprox ? ' · posição aproximada (centro da cidade, sem GPS)' : ''}`,
+        rota: i.rota,
+      }
+    }), [filtrados])
 
   const kpi = useMemo(() => {
     const ativos = itens.filter((i) => i.fase !== 'perdida')
@@ -161,7 +217,8 @@ export default function MapaObrasPage() {
       <span><strong style={{ color: TEXTO }}>{i.titulo}</strong>{i.cliente ? <span style={{ color: TEXTM }}> · {i.cliente}</span> : null}</span>) },
     { chave: 'cidade', titulo: 'Cidade', ajudaChave: 'projetos.mapa.col_cidade', render: (i) => i.cidade || '—' },
     { chave: 'valor', titulo: 'Valor', ajudaChave: 'projetos.mapa.col_valor', alinhar: 'fim', render: (i) => brl(i.valor) },
-    { chave: 'local', titulo: 'No mapa', ajudaChave: 'projetos.mapa.col_local', render: (i) => (i.lat != null ? 'Sim' : <span style={{ color: TEXTM }}>sem GPS</span>) },
+    { chave: 'local', titulo: 'No mapa', ajudaChave: 'projetos.mapa.col_local', render: (i) => (i.lat != null ? 'GPS'
+      : i.aproxLat != null ? <span style={{ color: TEXTM }}>centro da cidade</span> : <span style={{ color: TEXTM }}>sem GPS</span>) },
     { chave: 'abrir', titulo: 'Abrir', ajudaChave: 'projetos.mapa.col_abrir', render: (i) => <Link href={i.rota} style={{ color: 'var(--ps-destaque)', fontWeight: 700 }}>Abrir</Link> },
   ]
 
@@ -221,6 +278,11 @@ export default function MapaObrasPage() {
       {!soSemLocal ? (
         <div style={{ marginBottom: 'var(--ps-space-4, 16px)' }}>
           <MapaObras pontos={pontos} />
+          <div style={{ marginTop: 6, fontSize: 'var(--ps-fs-sm)', color: TEXTM, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <span aria-hidden style={{ width: 12, height: 12, borderRadius: 12, background: TEXTM, display: 'inline-block' }} /> ponto cheio = GPS da obra
+            <span aria-hidden style={{ width: 12, height: 12, borderRadius: 12, border: `3px solid ${TEXTM}`, display: 'inline-block', boxSizing: 'border-box', marginLeft: 8 }} /> ponto vazado = sem GPS, no centro da cidade
+            <AjudaCampo chave="projetos.mapa.legenda_aprox" rota={ROTA} />
+          </div>
           {!loading && pontos.length === 0 ? (
             <div style={{ marginTop: 8, fontSize: 'var(--ps-fs-sm)', color: TEXTM }}>
               Nenhuma obra com localização nestes filtros. Grave o GPS na nova oportunidade ou no orçamento (botão “Capturar localização da obra”) para ela aparecer aqui.

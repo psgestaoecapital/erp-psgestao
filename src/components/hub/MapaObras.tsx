@@ -7,7 +7,8 @@ import { useEffect, useRef, useState } from 'react'
 const LEAFLET_JS = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js'
 const LEAFLET_CSS = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css'
 
-export type PontoMapa = { id: string; lat: number; lng: number; cor: string; titulo: string; detalhe: string; rota: string }
+// aprox = posição pelo centro da cidade (sem GPS gravado): marcador vazado, para não parecer o ponto exato da obra
+export type PontoMapa = { id: string; lat: number; lng: number; cor: string; titulo: string; detalhe: string; rota: string; aprox?: boolean }
 
 let leafletPromise: Promise<unknown> | null = null
 function carregarLeaflet(): Promise<unknown> {
@@ -62,7 +63,9 @@ export default function MapaObras({ pontos, altura = 460 }: { pontos: PontoMapa[
     for (const p of pontos) {
       const icon = L.divIcon({
         className: '', iconSize: [18, 18],
-        html: `<div style="transform:translate(-50%,-50%);width:18px;height:18px;border-radius:18px;background:${p.cor};border:2px solid var(--ps-superficie, white);box-shadow:0 1px 4px color-mix(in srgb, var(--ps-texto) 45%, transparent);cursor:pointer"></div>`,
+        html: p.aprox
+          ? `<div style="transform:translate(-50%,-50%);width:16px;height:16px;border-radius:16px;background:var(--ps-superficie, white);border:3px solid ${p.cor};box-shadow:0 1px 4px color-mix(in srgb, var(--ps-texto) 35%, transparent);cursor:pointer"></div>`
+          : `<div style="transform:translate(-50%,-50%);width:18px;height:18px;border-radius:18px;background:${p.cor};border:2px solid var(--ps-superficie, white);box-shadow:0 1px 4px color-mix(in srgb, var(--ps-texto) 45%, transparent);cursor:pointer"></div>`,
       })
       L.marker([p.lat, p.lng], { icon })
         .bindPopup(`<div style="font:13px/1.35 system-ui,sans-serif;min-width:180px"><div style="font-weight:700;margin-bottom:2px">${esc(p.titulo)}</div><div style="margin-bottom:6px">${esc(p.detalhe)}</div><a href="${esc(p.rota)}" style="font-weight:700">Abrir</a></div>`)
