@@ -4,7 +4,7 @@
 -- mostra esse valor como "Comuns ainda não distribuídos" e explica o que falta. O indicador novo precisa do "?"
 -- (RD-95): esta migration cadastra a chave de ajuda.
 -- ADITIVA e idempotente (ON CONFLICT (chave) DO NOTHING). Nenhuma estrutura, nenhum dado de cliente.
--- RD-52: arquivo em supabase/migrations + PR, acima da main, ≤ agora + 2 dias (faixa :45).
+-- RD-52: arquivo em supabase/migrations + PR, acima da main, ≤ agora + 2 dias (faixa :45; renumerada 130045 acima do tip main 110045).
 
 INSERT INTO public.erp_ajuda_campo (chave, rota, grupo, rotulo, o_que_preencher, para_que_serve, exemplo, erro_comum, vertical, ordem, status)
 VALUES
