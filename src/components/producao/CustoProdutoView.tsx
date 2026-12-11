@@ -324,6 +324,16 @@ function CartaoOrigem({ o, nomeCargo, onMp, ocupado }: { o: CascataOrigem; nomeC
         </div>
       )}
 
+      {(o.custo_comum_nao_alocado_peca ?? 0) > 0 && (
+        <div data-testid={`custo-nao-alocado-${o.codigo}`} style={{ display: 'flex', alignItems: 'baseline', gap: 8, padding: '8px 0', borderTop: `1px solid ${LINHA}` }}>
+          <span style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 4, fontSize: FS.sm, color: SUAVE }}>
+            Comuns ainda não distribuídos<Aj k="producao.custo.nao_alocado" />
+            <span style={{ fontSize: FS.xs }}>· só {num(o.soma_rendimento_pct, 1)}% dos cortes cadastrados · não entra no custo deste corte</span>
+          </span>
+          <span style={{ fontSize: FS.base, fontWeight: 700, color: SUAVE, minWidth: 120, textAlign: 'right' }}>{brl(o.custo_comum_nao_alocado_peca, 4)}/peça</span>
+        </div>
+      )}
+
       {linha('Utilidades', 'producao.custo.utilidades', o.utilidades_rs_kg, o.utilidades_rs_kg == null ? <span style={{ fontSize: FS.xs, color: SUAVE }}>cadastre em Utilidades</span> : undefined)}
 
       {o.pendencias.length > 0 && (

@@ -56,10 +56,21 @@ const rotuloStatusAutor = (m: { status: string; resposta_aprovada: boolean }) =>
 type BucketMelhoria = 'precisa_voce' | 'aguardando' | 'concluidas'
 // A aba da Central. 'todos' (padrão) mostra tudo — o quadro nunca abre vazio quando há chamados; as demais filtram por bucket.
 type AbaMelhoria = 'todos' | BucketMelhoria
-const bucketMelhoria = (m: { status: string; resposta: string | null; confirmado_pelo_autor: boolean }, souAutor = true): BucketMelhoria => {
+// #11480 · o AUTOR precisa confirmar/reabrir — MESMA condição do botão "Confirmar resolução" (ver aguardaConfirmacao no
+// render) e da coluna "Aguardando usuário" do quadro: a entrega está pronta para ele, seja porque a resposta foi
+// aprovada e enviada (resposta_aprovada), seja porque o chamado foi alçado por PR publicada (aguardando_usuario, sem
+// rascunho aprovado) — etapas SEPARADAS (kanban.ts). Só vale para o AUTOR; o colega apenas acompanha.
+const autorPrecisaConfirmar = (
+  m: { status: string; resposta_aprovada: boolean; aguardando_usuario: boolean; confirmado_pelo_autor: boolean },
+  souAutor: boolean,
+): boolean =>
+  souAutor && !m.confirmado_pelo_autor && !STATUS_TERMINAL.includes(m.status) && (m.resposta_aprovada || m.aguardando_usuario)
+const bucketMelhoria = (m: { status: string; resposta_aprovada: boolean; aguardando_usuario: boolean; confirmado_pelo_autor: boolean }, souAutor = true): BucketMelhoria => {
   if (STATUS_TERMINAL.includes(m.status)) return 'concluidas'
-  // resposta aprovada chegou, falta confirmar — só "precisa de VOCÊ" se você é o autor (o colega acompanha)
-  if (souAutor && m.resposta && m.resposta.trim() && !m.confirmado_pelo_autor) return 'precisa_voce'
+  // "precisa de VOCÊ" = o autor precisa confirmar/reabrir — MESMA condição do botão (autorPrecisaConfirmar), para a aba
+  // ⭐ contar EXATAMENTE os chamados com ação do autor. Inclui aguardando_usuario com resposta_aprovada=false (alçados
+  // por PR publicada): antes exigia texto de resposta e esses caíam em "aguardando", deixando a aba ⭐ em 0 (#11480).
+  if (autorPrecisaConfirmar(m, souAutor)) return 'precisa_voce'
   return 'aguardando'
 }
 
@@ -411,6 +422,9 @@ function Inner() {
           onFiltro={setFiltroKanban}
           rotuloStatus={(st) => STAT_LABEL[st] || st}
           onAbrir={(numero, arquivada) => { setAbrirNum(numero); setSoDestaTela(false); setAbaMelhoria('todos'); setVisao('lista'); if (arquivada) setVerArquivadas(true) }}
+          // #11480 · o AUTOR confirma a resolução direto no cartão da coluna "Aguardando usuário" (fecha → Concluída).
+          podeConfirmar={(c) => c.user_id === userId && !c.confirmado_pelo_autor}
+          onConfirmar={(c) => { void confirmar(c.id, true) }}
         />
       )}
       {(visao === 'lista' || verArquivadas) && (<>
@@ -463,7 +477,13 @@ function Inner() {
         if (lista.length === 0) return <div style={{ fontSize: 13, color: C.espL, fontStyle: 'italic' }}>{soDestaTela ? 'Nenhum chamado desta tela — toque em “ver todos” para ver os demais.' : 'Nada nesta aba.'}</div>
         return (
         <div style={{ display: 'grid', gap: 8 }}>
-          {lista.map((m) => (
+          {lista.map((m) => {
+            // #11480 · o AUTOR precisa confirmar quando o chamado AGUARDA O USUÁRIO: resposta aprovada (fluxo do
+            // operador) OU aguardando_usuario (alçado por PR publicada, sem rascunho aprovado). Etapas distintas (kanban.ts).
+            const aguardaConfirmacao = autorPrecisaConfirmar(m, m.user_id === userId)
+            // o operador que é o próprio autor aprova o rascunho pendente E confirma num passo só (card combinado abaixo)
+            const operadorAprovaEConfirma = aguardaConfirmacao && ehSuporte && !!m.resposta && !m.resposta_aprovada
+            return (
             <div key={m.id} id={`chamado-${m.numero}`} style={{ background: C.white, border: `1px solid ${foco === String(m.numero) ? C.gold : C.border}`, borderRadius: 10, padding: 12, boxShadow: foco === String(m.numero) ? `0 0 0 2px ${C.gold}` : 'none', transition: 'box-shadow .3s, border-color .3s' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <b style={{ fontSize: 14 }}><span style={{ color: C.gold, fontWeight: 800 }}>#{m.numero}</span> <span style={{ fontWeight: 600, fontSize: 11.5, color: C.espM }}>· {quando(m.created_at)}</span> {m.titulo || m.descricao.slice(0, 60)}</b>
@@ -486,7 +506,7 @@ function Inner() {
                     <div style={{ fontSize: 11.5, color: C.espM, marginTop: 6, fontStyle: 'italic' }}>Aguardando {m.user_name || 'o autor'} confirmar se resolveu.</div>
                   )}
                   {/* #7050 item 2 · você abriu e você aprova: um passo só, sem abrir a Fila */}
-                  {m.status !== 'concluida' && !m.confirmado_pelo_autor && m.user_id === userId && !m.resposta_aprovada && ehSuporte && (
+                  {operadorAprovaEConfirma && (
                     <>
                       <div style={{ fontSize: 11.5, color: C.espM, marginTop: 6 }}>Você abriu este chamado. Pode aprovar a resposta e já dizer se resolveu, sem passar pela Fila.</div>
                       <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
@@ -510,27 +530,33 @@ function Inner() {
                       )}
                     </>
                   )}
-                  {m.status !== 'concluida' && !m.confirmado_pelo_autor && m.user_id === userId && (m.resposta_aprovada || !ehSuporte) && (
+                </div>
+              )}
+              {/* #11480 · ação do AUTOR em "Aguardando usuário": confirmar a resolução (fecha → Concluída) ou reabrir.
+                  Aparece MESMO quando o chamado foi alçado por PR publicada (aguardando_usuario, sem rascunho aprovado) —
+                  antes a ação ficava presa dentro do bloco da resposta e sumia. O operador-autor com rascunho pendente usa
+                  o card combinado acima (operadorAprovaEConfirma); aqui é a confirmação direta do autor. */}
+              {aguardaConfirmacao && !operadorAprovaEConfirma && (
+                <div style={{ marginTop: 8, background: C.amberBg, border: '1px solid #F0DDB0', borderRadius: 10, padding: '10px 12px' }}>
+                  <div style={{ fontSize: 11.5, fontWeight: 700, color: C.esp }}>A equipe entregou — confirme se resolveu.</div>
+                  <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <button data-testid="chamado-confirmar-resolucao" onClick={() => void confirmar(m.id, true)} style={{ background: C.green, color: '#fff', border: 'none', borderRadius: 8, padding: '8px 16px', fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}>Confirmar resolução ✓</button>
+                    <button data-testid="chamado-nao-resolveu" onClick={() => setMotivoAberto((v) => (v === m.id ? null : m.id))} style={{ background: '#fff', color: C.red, border: `1px solid ${C.red}`, borderRadius: 8, padding: '8px 16px', fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}>Ainda não resolveu</button>
+                    <AjudaCampo chave="chamado.confirmar_resolucao" rota="/dashboard/melhorias" />
+                  </div>
+                  {motivoAberto === m.id && (
                     <>
-                      <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
-                        <button onClick={() => void confirmar(m.id, true)} style={{ background: C.green, color: '#fff', border: 'none', borderRadius: 8, padding: '7px 14px', fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}>Funcionou ✓</button>
-                        <button onClick={() => setMotivoAberto((v) => (v === m.id ? null : m.id))} style={{ background: '#fff', color: C.red, border: `1px solid ${C.red}`, borderRadius: 8, padding: '7px 14px', fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}>Ainda não resolveu</button>
+                      <RespostaInline
+                        draftKey={`melhoria:naoresolveu:${m.id}`}
+                        placeholder="O que ainda não resolveu? A equipe volta a mexer — quanto mais detalhe, melhor."
+                        submitLabel="Reabrir chamado"
+                        onSubmit={(t) => confirmar(m.id, false, t, naoResolveuFotos)}
+                        onCancel={() => { setMotivoAberto(null); setNaoResolveuFotos([]) }}
+                      />
+                      {/* #2 fast-follow · anexar foto na devolutiva, como no compositor normal */}
+                      <div style={{ marginTop: 6 }}>
+                        <FotosChamado value={naoResolveuFotos} onChange={setNaoResolveuFotos} compact />
                       </div>
-                      {motivoAberto === m.id && (
-                        <>
-                          <RespostaInline
-                            draftKey={`melhoria:naoresolveu:${m.id}`}
-                            placeholder="O que ainda não resolveu? A equipe volta a mexer — quanto mais detalhe, melhor."
-                            submitLabel="Reabrir chamado"
-                            onSubmit={(t) => confirmar(m.id, false, t, naoResolveuFotos)}
-                            onCancel={() => { setMotivoAberto(null); setNaoResolveuFotos([]) }}
-                          />
-                          {/* #2 fast-follow · anexar foto na devolutiva, como no compositor normal */}
-                          <div style={{ marginTop: 6 }}>
-                            <FotosChamado value={naoResolveuFotos} onChange={setNaoResolveuFotos} compact />
-                          </div>
-                        </>
-                      )}
                     </>
                   )}
                 </div>
@@ -556,7 +582,8 @@ function Inner() {
                 <ConversaChamado sugestaoId={m.id} userId={userId} ehSuporte={ehSuporte} onAfterSend={carregar} somenteLeitura={!ehSuporte && m.user_id !== userId} />
               )}
             </div>
-          ))}
+            )
+          })}
         </div>
         )
       })()}

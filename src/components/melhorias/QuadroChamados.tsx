@@ -34,6 +34,9 @@ export type ItemQuadro = ChamadoKanban & {
   descricao: string
   empresa: string | null
   user_name: string | null
+  // #11480 · só a tela de Melhorias (modo 'usuario') precisa saber quem é o autor para o botão "Confirmar resolução"
+  // do cartão; a fila de atendimento (modo 'operador') não usa. Opcional para não exigir o campo lá.
+  user_id?: string
 }
 
 type Props = {
@@ -57,6 +60,11 @@ type Props = {
   // Na fila do operador, o cartão na coluna "Em andamento" ganha o destaque "✉️ Autor respondeu" — o mesmo sinal
   // que a Lista já mostra (#6930), agora também no Quadro para o atendente não perder a vez.
   autorRespondeu?: Set<string>
+  // #11480 · na coluna "Aguardando usuário", o AUTOR confirma a resolução direto no cartão (sem precisar abrir).
+  // podeConfirmar decide por cartão (só o autor, ainda não confirmado); onConfirmar executa a confirmação (funcionou).
+  // Reabrir/dizer o que faltou continua no detalhe (Abrir), onde cabe o campo de motivo.
+  podeConfirmar?: (c: ItemQuadro) => boolean
+  onConfirmar?: (c: ItemQuadro) => void
 }
 
 const COLUNAS: ColunaKanban[] = ['pendentes', 'andamento', 'aguardando', 'finalizados']
@@ -67,7 +75,7 @@ const seloFinalDe = (c: ItemQuadro): string | null =>
 
 // ── Cartão (componente de módulo: tipo estável, não remonta durante o arraste) ───────────────────────────────────
 function Cartao({
-  c, mostrarStatus, selo, avisoAutorizacao, autorRespondeu, col, arrastavel, emArraste, onAbrir, rotuloStatus, onDragStartCard, onDragEndCard, onAssumir,
+  c, mostrarStatus, selo, avisoAutorizacao, autorRespondeu, col, arrastavel, emArraste, onAbrir, rotuloStatus, onDragStartCard, onDragEndCard, onAssumir, onConfirmar,
 }: {
   c: ItemQuadro
   mostrarStatus: boolean
@@ -86,6 +94,8 @@ function Cartao({
   // #7050: no celular o arraste nativo (HTML5 drag) não dispara no toque; quando presente, mostra um botão
   // "Assumir" no cartão para mover de Pendentes → Em andamento também no touch (mesmo efeito do arraste).
   onAssumir?: () => void
+  // #11480: na coluna "Aguardando usuário", o AUTOR confirma a resolução direto no cartão (fecha → Concluída).
+  onConfirmar?: () => void
 }) {
   const self = seloFinalDe(c)
   return (
@@ -140,6 +150,19 @@ function Cartao({
           )}
         </div>
       )}
+      {/* #11480 · o AUTOR confirma a resolução direto no cartão (coluna "Aguardando usuário"). Fecha → Concluída.
+          Dizer "ainda não resolveu" / reabrir fica no detalhe (Abrir), onde cabe o campo de motivo. */}
+      {onConfirmar && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <button type="button" data-testid={`kanban-confirmar-${c.numero}`}
+            onClick={(e) => { e.stopPropagation(); onConfirmar() }}
+            title="Confirmar que a entrega resolveu — o chamado vai para Concluída. Você pode reabrir em até 30 dias."
+            style={{ border: 'none', background: '#166534', color: C.white, borderRadius: 7, padding: '6px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
+            Confirmar resolução ✓
+          </button>
+          <AjudaCampo chave="chamado.confirmar_resolucao" rota="/dashboard/melhorias" />
+        </div>
+      )}
     </div>
   )
 }
@@ -180,7 +203,7 @@ function Coluna({
   )
 }
 
-export default function QuadroChamados({ itens, meuId, busca, onBusca, filtro, onFiltro, rotuloStatus, onAbrir, modo = 'usuario', onMover, autorRespondeu }: Props) {
+export default function QuadroChamados({ itens, meuId, busca, onBusca, filtro, onFiltro, rotuloStatus, onAbrir, modo = 'usuario', onMover, autorRespondeu, podeConfirmar, onConfirmar }: Props) {
   // Origem do arraste num ref (não dispara render → não remonta o cartão a meio do drag); `sobre` destaca o alvo.
   const origem = useRef<{ id: string; de: ColunaKanban } | null>(null)
   const [arrastandoId, setArrastandoId] = useState<string | null>(null)
@@ -233,7 +256,8 @@ export default function QuadroChamados({ itens, meuId, busca, onBusca, filtro, o
       arrastavel={podeArrastar && !!col} emArraste={arrastandoId === c.id}
       onAbrir={onAbrir} rotuloStatus={rotuloStatus}
       onDragStartCard={onDragStartCard} onDragEndCard={onDragEndCard}
-      onAssumir={modo === 'operador' && col === 'pendentes' && onMover ? () => onMover(c, 'pendentes', 'andamento') : undefined} />
+      onAssumir={modo === 'operador' && col === 'pendentes' && onMover ? () => onMover(c, 'pendentes', 'andamento') : undefined}
+      onConfirmar={modo === 'usuario' && col === 'aguardando' && onConfirmar && podeConfirmar?.(c) ? () => onConfirmar(c) : undefined} />
   )
 
   return (

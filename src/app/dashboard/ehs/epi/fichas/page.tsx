@@ -111,7 +111,7 @@ export default function FichasEpiPage() {
       <div style={{ maxWidth: 1200, margin: '0 auto', padding: '32px 24px' }}>
         <header style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', marginBottom: 24 }}>
           <div>
-            <p style={{ fontSize: 11, fontWeight: 600, letterSpacing: 1.5, textTransform: 'uppercase', opacity: 0.5, margin: 0 }}>EPI</p>
+            <p style={{ fontSize: 12, fontWeight: 600, letterSpacing: 1.5, textTransform: 'uppercase', opacity: 0.5, margin: 0 }}>EPI</p>
             <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 32, fontWeight: 400, margin: '4px 0 6px' }}>Fichas de EPI</h1>
             <p style={{ margin: 0, fontSize: 14, color: C.muted }}>{filtradas.length} de {linhas.length} funcionários</p>
           </div>
@@ -174,28 +174,28 @@ export default function FichasEpiPage() {
                       <div style={{ width: 38, height: 38, borderRadius: 38, background: C.beigeLt, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, color: C.espresso, fontSize: 13 }}>{iniciais || '?'}</div>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontWeight: 600, color: C.espresso, fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.nome_completo}</div>
-                        {f.cpf && <div style={{ fontSize: 11, color: C.muted, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}>{f.cpf}</div>}
+                        {f.cpf && <div style={{ fontSize: 12, color: C.muted, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}>{f.cpf}</div>}
                       </div>
-                      <span style={{ fontSize: 11, fontWeight: 700, color: sit.cor, textTransform: 'uppercase', whiteSpace: 'nowrap' }}>{sit.icone} {sit.label}</span>
+                      <span style={{ fontSize: 12, fontWeight: 700, color: sit.cor, textTransform: 'uppercase', whiteSpace: 'nowrap' }}>{sit.icone} {sit.label}</span>
                     </div>
                     <div style={{ fontSize: 12, color: C.espressoLt, marginBottom: 6 }}>
                       {f.cargo || '—'}{f.setor && <> · {f.setor}</>}
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8, flexWrap: 'wrap' }}>
                       {f.vinculo_tipo === 'terceirizado' ? (
-                        <span style={{ fontSize: 10, padding: '2px 7px', borderRadius: 4, background: C.gold + '22', color: C.gold, fontWeight: 700 }}>TERCEIRIZADO</span>
+                        <span style={{ fontSize: 12, padding: '2px 7px', borderRadius: 4, background: C.gold + '22', color: C.gold, fontWeight: 700 }}>TERCEIRIZADO</span>
                       ) : (
-                        <span style={{ fontSize: 10, padding: '2px 7px', borderRadius: 4, background: C.green + '22', color: C.green, fontWeight: 700 }}>DIRETO</span>
+                        <span style={{ fontSize: 12, padding: '2px 7px', borderRadius: 4, background: C.green + '22', color: C.green, fontWeight: 700 }}>DIRETO</span>
                       )}
-                      {f.prestador_razao_social && <span style={{ fontSize: 11, color: C.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.prestador_razao_social}</span>}
+                      {f.prestador_razao_social && <span style={{ fontSize: 12, color: C.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.prestador_razao_social}</span>}
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 8, borderTop: `1px solid ${C.borderLt}` }}>
                       <div>
                         <span style={{ fontSize: 22, fontWeight: 700, color: C.espresso }}>{episUso}</span>
-                        <span style={{ fontSize: 11, color: C.muted, marginLeft: 6 }}>EPIs em uso</span>
+                        <span style={{ fontSize: 12, color: C.muted, marginLeft: 6 }}>EPIs em uso</span>
                       </div>
                       {trocasAtr > 0 && (
-                        <span style={{ fontSize: 11, fontWeight: 700, color: C.red }}>⚠ {trocasAtr} atrasada{trocasAtr === 1 ? '' : 's'}</span>
+                        <span style={{ fontSize: 12, fontWeight: 700, color: C.red }}>⚠ {trocasAtr} atrasada{trocasAtr === 1 ? '' : 's'}</span>
                       )}
                     </div>
                   </div>
@@ -210,5 +210,5 @@ export default function FichasEpiPage() {
 }
 
 const inputStyle: React.CSSProperties = { width: '100%', padding: '9px 12px', background: '#FAF7F2', border: '1px solid #ece3d2', borderRadius: 8, fontSize: 13, color: '#1a1a1a', outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit' }
-const labelMini: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 600, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 5 }
+const labelMini: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 5 }
 const btnSec: React.CSSProperties = { padding: '10px 14px', borderRadius: 8, border: '1px solid #ece3d2', background: '#FFFFFF', color: '#3D2314', fontSize: 13, fontWeight: 600, textDecoration: 'none', cursor: 'pointer' }
