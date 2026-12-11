@@ -1788,9 +1788,9 @@ function ClientesTabela({
           <table style={tableSt}>
             <thead style={{ background: OFFWHITE }}>
               <tr>
-                <Th>Cliente</Th><Th>Contato</Th><Th>Segmento</Th>
-                <Th align="right">Fee mensal</Th><Th>Contrato GE</Th>
-                <Th align="center">Status</Th><Th align="center">Ações</Th>
+                <Th ajuda="pm.producao.cli_col_cliente">Cliente</Th><Th ajuda="pm.producao.cli_col_contato">Contato</Th><Th ajuda="pm.producao.cli_col_segmento">Segmento</Th>
+                <Th align="right" ajuda="pm.producao.cli_col_fee">Fee mensal</Th><Th ajuda="pm.producao.cli_col_contrato_ge">Contrato GE</Th>
+                <Th align="center" ajuda="pm.producao.cli_col_status">Status</Th><Th align="center" ajuda="pm.producao.cli_col_acoes">Ações</Th>
               </tr>
             </thead>
             <tbody>
@@ -1872,8 +1872,8 @@ function TimesheetTabela({
           <table style={tableSt}>
             <thead style={{ background: OFFWHITE }}>
               <tr>
-                <Th>Data</Th><Th>Job</Th><Th>Atividade</Th>
-                <Th>Descrição</Th><Th align="right">Horas</Th><Th align="center">Ações</Th>
+                <Th ajuda="pm.producao.ts_col_data">Data</Th><Th ajuda="pm.producao.ts_col_job">Job</Th><Th ajuda="pm.producao.ts_col_atividade">Atividade</Th>
+                <Th ajuda="pm.producao.ts_col_descricao">Descrição</Th><Th align="right" ajuda="pm.producao.ts_col_horas">Horas</Th><Th align="center" ajuda="pm.producao.ts_col_acoes">Ações</Th>
               </tr>
             </thead>
             <tbody>
