@@ -184,7 +184,7 @@ export default function ComplianceEmpresaPage() {
       <div style={{ maxWidth: 1200, margin: '0 auto', padding: '32px 24px' }}>
         <header style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', marginBottom: 24 }}>
           <div>
-            <p style={{ fontSize: 11, fontWeight: 600, letterSpacing: 1.5, textTransform: 'uppercase', opacity: 0.5, margin: 0 }}>EHS</p>
+            <p style={{ fontSize: 12, fontWeight: 600, letterSpacing: 1.5, textTransform: 'uppercase', opacity: 0.5, margin: 0 }}>EHS</p>
             <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 32, fontWeight: 400, margin: '4px 0 6px' }}>Documentos da Empresa</h1>
             <p style={{ margin: 0, fontSize: 14, color: C.muted }}>
               {totalTipos} tipos
@@ -198,7 +198,7 @@ export default function ComplianceEmpresaPage() {
         {erro && (<div style={{ backgroundColor: C.redBg, color: C.red, padding: '12px 16px', borderRadius: 8, marginBottom: 16, fontSize: 14 }}>{erro}</div>)}
 
         <section style={{ background: 'white', borderRadius: 12, padding: 16, boxShadow: '0 1px 3px rgba(61, 35, 20, 0.06)', display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16, alignItems: 'center' }}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: C.muted, marginRight: 4 }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 12, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: C.muted, marginRight: 4 }}>
             Grupo <AjudaCampo chave="compliance.empresa.filtro_grupo" />
           </span>
           <button
@@ -220,7 +220,7 @@ export default function ComplianceEmpresaPage() {
 
         {multiEmpresa && (
           <section style={{ background: 'white', borderRadius: 12, padding: 16, boxShadow: '0 1px 3px rgba(61, 35, 20, 0.06)', display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16, alignItems: 'center' }}>
-            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: C.muted, marginRight: 4 }}>Empresa:</span>
+            <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: C.muted, marginRight: 4 }}>Empresa:</span>
             <button onClick={() => setFiltroEmpresa('')} style={chipStyle(filtroEmpresa === '')}>
               Todas ({empresasNoEscopo.length})
             </button>
@@ -291,7 +291,7 @@ export default function ComplianceEmpresaPage() {
                       <Td mono>
                         {fmtData(l.documento?.data_validade)}
                         {l.documento?.dias_para_vencer != null && statusFinal(l) === 'vencendo' && (
-                          <div style={{ fontSize: 11, color: C.amber, marginTop: 2 }}>em {l.documento.dias_para_vencer}d</div>
+                          <div style={{ fontSize: 12, color: C.amber, marginTop: 2 }}>em {l.documento.dias_para_vencer}d</div>
                         )}
                       </Td>
                       <Td>{l.documento?.arquivo_nome_original || '—'}</Td>
@@ -373,13 +373,13 @@ function chipStyle(active: boolean) {
   } as any
 }
 function badgeObr() {
-  return { display: 'inline-block', padding: '2px 8px', borderRadius: 4, background: C.amberBg, color: C.amber, fontSize: 10, fontWeight: 700, letterSpacing: 0.5 } as any
+  return { display: 'inline-block', padding: '2px 8px', borderRadius: 4, background: C.amberBg, color: C.amber, fontSize: 12, fontWeight: 700, letterSpacing: 0.5 } as any
 }
 function badgeOpc() {
-  return { display: 'inline-block', padding: '2px 8px', borderRadius: 4, background: C.grayBg, color: C.gray, fontSize: 10, fontWeight: 700, letterSpacing: 0.5 } as any
+  return { display: 'inline-block', padding: '2px 8px', borderRadius: 4, background: C.grayBg, color: C.gray, fontSize: 12, fontWeight: 700, letterSpacing: 0.5 } as any
 }
 function btnPrim() { return { padding: '6px 12px', borderRadius: 6, border: 'none', backgroundColor: C.espresso, color: 'white', fontSize: 12, fontWeight: 600, cursor: 'pointer' } as any }
 function btnSec() { return { padding: '6px 12px', borderRadius: 6, border: `1px solid ${C.borderLt}`, backgroundColor: 'white', color: C.espresso, fontSize: 12, fontWeight: 600, cursor: 'pointer' } as any }
 function btnDanger(busy: boolean) { return { padding: '6px 12px', borderRadius: 6, border: `1px solid ${C.borderLt}`, backgroundColor: 'white', color: C.red, fontSize: 12, fontWeight: 600, cursor: busy ? 'default' : 'pointer', opacity: busy ? 0.6 : 1 } as any }
-function Th({ children }: { children: any }) { return (<th style={{ padding: '10px 16px', textAlign: 'left', fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: 'rgba(61, 35, 20, 0.65)' }}>{children}</th>) }
+function Th({ children }: { children: any }) { return (<th style={{ padding: '10px 16px', textAlign: 'left', fontSize: 12, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: 'rgba(61, 35, 20, 0.65)' }}>{children}</th>) }
 function Td({ children, mono }: { children: any; mono?: boolean }) { return (<td style={{ padding: '10px 16px', verticalAlign: 'top', fontFamily: mono ? 'ui-monospace, SFMono-Regular, Menlo, monospace' : undefined }}>{children}</td>) }
