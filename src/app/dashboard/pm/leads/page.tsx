@@ -937,6 +937,7 @@ function ConfigFunil({ empresa, etapas, leads, onClose, onChange, setToast }: {
   const [novoTipo, setNovoTipo] = useState('normal')
   const [busy, setBusy] = useState(false)
   const [drag, setDrag] = useState<string | null>(null)
+  const [excluirAlvo, setExcluirAlvo] = useState<Etapa | null>(null)
   useEffect(() => { setRows(etapas) }, [etapas])
 
   const contagem = useCallback((chave: string) => leads.filter((l) => l.etapa === chave).length, [leads])
@@ -964,10 +965,15 @@ function ConfigFunil({ empresa, etapas, leads, onClose, onChange, setToast }: {
     setNovoRot(''); setNovoCor('#F0E9DE'); setNovoTipo('normal')
     setToast('Etapa ADICIONADA.'); await onChange()
   }
-  async function excluir(e: Etapa) {
+  // RD-106: abre o modal de confirmação (sem window.confirm); a exclusão real é confirmarExcluir().
+  function excluir(e: Etapa) {
     const n = contagem(e.chave)
     if (n > 0) { setToast(`Mova os ${n} lead(s) antes de excluir "${e.rotulo}".`); return }
-    if (!confirm(`Excluir a etapa "${e.rotulo}"?`)) return
+    if (!busy) setExcluirAlvo(e)
+  }
+  async function confirmarExcluir() {
+    const e = excluirAlvo
+    if (!e || busy) return
     setBusy(true)
     const { data, error } = await supabase.rpc('fn_funil_etapa_excluir', { p_id: e.id })
     setBusy(false)
@@ -977,6 +983,7 @@ function ConfigFunil({ empresa, etapas, leads, onClose, onChange, setToast }: {
       else setToast(erroAmigavel(error, 'Não foi possível concluir a ação. Tente de novo.'))
       return
     }
+    setExcluirAlvo(null)
     setToast('Etapa EXCLUÍDA.'); await onChange()
   }
   // reordenar por arrasto → reescreve ordem (índice*10) e persiste as que mudaram
@@ -1043,6 +1050,21 @@ function ConfigFunil({ empresa, etapas, leads, onClose, onChange, setToast }: {
           <button disabled={busy} onClick={() => void adicionar()} style={{ ...btnPri, minHeight: 34, padding: '6px 12px' }}>+ Add</button>
         </div>
       </div>
+
+      <Modal
+        open={!!excluirAlvo}
+        onClose={() => setExcluirAlvo(null)}
+        title={`Excluir a etapa "${excluirAlvo?.rotulo ?? ''}"?`}
+        subtitle="A etapa sai do funil. Só é possível quando nenhum lead está nela."
+        footer={<>
+          <button disabled={busy} onClick={() => setExcluirAlvo(null)} style={btnGhost}>Cancelar</button>
+          <button disabled={busy} onClick={() => void confirmarExcluir()} style={{ ...btnPri, background: RED }} data-testid="etapa-excluir-confirmar">Excluir etapa</button>
+        </>}
+      >
+        <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, margin: 0, lineHeight: 1.5 }}>
+          Tem certeza que quer excluir esta etapa do funil? Ela deixa de aparecer no Kanban.
+        </p>
+      </Modal>
     </div>
   )
 }
@@ -1056,6 +1078,7 @@ function ConfigOrigens({ empresa, origens, leads, onClose, onChange, setToast }:
   const [rows, setRows] = useState<Origem[]>(origens)
   const [novo, setNovo] = useState('')
   const [busy, setBusy] = useState(false)
+  const [excluirAlvo, setExcluirAlvo] = useState<Origem | null>(null)
 
   const recarregar = useCallback(async () => {
     const { data } = await supabase.from('agency_lead_origem').select('id, chave, nome, ordem, ativo')
@@ -1090,10 +1113,15 @@ function ConfigOrigens({ empresa, origens, leads, onClose, onChange, setToast }:
     if (error || !j?.ok) { setToast(erroAmigavel(error, 'Não foi possível concluir a ação. Tente de novo.')); return }
     setNovo(''); setToast('Origem ADICIONADA.'); await recarregar(); await onChange()
   }
-  async function excluir(o: Origem) {
+  // RD-106: abre o modal de confirmação (sem window.confirm); a exclusão real é confirmarExcluir().
+  function excluir(o: Origem) {
     const n = contagem(o.chave)
     if (n > 0) { setToast(`${n} lead(s) usam "${o.nome}". Desative em vez de excluir.`); return }
-    if (!confirm(`Excluir a origem "${o.nome}"?`)) return
+    if (!busy) setExcluirAlvo(o)
+  }
+  async function confirmarExcluir() {
+    const o = excluirAlvo
+    if (!o || busy) return
     setBusy(true)
     const { data, error } = await supabase.rpc('fn_agency_origem_excluir', { p_id: o.id })
     setBusy(false)
@@ -1103,6 +1131,7 @@ function ConfigOrigens({ empresa, origens, leads, onClose, onChange, setToast }:
       else setToast(erroAmigavel(error, 'Não foi possível concluir a ação. Tente de novo.'))
       return
     }
+    setExcluirAlvo(null)
     setToast('Origem EXCLUÍDA.'); await recarregar(); await onChange()
   }
 
@@ -1136,6 +1165,21 @@ function ConfigOrigens({ empresa, origens, leads, onClose, onChange, setToast }:
           <button disabled={busy} onClick={() => void adicionar()} style={{ ...btnPri, minHeight: 34, padding: '6px 12px' }}>+ Add</button>
         </div>
       </div>
+
+      <Modal
+        open={!!excluirAlvo}
+        onClose={() => setExcluirAlvo(null)}
+        title={`Excluir a origem "${excluirAlvo?.nome ?? ''}"?`}
+        subtitle="Só é possível quando nenhum lead usa esta origem."
+        footer={<>
+          <button disabled={busy} onClick={() => setExcluirAlvo(null)} style={btnGhost}>Cancelar</button>
+          <button disabled={busy} onClick={() => void confirmarExcluir()} style={{ ...btnPri, background: RED }} data-testid="origem-excluir-confirmar">Excluir origem</button>
+        </>}
+      >
+        <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, margin: 0, lineHeight: 1.5 }}>
+          Para manter o histórico, você pode <b>desativar</b> a origem em vez de excluí-la.
+        </p>
+      </Modal>
     </div>
   )
 }
