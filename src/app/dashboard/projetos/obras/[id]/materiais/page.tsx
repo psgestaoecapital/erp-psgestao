@@ -187,7 +187,7 @@ export default function MateriaisObraPage({ params }: { params: Promise<{ id: st
                 <tbody>
                   {reqs.map((r) => (
                     <tr key={r.id} style={{ borderTop: `1px solid ${LINE}` }} data-testid="mat-req-row">
-                      <Td>{r.numero ? `#${r.numero}` : '—'}{r.urgente && <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, color: VERM, background: '#F7E1E1', borderRadius: 999, padding: '2px 7px' }}>urgente</span>}</Td>
+                      <Td>{r.numero ? `#${r.numero}` : '—'}{r.urgente && <span style={{ marginLeft: 6, fontSize: 12, fontWeight: 700, color: VERM, background: '#F7E1E1', borderRadius: 999, padding: '2px 7px' }}>urgente</span>}</Td>
                       <Td>{r.titulo ?? '—'}</Td>
                       <Td><span style={{ fontSize: 11, fontWeight: 700, color: corStatus(r.status), background: '#FAEEDA', borderRadius: 999, padding: '2px 9px' }}>{r.status ?? '—'}</span></Td>
                       <Td>{r.qtd_itens}</Td>
@@ -248,7 +248,7 @@ export default function MateriaisObraPage({ params }: { params: Promise<{ id: st
 }
 
 function Th({ children }: { children?: React.ReactNode }) {
-  return <th style={{ textAlign: 'left', padding: '9px 12px', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', color: MUT, whiteSpace: 'nowrap' }}><span style={{ display: 'inline-flex', alignItems: 'center' }}>{children}</span></th>
+  return <th style={{ textAlign: 'left', padding: '9px 12px', fontSize: 12, fontWeight: 700, textTransform: 'uppercase', color: MUT, whiteSpace: 'nowrap' }}><span style={{ display: 'inline-flex', alignItems: 'center' }}>{children}</span></th>
 }
 function Td({ children, style }: { children?: React.ReactNode; style?: React.CSSProperties }) {
   return <td style={{ padding: '9px 12px', color: ESP, ...style }}>{children}</td>
