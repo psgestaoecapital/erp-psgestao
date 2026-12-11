@@ -6,7 +6,7 @@
 // RD-95: "?" em todo campo (CampoFormulario ajudaChave / coluna ajudaChave). RD-98: exclusão rastreável.
 // Até a migration #6720 chegar à produção, a lista vem vazia com estado honesto (a RPC ainda não existe).
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
-import { Plus, Pencil, Trash2, Megaphone, Download, ChevronUp, ChevronDown } from 'lucide-react'
+import { Plus, Pencil, Trash2, Megaphone, Download, ChevronUp, ChevronDown, FileCheck, ExternalLink } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { fmtR } from '@/lib/psgc-tokens'
@@ -32,6 +32,8 @@ type Pi = {
   // fatia b (#6781): a autorização do PI gera o título a pagar na GE. A RPC já devolve a situação do PI e o
   // status do título; a tela mostra numa coluna só de leitura (ação de cancelar vem na próxima fatia).
   situacao?: string | null; autorizado_em?: string | null; pagar_id?: string | null; pagar_status?: string | null
+  // req cc482b87: comprovante de veiculação (link do checking/print) + quando foi ao ar.
+  comprovante_url?: string | null; veiculado_em?: string | null
 }
 
 // Título a pagar (GE) de um PI, em linguagem do usuário. Enquanto o PI é rascunho não há título; ao autorizar,
@@ -123,6 +125,13 @@ export default function MidiaPiPage() {
   // formato/período/valor logo abaixo do assistente); ao editar um PI existente começa ABERTA.
   const [detalhesTecnicos, setDetalhesTecnicos] = useState(false)
 
+  // Comprovante de veiculação (req cc482b87): link do checking/print + data em que foi ao ar.
+  const [comp, setComp] = useState<Pi | null>(null)
+  const [compUrl, setCompUrl] = useState('')
+  const [compData, setCompData] = useState('')
+  const [compSalvando, setCompSalvando] = useState(false)
+  const [compErro, setCompErro] = useState<string | null>(null)
+
   async function carregar() {
     if (!companyId) { setLoading(false); return }
     setLoading(true); setErro(null)
@@ -197,6 +206,30 @@ export default function MidiaPiPage() {
     setExcluir(null); void carregar()
   }
 
+  function abrirComprovante(p: Pi) {
+    setComp(p)
+    setCompUrl(p.comprovante_url ?? '')
+    setCompData(p.veiculado_em ? p.veiculado_em.slice(0, 10) : '')
+    setCompErro(null)
+  }
+  async function salvarComprovante() {
+    if (!comp) return
+    const url = compUrl.trim()
+    if (url && !/^https?:\/\//i.test(url)) { setCompErro('O link precisa começar com http:// ou https://.'); return }
+    setCompSalvando(true); setCompErro(null)
+    // data informada (meio-dia local para não escorregar de fuso); vazia = agora, tratada no banco.
+    const veic = url && compData ? `${compData}T12:00:00` : null
+    const { data, error } = await supabase.rpc('fn_pm_pi_comprovante', { p_pi_id: comp.id, p_comprovante_url: url || null, p_veiculado_em: veic })
+    setCompSalvando(false)
+    const r = data as { ok?: boolean; erro?: string } | null
+    if (error || !r?.ok) {
+      const m = `${r?.erro ?? ''}`.toLowerCase()
+      setCompErro(m.includes('url_invalida') ? 'O link precisa começar com http:// ou https://.' : mensagemErro(error, r?.erro))
+      return
+    }
+    setComp(null); void carregar()
+  }
+
   // Exportação no leiaute CENP-Meios (Normas-Padrão de compra de mídia). MARCADA "a homologar": o arquivo sai com os
   // campos do PI que a CENP-Meios pede, mas o layout ainda não passou pela homologação do meio — por isso o aviso no
   // nome da planilha e no "?". É só leitura do que já está na tela (sem recálculo, sem tocar o banco — RD-38).
@@ -232,6 +265,14 @@ export default function MidiaPiPage() {
     { chave: 'periodo', titulo: 'Período', render: (p) => periodoBr(p) },
     { chave: 'liquido', titulo: 'Líquido', ajudaChave: 'pm.midia.pi.valor_liquido', alinhar: 'fim', render: (p) => fmtR(Number(p.valor_liquido)) },
     { chave: 'titulo_ge', titulo: 'Título a pagar (GE)', ajudaChave: 'pm.midia.pi.titulo_ge', render: (p) => tituloGe(p) },
+    {
+      chave: 'comprovante', titulo: 'Comprovante', ajudaChave: 'pm.midia.pi.comprovante',
+      render: (p) => p.comprovante_url
+        ? <a href={p.comprovante_url} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--ps-destaque)', textDecoration: 'none' }}>
+            <ExternalLink size={14} strokeWidth={1.75} /> {p.veiculado_em ? dataBr(p.veiculado_em) : 'ver'}
+          </a>
+        : '—',
+    },
   ]
 
   const acaoPrincipal = (
@@ -287,6 +328,7 @@ export default function MidiaPiPage() {
           chaveLinha={(p) => p.id}
           acoesPrimarias={[
             { rotulo: 'Editar', icone: <Pencil size={15} strokeWidth={1.75} />, onClick: abrirEdicao },
+            { rotulo: 'Comprovante', icone: <FileCheck size={15} strokeWidth={1.75} />, onClick: abrirComprovante },
             { rotulo: 'Excluir', icone: <Trash2 size={15} strokeWidth={1.75} />, destrutiva: true, onClick: (p) => setExcluir(p) },
           ]}
         />
@@ -452,6 +494,32 @@ export default function MidiaPiPage() {
       >
         <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTO, margin: 0 }}>
           A exclusão é rastreável: o PI sai da lista, mas o histórico fica guardado. Deseja continuar?
+        </p>
+      </Modal>
+
+      <Modal
+        open={!!comp}
+        onClose={() => setComp(null)}
+        title="Comprovante de veiculação"
+        subtitle={comp ? `${comp.numero ?? 'PI'} · ${comp.veiculo}` : undefined}
+        footer={
+          <>
+            <button type="button" style={botaoSecundario} onClick={() => setComp(null)}>Cancelar</button>
+            <button type="button" style={botaoPrimario} onClick={() => void salvarComprovante()} disabled={compSalvando}>
+              {compSalvando ? 'Salvando…' : 'Salvar comprovante'}
+            </button>
+          </>
+        }
+      >
+        {compErro ? <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-vermelho)', marginBottom: 'var(--ps-space-2, 8px)' }}>{compErro}</div> : null}
+        <CampoPI rotulo="Link do comprovante" chave="pm.midia.pi.comprovante">
+          <input style={inp} value={compUrl} onChange={(e) => setCompUrl(e.target.value)} placeholder="https://… (checking, print da peça, relatório do veículo)" />
+        </CampoPI>
+        <CampoPI rotulo="Veiculado em" chave="pm.midia.pi.comprovante">
+          <input type="date" style={inp} value={compData} onChange={(e) => setCompData(e.target.value)} />
+        </CampoPI>
+        <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave)', margin: 0 }}>
+          Guarda a prova de que a inserção foi ao ar. Deixe o link em branco para remover o comprovante.
         </p>
       </Modal>
     </PaginaPremium>
