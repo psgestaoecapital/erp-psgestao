@@ -552,6 +552,15 @@ export function MontarProdutoView() {
               <div style={{ borderTop: `1px solid ${LINHA}`, paddingTop: 10, marginTop: 6 }}>
                 <Linha r="Passos próprios" v={brl(custo.custo_proprio_peca, 4)} k="producao.montar.r_proprio" sufixo="por peça" testid="montar-r-proprio" />
                 <Linha r="Parte dos comuns" v={custo.custo_comum_peca != null ? brl(custo.custo_comum_peca, 4) : '—'} k="producao.montar.r_comum" sufixo={custo.divisao === 'peso' ? 'pelo peso' : 'por peças'} testid="montar-r-comum" />
+                {(custo.custo_comum_nao_alocado_peca ?? 0) > 0 && (
+                  <div data-testid={`montar-r-nao-alocado-${custo.codigo}`} style={{ display: 'flex', alignItems: 'baseline', gap: 8, padding: '2px 0 6px' }}>
+                    <span style={{ flex: 1, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4, fontSize: FS.xs, color: SUAVE }}>
+                      Comuns ainda não distribuídos<Aj k="producao.montar.r_nao_alocado" />
+                      <span>· só {num(custo.soma_rendimento_pct, 1)}% dos cortes cadastrados · não entra no custo deste corte</span>
+                    </span>
+                    <span style={{ fontSize: FS.sm, fontWeight: 700, color: SUAVE, minWidth: 110, textAlign: 'right' }}>{brl(custo.custo_comum_nao_alocado_peca, 4)}/peça</span>
+                  </div>
+                )}
                 {postoOrigem && (
                   <div style={{ borderTop: `1px dashed ${LINHA}`, borderBottom: `1px dashed ${LINHA}`, padding: '8px 0', margin: '4px 0 8px' }} data-testid="montar-r-absorcao">
                     <Linha r="Custos do posto" v={postoOrigem.rs_kg != null ? `${brl(postoOrigem.rs_kg, 4)}/kg` : '—'} k="producao.montar.r_posto"

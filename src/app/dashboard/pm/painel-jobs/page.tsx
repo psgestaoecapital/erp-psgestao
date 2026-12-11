@@ -353,11 +353,11 @@ export default function PainelJobsPage() {
                     <table className="w-full text-[length:var(--ps-fs-sm)]">
                       <thead>
                         <tr className="text-left text-[color:var(--ps-texto-suave)]">
-                          <th className="py-1 pr-2 font-semibold">Cliente</th>
-                          <th className="py-1 px-2 text-right font-semibold">No prazo</th>
-                          <th className="py-1 px-2 text-right font-semibold">Em risco</th>
-                          <th className="py-1 px-2 text-right font-semibold">Estourado</th>
-                          <th className="py-1 pl-2 text-right font-semibold">Total</th>
+                          <th className="py-1 pr-2 font-semibold"><span className="inline-flex items-center gap-1">Cliente<AjudaCampo chave="pm.painel_jobs.saude_col_cliente" /></span></th>
+                          <th className="py-1 px-2 text-right font-semibold"><span className="inline-flex items-center justify-end gap-1">No prazo<AjudaCampo chave="pm.painel_jobs.saude_col_no_prazo" /></span></th>
+                          <th className="py-1 px-2 text-right font-semibold"><span className="inline-flex items-center justify-end gap-1">Em risco<AjudaCampo chave="pm.painel_jobs.saude_col_em_risco" /></span></th>
+                          <th className="py-1 px-2 text-right font-semibold"><span className="inline-flex items-center justify-end gap-1">Estourado<AjudaCampo chave="pm.painel_jobs.saude_col_estourado" /></span></th>
+                          <th className="py-1 pl-2 text-right font-semibold"><span className="inline-flex items-center justify-end gap-1">Total<AjudaCampo chave="pm.painel_jobs.saude_col_total" /></span></th>
                         </tr>
                       </thead>
                       <tbody>
