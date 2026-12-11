@@ -195,7 +195,7 @@ export default function PrecificacaoConfigPanel({ companyId }: { companyId: stri
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {g.campos.map((c) => (
                 <label key={c.k} className="block">
-                  <span className="mb-1 flex items-center gap-1 text-[11px] uppercase tracking-wider text-[#3D2314]/55">
+                  <span className="mb-1 flex items-center gap-1 text-[12px] uppercase tracking-wider text-[#3D2314]/55">
                     <span>{c.l} <span className="text-[#3D2314]/35">({c.suf})</span></span>
                     <AjudaCampo chave={c.a} />
                   </span>
@@ -211,7 +211,7 @@ export default function PrecificacaoConfigPanel({ companyId }: { companyId: stri
               ))}
               {g.grupo === "Comercial" && (
                 <label className="block">
-                  <span className="mb-1 flex items-center gap-1 text-[11px] uppercase tracking-wider text-[#3D2314]/55">Base do custo fixo <AjudaCampo chave="projetos.precificacao.base_custo_fixo" /></span>
+                  <span className="mb-1 flex items-center gap-1 text-[12px] uppercase tracking-wider text-[#3D2314]/55">Base do custo fixo <AjudaCampo chave="projetos.precificacao.base_custo_fixo" /></span>
                   <select
                     value={base}
                     onChange={(e) => setBase(e.target.value as "meta" | "realizado")}
@@ -230,14 +230,14 @@ export default function PrecificacaoConfigPanel({ companyId }: { companyId: stri
         <div>
           <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#3D2314]/60">Custo fixo por m² em uso</h3>
           <div className="max-w-md rounded-lg border border-dashed border-[#3D2314]/20 bg-[#FAF7F2] px-3 py-2">
-            <span className="mb-0.5 flex items-center gap-2 text-[11px] uppercase tracking-wider text-[#3D2314]/55">
+            <span className="mb-0.5 flex items-center gap-2 text-[12px] uppercase tracking-wider text-[#3D2314]/55">
               Custo Fixo (R$/m²)
-              <span className={`rounded-full px-2 py-0.5 text-[9px] font-semibold ${metodoEmUso === "digitado" ? "bg-[#3D2314]/10 text-[#3D2314]/60" : "bg-emerald-100 text-emerald-700"}`}>
+              <span className={`rounded-full px-2 py-0.5 text-[12px] font-semibold ${metodoEmUso === "digitado" ? "bg-[#3D2314]/10 text-[#3D2314]/60" : "bg-emerald-100 text-emerald-700"}`}>
                 {metodoEmUso === "digitado" ? "R$/m² digitado" : metodoEmUso === "rateio" ? `mensal ÷ ${base === "realizado" ? "realizado" : "meta"}` : "mensal ÷ meta"}
               </span>
             </span>
             <span className="block font-mono text-base font-semibold text-[#3D2314]">{fmtBRL(custoEmUso)}</span>
-            <span className="mt-0.5 block text-[11px] text-[#3D2314]/55">
+            <span className="mt-0.5 block text-[12px] text-[#3D2314]/55">
               {metodoEmUso === "digitado"
                 ? "Valor digitado em Custo Fixo (R$/m²) acima."
                 : `R$ ${fmtNum(numeradorCf)} ÷ ${fmtNum(divisorEmUso)} m² = ${fmtBRL(custoEmUso)}/m²${despFin ? " (inclui despesas financeiras)" : ""}`}
