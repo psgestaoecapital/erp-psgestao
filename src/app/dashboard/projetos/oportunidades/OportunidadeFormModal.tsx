@@ -612,11 +612,6 @@ export default function OportunidadeFormModal({ companyId, initial, onClose, onS
           </div>
         </div>
 
-        <div style={{ marginTop: 12 }} data-testid="oport-gps">
-          <GpsObraBotao valor={gps} aoMudar={(v) => { setGps(v); setGpsMudou(true) }}
-            ajudaChave="projetos.oportunidade.form.gps" rota="/dashboard/projetos/oportunidades" />
-        </div>
-
         <label style={{ ...lbl, marginTop: 12 }}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>Observações <AjudaCampo chave="projetos.oportunidade.form.observacoes" rota="/dashboard/projetos/oportunidades" /></span>
           <textarea
@@ -626,6 +621,12 @@ export default function OportunidadeFormModal({ companyId, initial, onClose, onS
             style={{ ...inp, resize: 'vertical' }}
           />
         </label>
+
+        {/* CEO 11/12 (Tryo) · na visita: GPS da obra junto com as fotos (Tirar foto / Fotos da galeria) */}
+        <div style={{ marginTop: 12 }} data-testid="oport-gps">
+          <GpsObraBotao valor={gps} aoMudar={(v) => { setGps(v); setGpsMudou(true) }}
+            ajudaChave="projetos.oportunidade.form.gps" rota="/dashboard/projetos/oportunidades" />
+        </div>
 
         {/* Tryo #266 · anexos: fotos, PDF, DWG (planta) e links */}
         <div style={{ marginTop: 12 }} data-testid="oport-anexos">
