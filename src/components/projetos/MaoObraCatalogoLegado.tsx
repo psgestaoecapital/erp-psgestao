@@ -375,7 +375,7 @@ export default function MaoObraCatalogoLegado() {
         <div>
           <div className="font-medium text-[#3D2314]">{m.funcao}</div>
           {m.fork_from_publico_id && (
-            <span className="mt-0.5 inline-block rounded-full bg-[#3D2314]/8 px-2 py-0.5 text-[10px] uppercase tracking-wider text-[#3D2314]/60">
+            <span className="mt-0.5 inline-block rounded-full bg-[#3D2314]/8 px-2 py-0.5 text-xs uppercase tracking-wider text-[#3D2314]/60">
               biblioteca
             </span>
           )}
@@ -413,7 +413,7 @@ export default function MaoObraCatalogoLegado() {
               </span>
             )}
             {(manual || semMes) && (
-              <span className="mt-0.5 rounded bg-[#FAEEDA] px-1 py-0.5 text-[10px] font-medium text-[#8A5A00]">
+              <span className="mt-0.5 rounded bg-[#FAEEDA] px-1 py-0.5 text-xs font-medium text-[#8A5A00]">
                 valor manual
               </span>
             )}
