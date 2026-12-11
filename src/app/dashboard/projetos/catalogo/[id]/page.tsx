@@ -453,12 +453,12 @@ export default function ServicoEditorPage({
             </h1>
             <div className="mb-3 flex flex-wrap items-center gap-2">
               {isFork && (
-                <span className="rounded-full bg-[#3D2314]/8 px-2 py-0.5 text-[10px] uppercase tracking-wider text-[#3D2314]/60">
+                <span className="rounded-full bg-[#3D2314]/8 px-2 py-0.5 text-[12px] uppercase tracking-wider text-[#3D2314]/60">
                   biblioteca
                 </span>
               )}
               {servico.ativo === false && (
-                <span className="rounded-full bg-[#3D2314]/8 px-2 py-0.5 text-[10px] uppercase tracking-wider text-[#3D2314]/60">
+                <span className="rounded-full bg-[#3D2314]/8 px-2 py-0.5 text-[12px] uppercase tracking-wider text-[#3D2314]/60">
                   inativo
                 </span>
               )}
@@ -534,7 +534,7 @@ export default function ServicoEditorPage({
                   {(valorAtual("produtividade_unidade_dia") == null ||
                     Number(valorAtual("produtividade_unidade_dia")) === 8) && (
                     <span
-                      className="ml-2 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium normal-case text-amber-700"
+                      className="ml-2 rounded-full bg-amber-50 px-2 py-0.5 text-[12px] font-medium normal-case text-amber-700"
                       title="Produtividade no valor padrão (8) ou não informada — confirme a produção real antes de usar no custo da mão de obra."
                     >
                       a confirmar

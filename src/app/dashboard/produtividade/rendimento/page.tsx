@@ -598,21 +598,30 @@ type SaidaLote = { produto_id: string; codigo: string | null; nome: string | nul
 type OrigemLote = { origem_produto_id: string; origem_codigo: string | null; origem_nome: string | null; origem_kg: number | null; tem_real: boolean; soma_padrao_pct: number | null; soma_fora_100: boolean; saidas: SaidaLote[] }
 type Lote = { lote: string; data: string | null; origens: OrigemLote[] }
 type LoteResp = { ok?: boolean; erro?: string; lotes?: Lote[] }
+// Alerta de desvio por lote (req f8857818): corte cujo real ficou fora da faixa do padrão (tolerância por planta).
+type Alerta = { lote: string; data: string | null; origem_codigo: string | null; origem_nome: string | null; corte_codigo: string | null; corte_nome: string | null; padrao_pct: number | null; real_pct: number | null; diff_pct: number | null; diff_kg: number | null; diff_rs: number | null; direcao: string }
+type AlertaResp = { ok?: boolean; total?: number; tolerancia_pct?: number; alertas?: Alerta[] }
 
 function RendimentoPorLote({ companyId, plantId, ini, fim }: { companyId: string; plantId: string; ini: string; fim: string }) {
   const [aberto, setAberto] = useState(false)
   const [carregando, setCarregando] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
   const [lotes, setLotes] = useState<Lote[] | null>(null)
+  const [alertas, setAlertas] = useState<Alerta[] | null>(null)
+  const [tolAlerta, setTolAlerta] = useState<number | null>(null)
 
   const carregar = useCallback(async () => {
     setCarregando(true); setErro(null)
     const { data, error } = await supabase.rpc('fn_prod_rendimento_por_lote', { p_company_id: companyId, p_plant_id: plantId, p_data_ini: ini, p_data_fim: fim })
-    setCarregando(false)
-    if (error) { setErro(erroAmigavel(error, 'Não foi possível carregar o rendimento por lote. Tente de novo.')); setLotes(null); return }
+    if (error) { setCarregando(false); setErro(erroAmigavel(error, 'Não foi possível carregar o rendimento por lote. Tente de novo.')); setLotes(null); setAlertas(null); return }
     const resp = (data ?? {}) as LoteResp
-    if (!resp.ok) { setErro(resp.erro === 'periodo_invalido' ? 'Período inválido: a data final não pode ser anterior à inicial.' : 'Não foi possível carregar o rendimento por lote.'); setLotes(null); return }
+    if (!resp.ok) { setCarregando(false); setErro(resp.erro === 'periodo_invalido' ? 'Período inválido: a data final não pode ser anterior à inicial.' : 'Não foi possível carregar o rendimento por lote.'); setLotes(null); setAlertas(null); return }
     setLotes(resp.lotes ?? [])
+    // Alertas de desvio fora da tolerância (mesmo período/planta). Não derruba o rastro se falhar.
+    const { data: ad } = await supabase.rpc('fn_prod_rendimento_lote_alertas', { p_company_id: companyId, p_plant_id: plantId, p_data_ini: ini, p_data_fim: fim })
+    const ar = (ad ?? {}) as AlertaResp
+    if (ar.ok) { setAlertas(ar.alertas ?? []); setTolAlerta(ar.tolerancia_pct ?? null) } else { setAlertas(null); setTolAlerta(null) }
+    setCarregando(false)
   }, [companyId, plantId, ini, fim])
 
   // recarrega quando já aberto e o período/planta muda
@@ -631,6 +640,50 @@ function RendimentoPorLote({ companyId, plantId, ini, fim }: { companyId: string
         <div style={{ padding: '4px 0 2px' }}>
           {erro && <div style={{ background: REDBG, color: RED, fontSize: 12.5, padding: '10px 16px' }}>{erro}</div>}
           {carregando && <div style={{ color: MUT, fontSize: 13, padding: '14px 16px' }}>Carregando rendimento por lote…</div>}
+          {!carregando && alertas && alertas.length > 0 && (
+            <div data-testid="rend-lote-alertas" style={{ background: REDBG, borderBottom: `0.5px solid ${LINE}`, padding: '10px 16px 12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
+                <span style={{ fontSize: 13.5, fontWeight: 800, color: RED }}>{alertas.length} desvio{alertas.length > 1 ? 's' : ''} fora da tolerância{tolAlerta != null ? ` (± ${pct(tolAlerta)})` : ''}</span>
+                <Aj k="prod.rendimento.alerta_desvio" />
+              </div>
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 560 }}>
+                  <thead>
+                    <tr style={{ background: WHITE }}>
+                      <th style={{ ...th, textAlign: 'left' }}>Lote</th>
+                      <th style={{ ...th, textAlign: 'left' }}>Corte</th>
+                      <th style={th}>Padrão</th>
+                      <th style={th}>Real %</th>
+                      <th style={th}>Dif. p.p.</th>
+                      <th style={th}>Dif. kg</th>
+                      <th style={th}>Dif. R$</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {alertas.map((a, i) => {
+                      const abaixo = a.direcao === 'abaixo'
+                      return (
+                        <tr key={`${a.lote}-${a.corte_codigo ?? ''}-${i}`} data-testid={`rend-lote-alerta-${a.lote}`}>
+                          <td style={{ ...td, textAlign: 'left' }}>{a.lote}{a.data ? ` · ${new Date(`${a.data}T00:00:00`).toLocaleDateString('pt-BR')}` : ''}</td>
+                          <td style={{ ...td, textAlign: 'left' }}>{a.corte_codigo ? `${a.corte_codigo} · ` : ''}{a.corte_nome ?? 'Corte'}</td>
+                          <td style={td}>{pct(a.padrao_pct)}</td>
+                          <td style={td}>{pct(a.real_pct)}</td>
+                          <td style={{ ...td, fontWeight: 600, color: abaixo ? RED : GREEN }}>{a.diff_pct != null ? `${a.diff_pct > 0 ? '+' : ''}${pct(a.diff_pct)}` : '—'}</td>
+                          <td style={{ ...td, color: abaixo ? RED : GREEN }}>{a.diff_kg != null ? `${a.diff_kg > 0 ? '+' : ''}${kg(a.diff_kg)}` : '—'}</td>
+                          <td style={{ ...td, fontWeight: 600, color: abaixo ? RED : GREEN }}>{a.diff_rs != null ? `${a.diff_rs > 0 ? '+' : ''}${brl(a.diff_rs)}` : '—'}</td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+          {!carregando && alertas && alertas.length === 0 && lotes && lotes.length > 0 && (
+            <div data-testid="rend-lote-alertas-vazio" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: GREEN, padding: '10px 16px', borderBottom: `0.5px solid ${LINE}` }}>
+              Nenhum corte fora da tolerância{tolAlerta != null ? ` de ± ${pct(tolAlerta)}` : ''} nos lotes do período.<Aj k="prod.rendimento.alerta_desvio" />
+            </div>
+          )}
           {!carregando && lotes && lotes.length === 0 && (
             <div style={{ fontSize: 12.5, color: MUT, padding: '14px 16px' }}>
               Nenhum lote de desossa com produção no período. O rastro por lote aparece quando há entrada de origem e saída de cortes registradas no sistema vinculado nessas datas.
