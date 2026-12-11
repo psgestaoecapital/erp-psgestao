@@ -45,6 +45,34 @@ export function emFila(prs: EsteiraEstado[]): EsteiraEstado[] {
   return prs.filter((e) => e.estado === 'esperando')
 }
 
+// Fatia 2 (CEO 10/12): previsão "faltam ~N min" pela mediana REAL das últimas 24 h, não chute.
+// A mediana sai do tempo 'pronta' → 'publicada' de cada PR publicada nas últimas 24 h (erp_dev_entrega).
+// O tempo decorrido da PR em curso é "agora − quando ela ficou pronta". Tudo em minutos.
+
+/** Mediana robusta (minutos) de uma amostra; null se amostra pequena (< minAmostra) — sem previsão por chute. */
+export function medianaPublicacaoMin(duracoesMin: readonly number[], minAmostra = 5): number | null {
+  const v = duracoesMin.filter((d) => Number.isFinite(d) && d > 0).sort((a, b) => a - b)
+  if (v.length < minAmostra) return null
+  const meio = Math.floor(v.length / 2)
+  return v.length % 2 ? v[meio] : (v[meio - 1] + v[meio]) / 2
+}
+
+export type Previsao = { restanteMin: number; demorando: boolean; medianaMin: number }
+
+/**
+ * Previsão da publicação em curso.
+ * restanteMin = mediana − decorrido (nunca negativo); demorando = o decorrido já passou de 2× a mediana
+ * (o anel vira âmbar com "demorando mais que o normal"). Sem mediana confiável → null (a linha some; o anel segue a etapa).
+ */
+export function previsaoPublicacao(decorridoMin: number, medianaMin: number | null): Previsao | null {
+  if (medianaMin == null || medianaMin <= 0 || !Number.isFinite(decorridoMin) || decorridoMin < 0) return null
+  return {
+    restanteMin: Math.max(0, Math.round(medianaMin - decorridoMin)),
+    demorando: decorridoMin > 2 * medianaMin,
+    medianaMin: Math.round(medianaMin),
+  }
+}
+
 export type EmCurso = { pr: EsteiraEstado; progresso: ProgressoEsteira; naFila: number } | null
 
 /**
