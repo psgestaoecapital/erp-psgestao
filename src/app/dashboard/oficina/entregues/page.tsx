@@ -171,7 +171,7 @@ export default function EntreguesPage() {
               </div>
               {!restrito && (
                 <div style={{ textAlign: 'right', minWidth: 130 }}>
-                  <div style={{ fontSize: 10, color: ESP40, textTransform: 'uppercase', letterSpacing: 0.3, fontWeight: 600 }}>Valor da OS</div>
+                  <div style={{ fontSize: 11, color: ESP40, textTransform: 'uppercase', letterSpacing: 0.3, fontWeight: 600 }}>Valor da OS</div>
                   <div style={{ fontSize: 14, fontWeight: 700, color: (l.total ?? 0) > 0 ? ESP : '#B45309', fontVariantNumeric: 'tabular-nums' }}>{(l.total ?? 0) > 0 ? brl(l.total) : 'sem valor'}</div>
                 </div>
               )}
@@ -250,9 +250,9 @@ export default function EntreguesPage() {
                 {/* R4 · custo/lucro só p/ dono/admin (operador/mecânico não vê dinheiro) */}
                 {!restrito && (
                   <div style={{ textAlign: 'right', minWidth: 130 }}>
-                    <div style={{ fontSize: 10, color: ESP40, textTransform: 'uppercase', letterSpacing: 0.3, fontWeight: 600 }}>Custo (peças+MO)</div>
+                    <div style={{ fontSize: 11, color: ESP40, textTransform: 'uppercase', letterSpacing: 0.3, fontWeight: 600 }}>Custo (peças+MO)</div>
                     <div style={{ fontSize: 14, fontWeight: 700, color: ESP, fontVariantNumeric: 'tabular-nums' }}>{brl((l.custo_pecas ?? 0) + (l.custo_mo ?? 0))}</div>
-                    <div style={{ fontSize: 10.5, color: l.aguardando ? '#1D4671' : l.custo_incompleto ? WARN : ESP60, marginTop: 1 }}>
+                    <div style={{ fontSize: 11, color: l.aguardando ? '#1D4671' : l.custo_incompleto ? WARN : ESP60, marginTop: 1 }}>
                       {l.aguardando ? 'receita/lucro aguardando'
                         : l.custo_incompleto ? `⚠ custo não informado — ${MOTIVO_CUSTO[l.motivo_custo ?? ''] ?? 'preencha o custo'}`
                         : `lucro ${brl(l.lucro)}`}
@@ -275,11 +275,11 @@ export default function EntreguesPage() {
 const inp: React.CSSProperties = { width: '100%', padding: '9px 11px', fontSize: 13, borderRadius: 8, border: `1px solid ${LINE}`, background: WHITE, color: ESP, boxSizing: 'border-box' }
 const lbl: React.CSSProperties = { fontSize: 11, color: ESP60, display: 'block', marginBottom: 3 }
 const segBtn = (ativo: boolean): React.CSSProperties => ({ padding: '7px 14px', fontSize: 12.5, fontWeight: 700, borderRadius: 8, border: 'none', cursor: 'pointer', background: ativo ? GOLD : 'transparent', color: ativo ? WHITE : ESP60 })
-const faltaTag: React.CSSProperties = { fontSize: 10.5, fontWeight: 700, padding: '2px 7px', borderRadius: 999, background: '#FCEBEB', color: '#791F1F' }
+const faltaTag: React.CSSProperties = { fontSize: 11, fontWeight: 700, padding: '2px 7px', borderRadius: 999, background: '#FCEBEB', color: '#791F1F' }
 function Tot({ l, v, small, ajuda }: { l: string; v: string; small?: boolean; ajuda?: string }) {
   return (
     <div style={{ background: WHITE, border: `1px solid ${LINE}`, borderRadius: 10, padding: 12 }}>
-      <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.5, color: ESP40, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>{l}{ajuda && <AjudaCampo chave={ajuda} rota={ROTA} />}</div>
+      <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: ESP40, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>{l}{ajuda && <AjudaCampo chave={ajuda} rota={ROTA} />}</div>
       <div style={{ fontSize: small ? 14 : 18, fontWeight: 700, color: small ? '#1D4671' : ESP, marginTop: 3, lineHeight: 1.2 }}>{v}</div>
     </div>
   )
@@ -299,7 +299,7 @@ function SemNotaRow({ l, onOpen, restrito }: { l: SemNotaLinha; onOpen: () => vo
       </div>
       {!restrito && (
         <div style={{ textAlign: 'right', minWidth: 120 }}>
-          <div style={{ fontSize: 10, color: ESP40, textTransform: 'uppercase', letterSpacing: 0.3, fontWeight: 600 }}>Valor da OS</div>
+          <div style={{ fontSize: 11, color: ESP40, textTransform: 'uppercase', letterSpacing: 0.3, fontWeight: 600 }}>Valor da OS</div>
           <div style={{ fontSize: 14, fontWeight: 700, color: (l.total ?? 0) > 0 ? ESP : '#B45309', fontVariantNumeric: 'tabular-nums' }}>{(l.total ?? 0) > 0 ? brl(l.total) : 'sem valor'}</div>
         </div>
       )}
