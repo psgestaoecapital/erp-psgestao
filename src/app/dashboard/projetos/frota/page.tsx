@@ -18,6 +18,7 @@ import { RelatoriosFrota } from "@/components/frota/RelatoriosFrota";
 import { TabelaFrota } from "@/components/frota/TabelaFrota";
 import { SugestoesPlaca } from "@/components/frota/SugestoesPlaca";
 import { USOS, avisoKmInformado } from "@/components/frota/frota-comum";
+import { AvisoRepousoMotorista2141 } from "@/components/frota/AvisoRepousoMotorista2141";
 import { erroAmigavel, ErroUsuario } from "@/lib/erroAmigavel";
 
 const ROTA = "/dashboard/projetos/frota";
@@ -231,6 +232,7 @@ export default function FrotaPage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-4 p-4" style={{ color: ESP, background: BG }}>
+      <AvisoRepousoMotorista2141 />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-xl font-semibold">Controle de frota</h1>
