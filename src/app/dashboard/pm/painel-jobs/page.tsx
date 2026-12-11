@@ -268,22 +268,22 @@ export default function PainelJobsPage() {
               ))}
             </div>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <div><label className={rotulo}>Cliente<AjudaCampo chave="pm.painel_jobs.filtro_cliente" /></label><Multi valor={rascunho.clientes} opcoes={listas.clientes} onChange={(v) => set("clientes", v)} /></div>
-              <div><label className={rotulo}>Grupo de clientes<AjudaCampo chave="pm.painel_jobs.filtro_grupo" /></label><Multi valor={rascunho.grupos} opcoes={listas.grupos} onChange={(v) => set("grupos", v)} /></div>
-              <div><label className={rotulo}>Campanha<AjudaCampo chave="pm.painel_jobs.filtro_campanha" /></label><Multi valor={rascunho.campanhas} opcoes={listas.campanhas} onChange={(v) => set("campanhas", v)} /></div>
-              <div><label className={rotulo}>Responsável<AjudaCampo chave="pm.painel_jobs.filtro_responsavel" /></label><Multi valor={rascunho.responsaveis} opcoes={listas.responsaveis} onChange={(v) => set("responsaveis", v)} /></div>
-              <div><label className={rotulo}>Peça / serviço<AjudaCampo chave="pm.painel_jobs.filtro_servico" /></label><Multi valor={rascunho.servicos} opcoes={listas.servicos} onChange={(v) => set("servicos", v)} /></div>
-              <div><label className={rotulo}>Situação<AjudaCampo chave="pm.painel_jobs.filtro_situacao" /></label><Multi valor={rascunho.status} opcoes={SITUACOES.map((s) => ({ id: s.v, nome: s.l }))} onChange={(v) => set("status", v)} /></div>
-              <div><label className={rotulo}>Prioridade<AjudaCampo chave="pm.painel_jobs.filtro_prioridade" /></label><Multi valor={rascunho.prioridades} opcoes={["baixa", "media", "alta", "urgente"].map((p) => ({ id: p, nome: p }))} onChange={(v) => set("prioridades", v)} /></div>
-              <div><label className={rotulo}>Título contém<AjudaCampo chave="pm.painel_jobs.filtro_titulo" /><input className={campo} value={rascunho.titulo ?? ""} onChange={(e) => set("titulo", e.target.value)} /></label></div>
-              <div><label className={rotulo}>Código do job<AjudaCampo chave="pm.painel_jobs.filtro_codigo" /><input className={campo} value={rascunho.codigo ?? ""} onChange={(e) => set("codigo", e.target.value)} /></label></div>
-              <div><label className={rotulo}>Data de<AjudaCampo chave="pm.painel_jobs.filtro_data_tipo" />
+              <div className="min-w-0"><label className={rotulo}>Cliente<AjudaCampo chave="pm.painel_jobs.filtro_cliente" /></label><Multi valor={rascunho.clientes} opcoes={listas.clientes} onChange={(v) => set("clientes", v)} /></div>
+              <div className="min-w-0"><label className={rotulo}>Grupo de clientes<AjudaCampo chave="pm.painel_jobs.filtro_grupo" /></label><Multi valor={rascunho.grupos} opcoes={listas.grupos} onChange={(v) => set("grupos", v)} /></div>
+              <div className="min-w-0"><label className={rotulo}>Campanha<AjudaCampo chave="pm.painel_jobs.filtro_campanha" /></label><Multi valor={rascunho.campanhas} opcoes={listas.campanhas} onChange={(v) => set("campanhas", v)} /></div>
+              <div className="min-w-0"><label className={rotulo}>Responsável<AjudaCampo chave="pm.painel_jobs.filtro_responsavel" /></label><Multi valor={rascunho.responsaveis} opcoes={listas.responsaveis} onChange={(v) => set("responsaveis", v)} /></div>
+              <div className="min-w-0"><label className={rotulo}>Peça / serviço<AjudaCampo chave="pm.painel_jobs.filtro_servico" /></label><Multi valor={rascunho.servicos} opcoes={listas.servicos} onChange={(v) => set("servicos", v)} /></div>
+              <div className="min-w-0"><label className={rotulo}>Situação<AjudaCampo chave="pm.painel_jobs.filtro_situacao" /></label><Multi valor={rascunho.status} opcoes={SITUACOES.map((s) => ({ id: s.v, nome: s.l }))} onChange={(v) => set("status", v)} /></div>
+              <div className="min-w-0"><label className={rotulo}>Prioridade<AjudaCampo chave="pm.painel_jobs.filtro_prioridade" /></label><Multi valor={rascunho.prioridades} opcoes={["baixa", "media", "alta", "urgente"].map((p) => ({ id: p, nome: p }))} onChange={(v) => set("prioridades", v)} /></div>
+              <div className="min-w-0"><label className={rotulo}>Título contém<AjudaCampo chave="pm.painel_jobs.filtro_titulo" /><input className={campo} value={rascunho.titulo ?? ""} onChange={(e) => set("titulo", e.target.value)} /></label></div>
+              <div className="min-w-0"><label className={rotulo}>Código do job<AjudaCampo chave="pm.painel_jobs.filtro_codigo" /><input className={campo} value={rascunho.codigo ?? ""} onChange={(e) => set("codigo", e.target.value)} /></label></div>
+              <div className="min-w-0"><label className={rotulo}>Data de<AjudaCampo chave="pm.painel_jobs.filtro_data_tipo" />
                 <select className={campo} value={rascunho.data_tipo ?? "prazo"} onChange={(e) => set("data_tipo", e.target.value as FiltroPainel["data_tipo"])}>
                   <option value="prazo">Prazo</option><option value="criacao">Criação</option><option value="entrega">Entrega</option>
                 </select></label></div>
-              <div><label className={rotulo}>De<AjudaCampo chave="pm.painel_jobs.filtro_data_de" /><input type="date" className={campo} value={rascunho.data_de ?? ""} onChange={(e) => set("data_de", e.target.value)} /></label></div>
-              <div><label className={rotulo}>Até<AjudaCampo chave="pm.painel_jobs.filtro_data_ate" /><input type="date" className={campo} value={rascunho.data_ate ?? ""} onChange={(e) => set("data_ate", e.target.value)} /></label></div>
-              <div><label className={rotulo}>Atrasados<AjudaCampo chave="pm.painel_jobs.filtro_atrasados" />
+              <div className="min-w-0"><label className={rotulo}>De<AjudaCampo chave="pm.painel_jobs.filtro_data_de" /><input type="date" className={campo} value={rascunho.data_de ?? ""} onChange={(e) => set("data_de", e.target.value)} /></label></div>
+              <div className="min-w-0"><label className={rotulo}>Até<AjudaCampo chave="pm.painel_jobs.filtro_data_ate" /><input type="date" className={campo} value={rascunho.data_ate ?? ""} onChange={(e) => set("data_ate", e.target.value)} /></label></div>
+              <div className="min-w-0"><label className={rotulo}>Atrasados<AjudaCampo chave="pm.painel_jobs.filtro_atrasados" />
                 <select className={campo} value={rascunho.atrasados ?? ""} onChange={(e) => set("atrasados", (e.target.value || undefined) as FiltroPainel["atrasados"])}>
                   <option value="">Todos</option><option value="sim">Só atrasados</option><option value="nao">Sem atraso</option>
                 </select></label></div>
@@ -348,7 +348,7 @@ export default function PainelJobsPage() {
               ) : (
                 <div className="grid gap-4 lg:grid-cols-2">
                   {/* Por cliente */}
-                  <div className="overflow-x-auto">
+                  <div className="min-w-0 overflow-x-auto">
                     <h3 className="mb-1 text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-wider text-[color:var(--ps-texto-suave)]">Por cliente</h3>
                     <table className="w-full text-[length:var(--ps-fs-sm)]">
                       <thead>
@@ -377,7 +377,7 @@ export default function PainelJobsPage() {
                   </div>
 
                   {/* Por projeto (job), narrado pelo chip selecionado */}
-                  <div>
+                  <div className="min-w-0">
                     <h3 className="mb-1 text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-wider text-[color:var(--ps-texto-suave)]">
                       Por projeto{saudeFiltro ? ` · ${SAUDE_ROTULO[saudeFiltro]}` : ""} ({saudeJobs.length})
                     </h3>
