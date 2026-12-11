@@ -241,7 +241,7 @@ export default function APRPage() {
                         {r.n > 0 ? (
                           <span>
                             {r.n} {r.n === 1 ? 'etapa' : 'etapas'}
-                            {r.sev && <span style={{ marginLeft: 6, padding: '2px 8px', borderRadius: 999, fontSize: 10, fontWeight: 700, color: corSev(r.sev), backgroundColor: corSev(r.sev) + '1a' }}>{rotuloSev(r.sev)}</span>}
+                            {r.sev && <span style={{ marginLeft: 6, padding: '2px 8px', borderRadius: 999, fontSize: 12, fontWeight: 700, color: corSev(r.sev), backgroundColor: corSev(r.sev) + '1a' }}>{rotuloSev(r.sev)}</span>}
                           </span>
                         ) : <span style={{ color: C.muted }}>sem etapas</span>}
                       </Td>
@@ -474,7 +474,7 @@ function APRFormModal({ companyId, apr, onClose, onSaved }: { companyId: string;
 const thLabel: React.CSSProperties = { display: 'inline-flex', alignItems: 'center' }
 const fieldBlock: React.CSSProperties = { display: 'block' }
 const labelStyle: React.CSSProperties = { display: 'flex', alignItems: 'center', fontSize: 11, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }
-const labelMini: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', fontSize: 10.5, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 2 }
+const labelMini: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', fontSize: 12, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 2 }
 const btnMini: React.CSSProperties = { padding: '4px 10px', borderRadius: 6, border: `1px solid ${C.borderLt}`, backgroundColor: 'white', color: C.espresso, fontSize: 11, fontWeight: 600, cursor: 'pointer' }
 
 function inputStyle() {
