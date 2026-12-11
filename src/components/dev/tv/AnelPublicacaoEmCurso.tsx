@@ -8,28 +8,30 @@ import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { COR } from '@/lib/dev/centralTv'
-import { cabecaEmCurso, medianaPublicacaoMin, previsaoPublicacao, type EmCurso, type EsteiraEstado, type Previsao, type SemaforoEsteira } from '@/lib/dev/esteiraEmCurso'
+import { cabecaEmCurso, loteEmCurso, medianaPublicacaoMin, previsaoPublicacao, type EmCurso, type EsteiraEstado, type LoteEmCurso, type Previsao, type SemaforoEsteira } from '@/lib/dev/esteiraEmCurso'
 
 const ATUALIZA_MS = 30_000
 const REPO_URL = 'https://github.com/psgestaoecapital/erp-psgestao'
 const corSem: Record<SemaforoEsteira, string> = { verde: COR.verde, amarelo: COR.amarelo, vermelho: COR.vermelho }
 
-// anel SVG: raio e perímetro fixos; o preenchimento é a fração do perímetro escondida pelo dashoffset
-const R = 34, LARGURA = 8, PERIM = 2 * Math.PI * R, LADO = (R + LARGURA) * 2
-
-function Anel({ pct, sem }: { pct: number; sem: SemaforoEsteira }) {
+// anel SVG: raio e perímetro parametrizáveis; o preenchimento é a fração do perímetro escondida pelo dashoffset.
+// r=34 → anel da CABEÇA (PR em curso); r=22 → anel compacto do LOTE (várias PRs na rodada).
+function Anel({ pct, sem, r = 34, largura = 8 }: { pct: number; sem: SemaforoEsteira; r?: number; largura?: number }) {
+  const perim = 2 * Math.PI * r
+  const lado = (r + largura) * 2
   const frac = Math.max(0, Math.min(100, pct)) / 100
+  const fonte = r >= 30 ? 'var(--ps-fs-base)' : 'var(--ps-fs-sm)'
   return (
-    <svg width={LADO} height={LADO} viewBox={`0 0 ${LADO} ${LADO}`} role="img" aria-label={`avanço ${pct}%`} style={{ flex: '0 0 auto' }}>
-      <circle cx={LADO / 2} cy={LADO / 2} r={R} fill="none" stroke={COR.borda} strokeWidth={LARGURA} />
+    <svg width={lado} height={lado} viewBox={`0 0 ${lado} ${lado}`} role="img" aria-label={`avanço ${pct}%`} style={{ flex: '0 0 auto' }}>
+      <circle cx={lado / 2} cy={lado / 2} r={r} fill="none" stroke={COR.borda} strokeWidth={largura} />
       <circle
-        cx={LADO / 2} cy={LADO / 2} r={R} fill="none" stroke={corSem[sem]} strokeWidth={LARGURA} strokeLinecap="round"
-        strokeDasharray={PERIM} strokeDashoffset={PERIM * (1 - frac)}
-        transform={`rotate(-90 ${LADO / 2} ${LADO / 2})`}
+        cx={lado / 2} cy={lado / 2} r={r} fill="none" stroke={corSem[sem]} strokeWidth={largura} strokeLinecap="round"
+        strokeDasharray={perim} strokeDashoffset={perim * (1 - frac)}
+        transform={`rotate(-90 ${lado / 2} ${lado / 2})`}
         style={{ transition: 'stroke-dashoffset .6s ease, stroke .3s ease' }}
       />
       <text x="50%" y="50%" dominantBaseline="central" textAnchor="middle"
-        style={{ fontFamily: 'var(--ps-font-title), system-ui, sans-serif', fontSize: 'var(--ps-fs-base)', fontWeight: 800, fill: COR.texto, fontVariantNumeric: 'tabular-nums' }}>
+        style={{ fontFamily: 'var(--ps-font-title), system-ui, sans-serif', fontSize: fonte, fontWeight: 800, fill: COR.texto, fontVariantNumeric: 'tabular-nums' }}>
         {pct}%
       </text>
     </svg>
@@ -61,6 +63,7 @@ async function medianaUltimas24h(): Promise<number | null> {
 
 export function AnelPublicacaoEmCurso() {
   const [curso, setCurso] = useState<EmCurso>(null)
+  const [lote, setLote] = useState<LoteEmCurso>(null)
   const [titulo, setTitulo] = useState<string | null>(null)
   const [previsao, setPrevisao] = useState<Previsao | null>(null)
   const [pronto, setPronto] = useState(false)
@@ -74,9 +77,10 @@ export function AnelPublicacaoEmCurso() {
       .in('estado', ['esperando', 'fora-da-rodada'])
       .limit(200)
     setPronto(true)
-    if (error) { setCurso(null); return }
+    if (error) { setCurso(null); setLote(null); return }
     const c = cabecaEmCurso((data ?? []) as EsteiraEstado[], ordem)
     setCurso(c)
+    setLote(loteEmCurso((data ?? []) as EsteiraEstado[], ordem))
     if (c) {
       const t = await supabase.from('erp_dev_entrega').select('titulo').eq('pr_numero', c.pr.pr_numero).order('ocorrido_em', { ascending: false }).limit(1).maybeSingle()
       setTitulo(!t.error ? ((t.data as { titulo?: string | null } | null)?.titulo ?? null) : null)
@@ -99,7 +103,7 @@ export function AnelPublicacaoEmCurso() {
 
   // Sem publicação em curso (ou ainda carregando) → o anel some; o card fica como "última publicada há".
   if (!pronto || !curso) return null
-  const { pr, progresso, naFila } = curso
+  const { pr, progresso } = curso
   // Acima de 2× a mediana das últimas 24 h, o anel vira âmbar ("demorando mais que o normal") — sem baixar de vermelho.
   const sem: SemaforoEsteira = previsao?.demorando && progresso.sem === 'verde' ? 'amarelo' : progresso.sem
 
@@ -110,6 +114,8 @@ export function AnelPublicacaoEmCurso() {
       data-sem={sem}
       data-restante-min={previsao ? previsao.restanteMin : ''}
       data-demorando={previsao?.demorando ? '1' : '0'}
+      data-lote-qtd={lote ? lote.qtd : ''}
+      data-lote-pct={lote ? lote.pctMedio : ''}
       style={{
         background: COR.superficie,
         border: `2px solid ${corSem[sem]}`,
@@ -146,10 +152,26 @@ export function AnelPublicacaoEmCurso() {
                 : 'concluindo…'}
           </div>
         ) : null}
-        <div style={{ fontSize: 'var(--ps-fs-xs)', color: COR.suave, marginTop: 'var(--ps-space-1)' }}>
-          {naFila > 1 ? `${naFila} PRs na fila nesta rodada` : 'única na fila agora'}
-          {pr.run_url ? <> · <a href={pr.run_url} target="_blank" rel="noreferrer" style={{ color: COR.suave }}>run ↗</a></> : null}
-        </div>
+        {lote ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--ps-space-2)', marginTop: 'var(--ps-space-2)' }}>
+            <Anel pct={lote.pctMedio} sem={lote.sem} r={22} largura={6} />
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: COR.texto }}>
+                {lote.qtd} {lote.qtd === 1 ? 'PR' : 'PRs'} no lote desta rodada
+                {lote.total > lote.qtd ? <span style={{ fontWeight: 400, color: COR.suave }}> · de {lote.total} na fila</span> : null}
+              </div>
+              <div style={{ fontSize: 'var(--ps-fs-xs)', color: COR.suave, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {lote.prs.slice(0, 5).map((n) => `#${n}`).join(' · ')}{lote.prs.length > 5 ? ` +${lote.prs.length - 5}` : ''}
+                {pr.run_url ? <> · <a href={pr.run_url} target="_blank" rel="noreferrer" style={{ color: COR.suave }}>run ↗</a></> : null}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div style={{ fontSize: 'var(--ps-fs-xs)', color: COR.suave, marginTop: 'var(--ps-space-1)' }}>
+            única na fila agora
+            {pr.run_url ? <> · <a href={pr.run_url} target="_blank" rel="noreferrer" style={{ color: COR.suave }}>run ↗</a></> : null}
+          </div>
+        )}
       </div>
     </div>
   )
