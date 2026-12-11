@@ -147,6 +147,9 @@ export default function MeioAmbientePage() {
             <Link href="/dashboard/ehs" style={{ padding: '10px 14px', borderRadius: 8, border: `1px solid ${C.borderLt}`, backgroundColor: 'white', color: C.espresso, fontSize: 13, fontWeight: 600, textDecoration: 'none' }}>
               ← Voltar
             </Link>
+            <Link href="/dashboard/ehs/meio-ambiente/monitoramentos" style={{ padding: '10px 14px', borderRadius: 8, border: `1px solid ${C.borderLt}`, backgroundColor: 'white', color: C.espresso, fontSize: 13, fontWeight: 600, textDecoration: 'none' }}>
+              Monitoramentos →
+            </Link>
             <Link href="/dashboard/ehs/meio-ambiente/licencas" style={{ padding: '10px 14px', borderRadius: 8, border: `1px solid ${C.borderLt}`, backgroundColor: 'white', color: C.espresso, fontSize: 13, fontWeight: 600, textDecoration: 'none' }}>
               Licenças ambientais →
             </Link>
