@@ -40,6 +40,8 @@ BEGIN
     RETURN jsonb_build_object('habilitado', true, 'pode', false, 'motivo', 'limite diário da clínica atingido', 'consumo_hoje', v_cons, 'limite', v_lim); END IF;
   RETURN jsonb_build_object('habilitado', true, 'pode', true, 'consumo_hoje', v_cons, 'limite', v_lim);
 END $function$;
+REVOKE ALL ON FUNCTION public.fn_ia_empresa_pode_gastar(uuid, text, numeric) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_ia_empresa_pode_gastar(uuid, text, numeric) TO authenticated, service_role;
 
 -- Consumo de IA por empresa e feature no mês (base da cobrança na assinatura). Só administrador PS.
 CREATE OR REPLACE FUNCTION public.fn_ia_consumo_cliente_mes(p_mes date DEFAULT date_trunc('month', current_date)::date)
