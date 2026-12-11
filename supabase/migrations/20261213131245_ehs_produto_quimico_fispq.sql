@@ -229,7 +229,7 @@ FROM (VALUES
   ('ehs.quimico.observacoes', '/dashboard/ehs/produtos-quimicos', 'Observações',
    'Qualquer informação extra relevante sobre o produto ou seu armazenamento.',
    'Guarda detalhes que não cabem nos outros campos.',
-   'Incompatível com ácidos — armazenar separado.', NULL, 'ehs', 13)
+   'Incompatível com ácidos — armazenar separado.', 'Usar o campo para o que já tem campo próprio (classe de perigo, frases H/P, local) — a informação fica fora dos filtros.', 'ehs', 13)
 ) AS v(chave, rota, rotulo, o_que_preencher, para_que_serve, exemplo, erro_comum, vertical, ordem)
 WHERE NOT EXISTS (SELECT 1 FROM public.erp_ajuda_campo a WHERE a.chave = v.chave);
 
