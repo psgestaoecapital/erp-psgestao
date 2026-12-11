@@ -56,10 +56,21 @@ const rotuloStatusAutor = (m: { status: string; resposta_aprovada: boolean }) =>
 type BucketMelhoria = 'precisa_voce' | 'aguardando' | 'concluidas'
 // A aba da Central. 'todos' (padrão) mostra tudo — o quadro nunca abre vazio quando há chamados; as demais filtram por bucket.
 type AbaMelhoria = 'todos' | BucketMelhoria
-const bucketMelhoria = (m: { status: string; resposta: string | null; confirmado_pelo_autor: boolean }, souAutor = true): BucketMelhoria => {
+// #11480 · o AUTOR precisa confirmar/reabrir — MESMA condição do botão "Confirmar resolução" (ver aguardaConfirmacao no
+// render) e da coluna "Aguardando usuário" do quadro: a entrega está pronta para ele, seja porque a resposta foi
+// aprovada e enviada (resposta_aprovada), seja porque o chamado foi alçado por PR publicada (aguardando_usuario, sem
+// rascunho aprovado) — etapas SEPARADAS (kanban.ts). Só vale para o AUTOR; o colega apenas acompanha.
+const autorPrecisaConfirmar = (
+  m: { status: string; resposta_aprovada: boolean; aguardando_usuario: boolean; confirmado_pelo_autor: boolean },
+  souAutor: boolean,
+): boolean =>
+  souAutor && !m.confirmado_pelo_autor && !STATUS_TERMINAL.includes(m.status) && (m.resposta_aprovada || m.aguardando_usuario)
+const bucketMelhoria = (m: { status: string; resposta_aprovada: boolean; aguardando_usuario: boolean; confirmado_pelo_autor: boolean }, souAutor = true): BucketMelhoria => {
   if (STATUS_TERMINAL.includes(m.status)) return 'concluidas'
-  // resposta aprovada chegou, falta confirmar — só "precisa de VOCÊ" se você é o autor (o colega acompanha)
-  if (souAutor && m.resposta && m.resposta.trim() && !m.confirmado_pelo_autor) return 'precisa_voce'
+  // "precisa de VOCÊ" = o autor precisa confirmar/reabrir — MESMA condição do botão (autorPrecisaConfirmar), para a aba
+  // ⭐ contar EXATAMENTE os chamados com ação do autor. Inclui aguardando_usuario com resposta_aprovada=false (alçados
+  // por PR publicada): antes exigia texto de resposta e esses caíam em "aguardando", deixando a aba ⭐ em 0 (#11480).
+  if (autorPrecisaConfirmar(m, souAutor)) return 'precisa_voce'
   return 'aguardando'
 }
 
@@ -469,7 +480,7 @@ function Inner() {
           {lista.map((m) => {
             // #11480 · o AUTOR precisa confirmar quando o chamado AGUARDA O USUÁRIO: resposta aprovada (fluxo do
             // operador) OU aguardando_usuario (alçado por PR publicada, sem rascunho aprovado). Etapas distintas (kanban.ts).
-            const aguardaConfirmacao = m.user_id === userId && !m.confirmado_pelo_autor && !STATUS_TERMINAL.includes(m.status) && (m.resposta_aprovada || m.aguardando_usuario)
+            const aguardaConfirmacao = autorPrecisaConfirmar(m, m.user_id === userId)
             // o operador que é o próprio autor aprova o rascunho pendente E confirma num passo só (card combinado abaixo)
             const operadorAprovaEConfirma = aguardaConfirmacao && ehSuporte && !!m.resposta && !m.resposta_aprovada
             return (
