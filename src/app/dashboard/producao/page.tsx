@@ -518,7 +518,7 @@ function ProducaoPageInner() {
     if (sel && jobMovido?.cliente_id && jobMovido.tipo) {
       const { data: pc } = await supabase.rpc('fn_pm_job_previa_contratado', { p_company_id: sel, p_cliente_id: jobMovido.cliente_id, p_tipo: jobMovido.tipo, p_servico_id: null })
       const rc = pc as { estouraria?: boolean; mensagem?: string } | null
-      if (rc?.estouraria) setToast(`Job movido para ${estagioCfg(novo).l}. ⚠️ ${rc.mensagem ?? 'Este job ultrapassa o contratado do item no período.'} O job seguiu mesmo assim.`)
+      if (rc?.estouraria) setToast(`Job movido para ${estagioCfg(novo).l}. ${rc.mensagem ?? 'Este job ultrapassa o contratado do item no período.'} O job seguiu mesmo assim.`)
     }
     loadAll()
   }
@@ -721,7 +721,7 @@ function ProducaoPageInner() {
           <Field label="Observações" v={form.observacoes} on={(v) => setForm({ ...form, observacoes: v })} multiline />
           {form.contrato_id ? (
             <p style={hintBox}>
-              💡 Este cliente está vinculado a um contrato recorrente da Gestão Empresarial. As cobranças são geradas pelo motor da GE — a P&M não duplica financeiro.
+              Este cliente está vinculado a um contrato recorrente da Gestão Empresarial. As cobranças são geradas pelo motor da GE — a P&M não duplica financeiro.
             </p>
           ) : null}
           {editId ? (
@@ -733,7 +733,7 @@ function ProducaoPageInner() {
               <MarcaDoCliente clienteId={editId} />
             </details>
           ) : (
-            <p style={hintBox}>💡 Salve o cliente para liberar a aba <b>Marca</b> (kit da marca: tom de voz, cores, fontes, termos e exemplos).</p>
+            <p style={hintBox}>Salve o cliente para liberar a aba <b>Marca</b> (kit da marca: tom de voz, cores, fontes, termos e exemplos).</p>
           )}
           {editId ? (
             <details style={{ marginTop: 12, border: `1px solid ${BORDA}`, borderRadius: 10, padding: '10px 12px', background: OFFWHITE }}>
@@ -910,7 +910,7 @@ function ProducaoPageInner() {
           )}
           {(form.valor_job && form.percentual_comissao) ? (
             <p style={hintBox}>
-              💰 Comissão calculada (preview): <b>{brl(Number(form.valor_job) * Number(form.percentual_comissao) / 100)}</b>.
+              Comissão calculada (preview): <b>{brl(Number(form.valor_job) * Number(form.percentual_comissao) / 100)}</b>.
               Quando o job for marcado como <b>publicado</b>, a comissão será lançada em <b>Contas a Pagar</b> da GE (em PR futuro — sem gravação automática nesta versão).
             </p>
           ) : null}
@@ -1754,7 +1754,7 @@ function ClientesTabela({
                     <Td>{c.contato_principal || '—'}<br /><span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>{c.email}</span></Td>
                     <Td>{c.segmento || '—'}</Td>
                     <Td align="right">{c.fee_mensal > 0 ? brl(c.fee_mensal) : '—'}</Td>
-                    <Td>{ct ? <span style={contratoChip}>📜 {ct.numero ?? ct.id.slice(0, 8)}</span> : '—'}</Td>
+                    <Td>{ct ? <span style={contratoChip}>{ct.numero ?? ct.id.slice(0, 8)}</span> : '—'}</Td>
                     <Td align="center">
                       <span style={{ ...statusChip, ...(c.status === 'ativo' ? statusOk : c.status === 'prospect' ? statusPend : statusOff) }}>
                         {c.status}
