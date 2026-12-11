@@ -479,8 +479,11 @@ function CelulaModal({
           {linha.nome_completo}
         </p>
         <h2 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 22, fontWeight: 400, margin: '4px 0 12px' }}>{celula.tipo_nome}</h2>
-        <div style={{ padding: '8px 14px', borderRadius: 999, fontSize: 13, fontWeight: 600, backgroundColor: d.bg, color: d.fg, display: 'inline-block', marginBottom: 12 }}>
-          {d.emoji} {d.label}
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginBottom: 12 }}>
+          <span style={{ padding: '8px 14px', borderRadius: 999, fontSize: 13, fontWeight: 600, backgroundColor: d.bg, color: d.fg, display: 'inline-block' }}>
+            {d.emoji} {d.label}
+          </span>
+          <AjudaCampo chave="ehs.matriz.status_celula" />
         </div>
         <div style={{ fontSize: 13, color: C.ink, lineHeight: 1.6 }}>
           {isNaoSeAplica ? (
@@ -532,16 +535,20 @@ function CelulaModal({
             ) : (
               <>
                 {isNaoEmitido && (
-                  <button
-                    onClick={() => setMostrandoMotivo(true)}
-                    style={{ ...btnSecModal(), borderColor: C.neutral, color: C.neutral }}
-                  >
-                    🚫 Não se aplica
-                  </button>
+                  <>
+                    <button
+                      onClick={() => setMostrandoMotivo(true)}
+                      style={{ ...btnSecModal(), borderColor: C.neutral, color: C.neutral }}
+                    >
+                      🚫 Não se aplica
+                    </button>
+                    <AjudaCampo chave="ehs.matriz.acao_nao_se_aplica" />
+                  </>
                 )}
                 <button onClick={onSubstituir} style={btnPrimModal()}>
                   {celula.documento_id ? 'Substituir' : '📤 Fazer upload'}
                 </button>
+                <AjudaCampo chave="ehs.matriz.acao_upload" />
               </>
             )}
             <Link href={`/dashboard/ehs/funcionarios/${linha.funcionario_id}`} style={{ ...btnSecModal(), textDecoration: 'none' }}>
