@@ -1317,17 +1317,17 @@ function ReuniaoModal({ lead, empresa, uid, reuniaoChave, onClose, onSaved, setT
           <h2 style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, margin: 0 }}><Calendar size={18} aria-hidden /> Agendar reunião</h2>
           <button onClick={onClose} style={btnSec}>Fechar</button>
         </div>
-        <label style={lbl}>Título<input style={inp} value={titulo} onChange={(e) => setTitulo(e.target.value)} /></label>
+        <label style={lbl}>Título<AjudaCampo chave="pm.agenda.evento_titulo" /><input style={inp} value={titulo} onChange={(e) => setTitulo(e.target.value)} /></label>
         <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr 1fr', gap: 10 }}>
-          <label style={lbl}>Data<input type="date" style={inp} value={data} onChange={(e) => setData(e.target.value)} /></label>
-          <label style={lbl}>Início<input type="time" style={inp} value={hIni} onChange={(e) => setHIni(e.target.value)} /></label>
-          <label style={lbl}>Fim<input type="time" style={inp} value={hFim} onChange={(e) => setHFim(e.target.value)} /></label>
+          <label style={lbl}>Data<AjudaCampo chave="pm.agenda.evento_data" /><input type="date" style={inp} value={data} onChange={(e) => setData(e.target.value)} /></label>
+          <label style={lbl}>Início<AjudaCampo chave="pm.agenda.evento_inicio" /><input type="time" style={inp} value={hIni} onChange={(e) => setHIni(e.target.value)} /></label>
+          <label style={lbl}>Fim<AjudaCampo chave="pm.agenda.evento_fim" /><input type="time" style={inp} value={hFim} onChange={(e) => setHFim(e.target.value)} /></label>
         </div>
-        <label style={lbl}>Local (endereço, sala ou &quot;Online&quot;)<input style={inp} value={local} onChange={(e) => setLocal(e.target.value)} placeholder="Online / Sala 2 / Rua X" /></label>
-        <label style={lbl}>Link da reunião (Meet/Zoom/Teams — opcional)
+        <label style={lbl}>Local (endereço, sala ou &quot;Online&quot;)<AjudaCampo chave="pm.agenda.evento_local" /><input style={inp} value={local} onChange={(e) => setLocal(e.target.value)} placeholder="Online / Sala 2 / Rua X" /></label>
+        <label style={lbl}>Link da reunião (Meet/Zoom/Teams — opcional)<AjudaCampo chave="pm.agenda.evento_link" />
           <input style={{ ...inp, borderColor: linkOk ? BORDA : RED }} value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://meet.google.com/..." />
         </label>
-        <label style={lbl}>Observação<input style={inp} value={obs} onChange={(e) => setObs(e.target.value)} /></label>
+        <label style={lbl}>Observação<AjudaCampo chave="pm.agenda.evento_obs" /><input style={inp} value={obs} onChange={(e) => setObs(e.target.value)} /></label>
         {erro && <div style={{ background: RED_TINT, color: RED, padding: '7px 10px', borderRadius: 6, fontSize: 'var(--ps-fs-xs, 12px)', marginTop: 8 }}>{erro}</div>}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
           <button onClick={onClose} style={btnGhost}>Cancelar</button>
