@@ -388,9 +388,9 @@ function LinhaLote({ r, companyId, ncmSugerido, onSaved, onErro }: { r: Row; com
             <option value="">—</option>{TIPOS.map((t) => <option key={t.v} value={t.v}>{t.lbl}</option>)}
           </select>
         </Campo>
-        <Campo label="placa" w={100}><input value={f.placa} onChange={(e) => setF({ ...f, placa: e.target.value.toUpperCase() })} placeholder="ABC1D23" style={{ ...inp, ...hi('placa') }} /></Campo>
-        <Campo label="Renavam" w={120}><input value={f.renavam} onChange={(e) => setF({ ...f, renavam: e.target.value.replace(/\D/g, '') })} placeholder="00000000000" style={{ ...inp, ...hi('renavam') }} /></Campo>
-        <Campo label="chassi" w={180}><input value={f.chassi} onChange={(e) => setF({ ...f, chassi: e.target.value.toUpperCase() })} placeholder="chassi" style={{ ...inp, ...hi('chassi') }} /></Campo>
+        <Campo label="placa" w={100}><span style={{ display: 'inline-flex', alignItems: 'center' }}><input value={f.placa} onChange={(e) => setF({ ...f, placa: e.target.value.toUpperCase() })} placeholder="ABC1D23" style={{ ...inp, ...hi('placa') }} /><AjudaCampo chave="revenda.completar.placa" /></span></Campo>
+        <Campo label="Renavam" w={120}><span style={{ display: 'inline-flex', alignItems: 'center' }}><input value={f.renavam} onChange={(e) => setF({ ...f, renavam: e.target.value.replace(/\D/g, '') })} placeholder="00000000000" style={{ ...inp, ...hi('renavam') }} /><AjudaCampo chave="revenda.completar.renavam" /></span></Campo>
+        <Campo label="chassi" w={180}><span style={{ display: 'inline-flex', alignItems: 'center' }}><input value={f.chassi} onChange={(e) => setF({ ...f, chassi: e.target.value.toUpperCase() })} placeholder="chassi" style={{ ...inp, ...hi('chassi') }} /><AjudaCampo chave="revenda.completar.chassi" /></span></Campo>
         <Campo label="cor" w={100}><input value={f.cor} onChange={(e) => setF({ ...f, cor: e.target.value })} placeholder="cor" style={{ ...inp, ...hi('cor') }} /></Campo>
         <Campo label="portas" w={70}><input value={f.portas} onChange={(e) => setF({ ...f, portas: e.target.value.replace(/\D/g, '') })} placeholder="4" style={inp} /></Campo>
         {/* B2 · NCM (classificação fiscal) — a fn_veic_ncm_sugerido sugere pelo tipo/combustível/cilindradas; a pessoa aplica */}
