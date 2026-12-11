@@ -176,6 +176,10 @@ export default function LeadsPage() {
   // RD-106: exclusão por MODAL com motivo (nada de window.prompt).
   const [excluirAlvo, setExcluirAlvo] = useState<Lead | null>(null)
   const [motivoExcl, setMotivoExcl] = useState('')
+  // RD-106: Ganho/Perda por modal do kit (sem window.confirm/prompt).
+  const [ganharAlvo, setGanharAlvo] = useState<Lead | null>(null)
+  const [perderAlvo, setPerderAlvo] = useState<Lead | null>(null)
+  const [motivoPerda, setMotivoPerda] = useState('')
   const [cfgOpen, setCfgOpen] = useState(false)
   const [origemCfgOpen, setOrigemCfgOpen] = useState(false)
   const [formPublicoOpen, setFormPublicoOpen] = useState(false)
@@ -421,21 +425,31 @@ export default function LeadsPage() {
     setLeads((arr) => arr.map((x) => (x.id === l.id ? { ...x, etapa } : x)))   // otimista
     setToast(`Movido para ${etapaCfg(etapa).rotulo}.`)
   }
-  async function ganhar(l: Lead) {
-    if (!confirm(`Marcar "${l.nome}" como GANHO?\nCria o cliente na agência e usa a proposta já feita no lead (ou GERA uma, se não houver).`)) return
+  // RD-106: abre o modal de confirmação (sem window.confirm); o ganho real é confirmarGanhar().
+  function ganhar(l: Lead) { if (!busy) setGanharAlvo(l) }
+  async function confirmarGanhar() {
+    const l = ganharAlvo
+    if (!l || busy) return
     setBusy(true)
     const { data, error } = await supabase.rpc('fn_agency_lead_ganhar', { p_lead_id: l.id })
     setBusy(false)
     const j = data as { ok?: boolean; erro?: string } | null
     if (error || !j?.ok) { setToast(erroAmigavel(error, 'Não foi possível concluir a ação. Tente de novo.')); return }
+    setGanharAlvo(null)
     setToast('GANHOU → proposta pronta.'); void carregar()
     setTimeout(() => router.push('/dashboard/pm/propostas'), 700)
   }
-  async function perder(l: Lead) {
-    const motivo = prompt('Motivo da perda (obrigatório):', '')
-    if (motivo === null) return
-    if (!motivo.trim()) { setToast('Informe o motivo da perda.'); return }
-    await supabase.from('agency_leads').update({ etapa: perdaChave, motivo_perda: motivo.trim(), atualizado_em: new Date().toISOString() }).eq('id', l.id)
+  // RD-106: abre o modal (sem window.prompt); a perda real, com o motivo, é confirmarPerder().
+  function perder(l: Lead) { if (!busy) { setMotivoPerda(''); setPerderAlvo(l) } }
+  async function confirmarPerder() {
+    const l = perderAlvo
+    if (!l || busy) return
+    if (!motivoPerda.trim()) { setToast('Informe o motivo da perda.'); return }
+    setBusy(true)
+    const { error } = await supabase.from('agency_leads').update({ etapa: perdaChave, motivo_perda: motivoPerda.trim(), atualizado_em: new Date().toISOString() }).eq('id', l.id)
+    setBusy(false)
+    if (error) { setToast(erroAmigavel(error, 'Não foi possível concluir a ação. Tente de novo.')); return }
+    setPerderAlvo(null); setMotivoPerda('')
     setToast('Marcado como PERDIDO.'); void carregar()
   }
   // Converter: liga/cria um cadastro GE (erp_clientes) → erp_cliente_id (não cliente_id/FK agency) e vai às Propostas.
@@ -919,6 +933,48 @@ export default function LeadsPage() {
           <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>Fica registrado na auditoria (quem, quando e por quê).</span>
         </label>
       </Modal>
+      <Modal
+        open={!!ganharAlvo}
+        onClose={() => setGanharAlvo(null)}
+        title={`Marcar "${ganharAlvo?.empresa || ganharAlvo?.nome || ''}" como GANHO?`}
+        subtitle="Cria o cliente na agência e leva a proposta às Propostas."
+        footer={<>
+          <button disabled={busy} onClick={() => setGanharAlvo(null)} style={btnGhost}>Cancelar</button>
+          <button disabled={busy} onClick={() => void confirmarGanhar()} style={btnPri} data-testid="lead-ganhar-confirmar">Marcar como ganho</button>
+        </>}
+      >
+        <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, margin: 0, lineHeight: 1.5 }}>
+          O cliente é criado na agência e a proposta já feita no lead é usada (ou uma é gerada, se não houver). Em seguida você vai para as Propostas.
+        </p>
+      </Modal>
+
+      <Modal
+        open={!!perderAlvo}
+        onClose={() => setPerderAlvo(null)}
+        title={`Marcar "${perderAlvo?.empresa || perderAlvo?.nome || ''}" como PERDIDO?`}
+        subtitle="O lead vai para a etapa de perda com o motivo registrado."
+        footer={<>
+          <button disabled={busy} onClick={() => setPerderAlvo(null)} style={btnGhost}>Cancelar</button>
+          <button disabled={busy || !motivoPerda.trim()} onClick={() => void confirmarPerder()} style={{ ...btnPri, background: RED }} data-testid="lead-perder-confirmar">Marcar como perdido</button>
+        </>}
+      >
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 600 }}>
+            Motivo da perda (obrigatório)<AjudaCampo chave="pm.leads.motivo_perda" />
+          </span>
+          <textarea
+            value={motivoPerda}
+            onChange={(e) => setMotivoPerda(e.target.value)}
+            rows={3}
+            autoFocus
+            placeholder="Ex.: preço acima do orçamento, escolheu outra agência, projeto cancelado…"
+            style={{ ...inp, resize: 'vertical', minHeight: 72 }}
+            data-testid="lead-perder-motivo"
+          />
+          <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>Fica registrado para análise do funil (por que os leads se perdem).</span>
+        </label>
+      </Modal>
+
       <FormularioPublicoLeadModal open={formPublicoOpen} onClose={() => setFormPublicoOpen(false)} companyId={empresa} />
 
       {toast && <div style={toastStyle}>{toast}</div>}
