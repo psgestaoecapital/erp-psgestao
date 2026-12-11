@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useEmpresaSelecionada } from '@/hooks/useEmpresaSelecionada'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 
 type Prop = { id: string; nome: string; tipo_operacao: string; cidade: string | null; uf: string | null }
 type Area = { id: string; nome: string; tipo: string; area_ha: number | null; arrendada_para: string | null }
@@ -56,25 +57,42 @@ export default function Propriedades() {
   )
 
   const inp = 'w-full rounded-xl border border-[#E7DECF] bg-white p-2 text-sm text-[#3D2314]'
+  const lbl = 'block text-xs font-semibold text-[#3D2314]/60'
+  const lblTxt = 'inline-flex items-center gap-1 mb-1'
   return (
     <div className="min-h-screen bg-[#FAF7F2] p-4 space-y-4">
       <h1 className="text-xl font-bold text-[#3D2314]">Propriedades &amp; Áreas</h1>
 
       <section className="rounded-2xl bg-white p-4 border border-[#E7DECF] space-y-2">
         <h2 className="text-sm font-semibold text-[#3D2314]">Nova propriedade</h2>
-        <input className={inp} placeholder="Nome (ex.: Fazenda Umuarama)" value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} />
-        <select className={inp} value={form.tipo_operacao} onChange={(e) => setForm({ ...form, tipo_operacao: e.target.value })}>
-          <option value="cria">Cria</option>
-          <option value="recria">Recria</option>
-          <option value="engorda">Engorda</option>
-          <option value="semiconfinamento">Semiconfinamento</option>
-          <option value="confinamento">Confinamento</option>
-          <option value="ciclo_completo">Ciclo completo</option>
-        </select>
+        <label className={lbl}>
+          <span className={lblTxt}>Nome <AjudaCampo chave="agro.propriedades.nome" /></span>
+          <input className={inp} placeholder="Nome (ex.: Fazenda Umuarama)" value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} />
+        </label>
+        <label className={lbl}>
+          <span className={lblTxt}>Tipo de operação <AjudaCampo chave="agro.propriedades.tipo_operacao" /></span>
+          <select className={inp} value={form.tipo_operacao} onChange={(e) => setForm({ ...form, tipo_operacao: e.target.value })}>
+            <option value="cria">Cria</option>
+            <option value="recria">Recria</option>
+            <option value="engorda">Engorda</option>
+            <option value="semiconfinamento">Semiconfinamento</option>
+            <option value="confinamento">Confinamento</option>
+            <option value="ciclo_completo">Ciclo completo</option>
+          </select>
+        </label>
         <div className="grid grid-cols-3 gap-2">
-          <input className={inp} placeholder="Cidade" value={form.cidade} onChange={(e) => setForm({ ...form, cidade: e.target.value })} />
-          <input className={inp} placeholder="UF" value={form.uf} onChange={(e) => setForm({ ...form, uf: e.target.value })} />
-          <input className={inp} placeholder="Área (ha)" value={form.area_total_ha} onChange={(e) => setForm({ ...form, area_total_ha: e.target.value })} />
+          <label className={lbl}>
+            <span className={lblTxt}>Cidade <AjudaCampo chave="agro.propriedades.cidade" /></span>
+            <input className={inp} placeholder="Cidade" value={form.cidade} onChange={(e) => setForm({ ...form, cidade: e.target.value })} />
+          </label>
+          <label className={lbl}>
+            <span className={lblTxt}>UF <AjudaCampo chave="agro.propriedades.uf" /></span>
+            <input className={inp} placeholder="UF" value={form.uf} onChange={(e) => setForm({ ...form, uf: e.target.value })} />
+          </label>
+          <label className={lbl}>
+            <span className={lblTxt}>Área (ha) <AjudaCampo chave="agro.propriedades.area_total_ha" /></span>
+            <input className={inp} placeholder="Área (ha)" value={form.area_total_ha} onChange={(e) => setForm({ ...form, area_total_ha: e.target.value })} />
+          </label>
         </div>
         <button onClick={salvarProp} className="w-full rounded-xl bg-[#3D2314] text-white p-2 font-semibold">CRIAR propriedade</button>
       </section>
