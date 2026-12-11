@@ -8,6 +8,7 @@ import {
   ATUALIZA_MS, JANELA_PUB_PADRAO, LIMIARES_PADRAO, META_ESSENCIAIS, empilhar, lerLimiares, mostradoresPiscando, rotuloEixo,
   TV_3_COLUNAS_PX, alertasTv, textoMergeAutorizado, textoPrazo, tomAbertas, tomCronometro, tomEstado, type EventoFeed, type Publicacoes, type Prazo, type Topo,
 } from '../../src/lib/dev/centralTv'
+import { loteEmCurso, LOTE_MAX_PADRAO, type EsteiraEstado as EsteiraEstadoEmCurso } from '../../src/lib/dev/esteiraEmCurso'
 
 let falhas = 0
 const ok = (c: boolean, m: string) => { if (!c) { falhas++; console.error('✗', m) } else console.log('✓', m) }
@@ -44,7 +45,7 @@ ok(/STABLE/.test(mig), 'função STABLE')
 // (4) "?" (RD-95)
 const tv = readdirSync('src/components/dev/tv').filter((f) => f.endsWith('.tsx')).map((f) => readFileSync(`src/components/dev/tv/${f}`, 'utf8')).join('\n')
 const chaves = [...new Set([...tv.matchAll(/(?:chave|ajuda|ajudaChave)="(dev\.tv\.[a-z_.]+)"/g)].map((m) => m[1]))]
-const semeadas = (() => { try { return readdirSync('supabase/migrations').filter((f) => /dev_central_tv/.test(f)).map((f) => readFileSync(`supabase/migrations/${f}`, 'utf8')).join('\n') } catch { return mig } })()
+const semeadas = (() => { try { return readdirSync('supabase/migrations').filter((f) => /dev_central_tv|dev_tv_/.test(f)).map((f) => readFileSync(`supabase/migrations/${f}`, 'utf8')).join('\n') } catch { return mig } })()
 ok(chaves.length >= 17, `${chaves.length} chaves de ajuda dev.tv.* na tela`)
 for (const c of chaves) ok(semeadas.includes(`'${c}'`), `chave ${c} semeada em erp_ajuda_campo`)
 
@@ -91,5 +92,26 @@ const fluxo = readFileSync('src/components/dev/FluxoVivo.tsx', 'utf8')
 ok(!/Constru[ií]do|Auditado|gold buttons/.test(pagina.replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace(/\/\/.*$/gm, '')), 'saíram "Construído (estimado)" e "Auditado (gold buttons)" da Central')
 ok(!/Notas das telas|fn_codes_qualidade_vertical/.test(fluxo), 'saiu o cartão de Notas PDCA do Fluxo ao vivo')
 ok(!/Publicadas: <b>|merges_24h\} publicadas/.test(fluxo), 'sem contagem repetida de publicadas fora do painel Ao vivo')
+
+// (8) Relógio da publicação em curso — fatia 3 · anel do LOTE (CEO 10/12). Regras puras, sem rede.
+const est = (pr_numero: number, estado: string, motivo: string | null = null): EsteiraEstadoEmCurso =>
+  ({ pr_numero, via: null, estado, motivo, tem_migration: false, run_url: null })
+ok(loteEmCurso([est(10, 'esperando')], null) === null, 'lote: uma só PR na fila → null (basta o anel da cabeça)')
+ok(loteEmCurso([est(10, 'esperando'), est(11, 'fora-da-rodada')], null) === null, 'lote: "fora-da-rodada" não conta; sobra 1 → null')
+const lote3 = loteEmCurso([est(13, 'esperando'), est(11, 'esperando'), est(12, 'esperando')], null)
+ok(lote3?.qtd === 3 && lote3?.total === 3 && lote3?.prs.join(',') === '11,12,13', 'lote: 3 PRs esperando; sem ordem da rodada, ordena por nº')
+ok(lote3?.sem === 'amarelo' && (lote3?.pctMedio ?? 0) > 0 && (lote3?.pctMedio ?? 100) <= 99, 'lote: avanço médio entre 1 e 99 %, âmbar com todas esperando a vez')
+const loteOrd = loteEmCurso([est(13, 'esperando'), est(11, 'esperando'), est(12, 'esperando')], [12, 13, 11])
+ok(loteOrd?.prs.join(',') === '12,13,11', 'lote: com ordem real da rodada, respeita a ordem (erp_esteira_fila_ordem)')
+const loteVerm = loteEmCurso([est(20, 'esperando'), est(21, 'esperando', 'conflito com a main')], null)
+ok(loteVerm?.sem === 'vermelho', 'lote: alguma PR travada (vermelho) → o lote fica vermelho')
+// RD-38: o anel do lote mostra só as próximas da rodada (até LOTE_MAX), nunca o backlog inteiro.
+const backlog = Array.from({ length: 9 }, (_, i) => est(100 + i, 'esperando'))
+const loteCap = loteEmCurso(backlog, null)
+ok(loteCap?.qtd === LOTE_MAX_PADRAO && loteCap?.total === 9 && loteCap?.prs.length === LOTE_MAX_PADRAO, 'lote: 9 esperando → mostra só as 6 da rodada (qtd=LOTE_MAX) e guarda total=9')
+ok(loteEmCurso(backlog, null, 3)?.qtd === 3, 'lote: teto configurável (maxLote) limita o lote da rodada')
+const anelEmCurso = readFileSync('src/components/dev/tv/AnelPublicacaoEmCurso.tsx', 'utf8')
+ok(anelEmCurso.includes('loteEmCurso') && /data-lote-qtd=/.test(anelEmCurso) && /no lote desta rodada/.test(anelEmCurso) && /de \{?lote\.total\}? na fila/.test(anelEmCurso), 'anel do lote renderizado quando há várias PRs na rodada (data-lote-qtd + total na fila)')
+ok(!/#[0-9a-fA-F]{3,8}\b/.test(anelEmCurso.replace(/#\{?[a-z.]+\.pr_numero\}?/g, '').replace(/`#\$\{[^}]+\}`/g, '').replace(/#\$\{[^}]+\}/g, '')), 'anel em curso sem cor hex solta (só var(--ps-*))')
 
 if (falhas) { console.error(`\n${falhas} falha(s)`); process.exit(1) }

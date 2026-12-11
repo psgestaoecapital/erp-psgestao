@@ -177,7 +177,7 @@ export default function ManejoPastoPage() {
           <>
             {/* ── TAXA DE LOTAÇÃO GERAL ── */}
             <section style={{ background: '#fff', border: `1px solid ${LINE}`, borderRadius: 14, padding: 16 }}>
-              <div style={{ fontSize: 11, color: ESP60, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 8 }}>Taxa de lotação geral</div>
+              <div style={{ fontSize: 11, color: ESP60, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 4 }}>Taxa de lotação geral <AjudaCampo chave="agro.pasto.taxa_lotacao" /></div>
               <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
                 <span style={{ fontSize: 30, fontWeight: 800, color: SEM[semGeral].cor }}>{lg?.ua_por_ha ?? '—'} <span style={{ fontSize: 14, color: ESP60 }}>UA/ha</span></span>
                 <span style={{ fontSize: 16, fontWeight: 700, color: ESP }}>{lg?.pct ?? '—'}% da capacidade</span>

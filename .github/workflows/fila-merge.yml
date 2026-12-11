@@ -177,3 +177,12 @@ jobs:
           FILA_REDISPARO_ARQ: /tmp/fila-redisparo
           RODADA_RESULTADO: ${{ steps.rodada.outcome }}
         run: scripts/merge/fila-redisparo.sh
+      # Eng. Chefe 10/12: o schedule do bandeja-socios quase não é entregue; a fila (que acorda por evento) o dispara,
+      # no máximo 1 a cada 10 min — PR sensível nova aparece na bandeja e o OK do sócio vira `ceo-aprovado` rápido.
+      - name: Acordar a bandeja dos sócios
+        if: always()
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ secrets.FILA_MERGE_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: scripts/merge/bandeja-acordar.sh

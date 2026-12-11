@@ -49,7 +49,7 @@ type Cliente = {
   id: string; nome: string; nome_fantasia: string; cnpj_cpf: string
   email: string; telefone: string; contato_principal: string; segmento: string
   fee_mensal: number; tipo_contrato: string; status: string; observacoes: string
-  contrato_id: string | null; responsavel_id: string | null
+  contrato_id: string | null; responsavel_id: string | null; grupo_id: string | null
 }
 type Job = {
   id: string; numero: string; titulo: string; tipo: string; status: string
@@ -152,6 +152,7 @@ function ProducaoPageInner() {
   const [jobs, setJobs] = useState<Job[]>([])
   const [timesheets, setTimesheets] = useState<Timesheet[]>([])
   const [contratos, setContratos] = useState<ContratoOpt[]>([])
+  const [grupos, setGrupos] = useState<Array<{ id: string; nome: string }>>([])   // grupos/segmentação da carteira (tela 17 · req 01cb4f46)
   // Fees ativos (agency_contratos) p/ o aviso "job de fee nasce do planejamento" (Z1 · tela 113)
   const [fees, setFees] = useState<Array<{ id: string; cliente_id: string | null; label: string }>>([])
   const [servicos, setServicos] = useState<ServicoOpt[]>([])   // catálogo p/ irrigar o job (horas/responsável/valor)
@@ -263,7 +264,7 @@ function ProducaoPageInner() {
     const prox = new Date(now.getFullYear(), now.getMonth() + 1, 1)
     const inicioProxMes = `${prox.getFullYear()}-${String(prox.getMonth() + 1).padStart(2, '0')}-01`
 
-    const [cl, jb, ts, tsMes, us, at, ct, sv, ac, clAtivos, bi] = await Promise.all([
+    const [cl, jb, ts, tsMes, us, at, ct, sv, ac, clAtivos, bi, gr] = await Promise.all([
       supabase.from('agency_clientes').select('*').eq('company_id', sel).is('excluido_em', null).order('nome'),
       supabase.from('agency_jobs').select('*').eq('company_id', sel).is('excluido_em', null).order('created_at', { ascending: false }),
       supabase.from('agency_timesheet').select('id, company_id, job_id, tarefa_id, user_id, data, horas, descricao, tipo_atividade, aprovado, aprovado_por, created_at, inicio_em, fim_em, etapa_tipo, cliente_id').eq('company_id', sel).is('excluido_em', null).order('data', { ascending: false }),
@@ -280,7 +281,10 @@ function ProducaoPageInner() {
       // servidor. A soma de horas no navegador subcontava (o fetch da lista bate no teto de linhas do PostgREST,
       // mesmo com .limit(20000): DEMO P&M mostrava 80,3 h com o banco/BI em 127,6 h). Fonte única = sem divergência.
       supabase.rpc('fn_pm_bi_kpis', { p_company_ids: [sel] }),
+      // Grupos da carteira (tela 17 · req 01cb4f46): classificar o cliente na ficha.
+      supabase.from('agency_grupos_clientes').select('id, nome').eq('company_id', sel).order('nome'),
     ])
+    setGrupos(((gr.data ?? []) as Array<{ id: string; nome: string }>))
     setClientes((cl.data ?? []) as Cliente[])
     setJobs((jb.data ?? []) as Job[])
     setTimesheets((ts.data ?? []) as Timesheet[])
@@ -650,6 +654,7 @@ function ProducaoPageInner() {
         <ClientesTabela
           clientes={clientes}
           contratos={contratos}
+          grupos={grupos}
           onNovo={() => { setForm({ status: 'ativo', tipo_contrato: 'fee_mensal' }); setEditId(null); setShowForm('cliente') }}
           onEditar={(c) => {
             setForm({
@@ -657,6 +662,7 @@ function ProducaoPageInner() {
               email: c.email, telefone: c.telefone, contato_principal: c.contato_principal,
               segmento: c.segmento, fee_mensal: c.fee_mensal, tipo_contrato: c.tipo_contrato,
               status: c.status, observacoes: c.observacoes, contrato_id: c.contrato_id,
+              grupo_id: c.grupo_id,
             })
             setEditId(c.id); setShowForm('cliente')
           }}
@@ -692,6 +698,8 @@ function ProducaoPageInner() {
               opts={[['fee_mensal', 'Fee mensal'], ['projeto', 'Projeto'], ['avulso', 'Avulso']]} />
             <Select label="Status" v={(form.status as string) ?? 'ativo'} on={(v) => setForm({ ...form, status: v })}
               opts={[['ativo', 'Ativo'], ['inativo', 'Inativo'], ['prospect', 'Prospect']]} />
+            <Select label="Grupo" ajuda="pm.cliente.grupo" v={(form.grupo_id as string) ?? ''} on={(v) => setForm({ ...form, grupo_id: v || null })}
+              opts={[['', '— sem grupo —'], ...grupos.map((g) => [g.id, g.nome] as [string, string])]} />
             <Select label="Contrato GE vinculado" v={(form.contrato_id as string) ?? ''} on={(v) => setForm({ ...form, contrato_id: v || null })}
               opts={[['', '— nenhum —'], ...contratos.map((c) => [c.id, `${c.numero ?? c.id.slice(0, 8)}${c.nome ? ' · ' + c.nome : ''}${c.valor_mensal ? ' · ' + brl(c.valor_mensal) : ''}`] as [string, string])]} />
           </div>
@@ -1635,25 +1643,28 @@ function JobsTabela({
 }
 
 function ClientesTabela({
-  clientes, contratos, onNovo, onEditar, onExcluir,
+  clientes, contratos, grupos, onNovo, onEditar, onExcluir,
 }: {
-  clientes: Cliente[]; contratos: ContratoOpt[]
+  clientes: Cliente[]; contratos: ContratoOpt[]; grupos: Array<{ id: string; nome: string }>
   onNovo: () => void; onEditar: (c: Cliente) => void; onExcluir: (c: Cliente) => void
 }) {
-  // Busca + filtro de status (RD-99): achar 1 cliente por nome em <=3 toques, mesmo com centenas na lista.
+  // Busca + filtro de status + grupo (RD-99): achar 1 cliente por nome em <=3 toques, mesmo com centenas na lista.
   const [q, setQ] = useState('')
   const [fStatus, setFStatus] = useState('')
+  const [fGrupo, setFGrupo] = useState('')   // filtrar a carteira por grupo (tela 17 · req 01cb4f46)
+  const nomeGrupo = (id: string | null) => grupos.find((g) => g.id === id)?.nome ?? null
   const termo = q.trim().toLowerCase()
   const filtrados = clientes.filter((c) => {
     if (fStatus && c.status !== fStatus) return false
+    if (fGrupo && (fGrupo === '__sem__' ? c.grupo_id != null : c.grupo_id !== fGrupo)) return false
     if (termo) {
       const alvo = `${c.nome ?? ''} ${c.nome_fantasia ?? ''} ${c.contato_principal ?? ''} ${c.cnpj_cpf ?? ''} ${c.email ?? ''} ${c.segmento ?? ''}`.toLowerCase()
       if (!alvo.includes(termo)) return false
     }
     return true
   })
-  const filtrando = !!(termo || fStatus)
-  const limpar = () => { setQ(''); setFStatus('') }
+  const filtrando = !!(termo || fStatus || fGrupo)
+  const limpar = () => { setQ(''); setFStatus(''); setFGrupo('') }
   return (
     <div>
       <div className="flex items-center justify-between mb-3">
@@ -1665,6 +1676,10 @@ function ClientesTabela({
           <BuscaCampo chave="pm.clientes.filtro_busca" valor={q} on={setQ} placeholder="Buscar por nome, contato ou CNPJ/CPF…" />
           <Select label="Status" ajuda="pm.clientes.filtro_status" v={fStatus} on={setFStatus}
             opts={[['', 'Todos os status'], ['ativo', 'Ativo'], ['prospect', 'Prospect'], ['inativo', 'Inativo']]} />
+          {grupos.length > 0 && (
+            <Select label="Grupo" ajuda="pm.clientes.filtro_grupo" v={fGrupo} on={setFGrupo}
+              opts={[['', 'Todos os grupos'], ['__sem__', 'Sem grupo'], ...grupos.map((g) => [g.id, g.nome] as [string, string])]} />
+          )}
         </FiltroBarra>
       )}
       {clientes.length === 0 ? (
@@ -1689,6 +1704,7 @@ function ClientesTabela({
                     <Td>
                       <strong style={{ color: ESPRESSO }}>{c.nome_fantasia || c.nome}</strong>
                       {c.nome_fantasia && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>{c.nome}</div>}
+                      {nomeGrupo(c.grupo_id) && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>Grupo: {nomeGrupo(c.grupo_id)}</div>}
                     </Td>
                     <Td>{c.contato_principal || '—'}<br /><span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>{c.email}</span></Td>
                     <Td>{c.segmento || '—'}</Td>
