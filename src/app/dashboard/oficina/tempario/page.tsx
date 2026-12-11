@@ -317,7 +317,10 @@ export default function TemparioPage() {
 
           {/* Busca + filtro de categoria */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
-            <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar serviço por nome ou categoria…" style={inp} />
+            <div data-ajuda="oficina.tempario.busca" style={{ position: 'relative' }}>
+              <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar serviço por nome ou categoria…" style={inp} />
+              <span style={{ position: 'absolute', top: '50%', right: 10, transform: 'translateY(-50%)' }}><AjudaCampo chave="oficina.tempario.busca" /></span>
+            </div>
             <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 4 }}>
               <FiltroChip label="Todas" ativo={filtroCat === 'todas'} onClick={() => setFiltroCat('todas')} />
               {ramo.categorias.map((c) => <FiltroChip key={c.id} label={c.label} ativo={filtroCat === c.id} onClick={() => setFiltroCat(c.id)} />)}
@@ -567,8 +570,8 @@ function ModalParametros({
     <Overlay onClose={onClose}>
       <div style={{ fontSize: 16, fontWeight: 700, color: C.espresso, marginBottom: 12 }}>Parâmetros da oficina</div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div>
-          <label style={lbl}>Custo homem-hora manual (R$) — opcional</label>
+        <div data-ajuda="oficina.param.custo_hora_manual">
+          <label style={{ ...lbl, display: 'flex', alignItems: 'center' }}>Custo homem-hora manual (R$) — opcional<AjudaCampo chave="oficina.param.custo_hora_manual" /></label>
           <input value={custoManual} onChange={(e) => setCustoManual(e.target.value)} inputMode="decimal" placeholder="deixe vazio p/ cálculo automático (próximo passo)" style={inp} />
           <div style={{ fontSize: 11, color: C.espressoL, marginTop: 4 }}>No próximo passo o sistema calcula isso automático dos custos reais de GE.</div>
         </div>
@@ -578,8 +581,8 @@ function ModalParametros({
         </div>
         <div><label style={{ display: 'block' }}><span style={{ ...lbl, display: 'flex', alignItems: 'center', gap: 4 }}>Horas produtivas / mês<AjudaCampo chave="oficina.param.horas_produtivas" /></span><input value={horas} onChange={(e) => setHoras(e.target.value)} inputMode="decimal" style={inp} /></label></div>
         {/* #135 · como a oficina atende: com tablet no box (2 etapas) ou centralizado na atendente (1 etapa) */}
-        <div>
-          <label style={lbl}>Modelo de atendimento</label>
+        <div data-ajuda="oficina.param.modelo_atendimento">
+          <label style={{ ...lbl, display: 'flex', alignItems: 'center' }}>Modelo de atendimento<AjudaCampo chave="oficina.param.modelo_atendimento" /></label>
           <select value={modelo} onChange={(e) => setModelo(e.target.value === 'centralizado' ? 'centralizado' : 'tablet')}
             data-testid="param-modelo-atendimento" style={inp}>
             <option value="tablet">Campo com tablet — valores na Aprovação do Cliente</option>
@@ -693,7 +696,7 @@ function ConfirmExcluir({ nome, onClose, onConfirm }: { nome: string; onClose: (
         O serviço sai do tempário. <strong style={{ color: C.espresso }}>Não dá pra desfazer.</strong> O registro é preservado (soft-delete).
       </div>
       <label style={{ display: 'block', marginBottom: 14 }}>
-        <span style={lbl}>Motivo (opcional)</span>
+        <span style={{ ...lbl, display: 'flex', alignItems: 'center' }}>Motivo (opcional)<AjudaCampo chave="oficina.tempario.excluir_motivo" /></span>
         <textarea value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: serviço duplicado" style={{ ...inp, minHeight: 56, resize: 'vertical' }} autoFocus />
       </label>
       <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
