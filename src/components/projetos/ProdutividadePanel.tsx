@@ -21,7 +21,7 @@ type Produto = {
 type RowEdit = { nome?: string; business_line_id?: string; produtividade?: string; equipe?: string };
 
 const brl = (v: number | null) => (v == null ? "—" : v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
-const rot = "flex items-center gap-1 text-[10px] uppercase tracking-wider text-[#3D2314]/55";
+const rot = "flex items-center gap-1 text-[12px] uppercase tracking-wider text-[#3D2314]/55";
 const inp = "rounded-lg border border-[#3D2314]/12 bg-white px-2 py-1 text-sm text-[#3D2314] focus:border-[#C8941A] focus:outline-none";
 
 export default function ProdutividadePanel({ companyId }: { companyId: string }) {
@@ -215,7 +215,7 @@ export default function ProdutividadePanel({ companyId }: { companyId: string })
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-[#3D2314]/10 text-left text-[11px] uppercase tracking-wider text-[#3D2314]/50">
+              <tr className="border-b border-[#3D2314]/10 text-left text-[12px] uppercase tracking-wider text-[#3D2314]/50">
                 <th className="py-2 pr-3"><span className="inline-flex items-center gap-1">Produto <AjudaCampo chave="projetos.produtividade.nome" /></span></th>
                 <th className="py-2 px-3"><span className="inline-flex items-center gap-1">Linha de negócio <AjudaCampo chave="projetos.produtividade.linha" /></span></th>
                 <th className="py-2 px-3"><span className="inline-flex items-center gap-1">Produtividade <AjudaCampo chave="projetos.produtividade.produtividade" /></span></th>
@@ -229,7 +229,7 @@ export default function ProdutividadePanel({ companyId }: { companyId: string })
                 <tr key={p.servico_id} className="border-b border-[#3D2314]/6 align-top">
                   <td className="py-2 pr-3">
                     <input value={val(p, "nome")} onChange={(e) => setEdit(p.servico_id, "nome", e.target.value)} className={`${inp} w-full min-w-[180px]`} />
-                    {p.categoria && <div className="mt-0.5 text-[10px] text-[#3D2314]/45">{p.categoria}</div>}
+                    {p.categoria && <div className="mt-0.5 text-[12px] text-[#3D2314]/45">{p.categoria}</div>}
                   </td>
                   <td className="py-2 px-3">
                     <select value={val(p, "business_line_id")} onChange={(e) => setEdit(p.servico_id, "business_line_id", e.target.value)} className={`${inp} min-w-[140px]`}>
@@ -240,7 +240,7 @@ export default function ProdutividadePanel({ companyId }: { companyId: string })
                   <td className="py-2 px-3">
                     <div className="flex items-center gap-1">
                       <input inputMode="decimal" value={val(p, "produtividade")} onChange={(e) => setEdit(p.servico_id, "produtividade", e.target.value.replace(/[^\d.,]/g, ""))} className={`${inp} w-20 text-right`} />
-                      <span className="text-[10px] text-[#3D2314]/45">{p.unidade || "m²"}/dia</span>
+                      <span className="text-[12px] text-[#3D2314]/45">{p.unidade || "m²"}/dia</span>
                     </div>
                   </td>
                   <td className="py-2 px-3">
@@ -248,12 +248,12 @@ export default function ProdutividadePanel({ companyId }: { companyId: string })
                   </td>
                   <td className="py-2 px-3 text-right">
                     <div className="font-mono text-[#3D2314]">{brl(p.mo_custo_m2)}</div>
-                    <Link href={`/dashboard/projetos/catalogo/${p.servico_id}`} className="text-[11px] font-medium text-[#C8941A] hover:underline">Detalhar MO →</Link>
+                    <Link href={`/dashboard/projetos/catalogo/${p.servico_id}`} className="text-[12px] font-medium text-[#C8941A] hover:underline">Detalhar MO →</Link>
                   </td>
                   <td className="py-2 pl-3">
                     <div className="flex items-center justify-end gap-2">
                       {dirty(p.servico_id) && (
-                        <button onClick={() => void salvarLinha(p)} disabled={busyId === p.servico_id} className="rounded-md bg-[#C8941A] px-2 py-1 text-[11px] font-semibold text-[#3D2314] disabled:opacity-50">
+                        <button onClick={() => void salvarLinha(p)} disabled={busyId === p.servico_id} className="rounded-md bg-[#C8941A] px-2 py-1 text-[12px] font-semibold text-[#3D2314] disabled:opacity-50">
                           {busyId === p.servico_id ? "…" : "Salvar"}
                         </button>
                       )}
@@ -266,7 +266,7 @@ export default function ProdutividadePanel({ companyId }: { companyId: string })
               ))}
             </tbody>
           </table>
-          <p className="mt-3 text-[11px] text-[#3D2314]/50">
+          <p className="mt-3 text-[12px] text-[#3D2314]/50">
             MO (R$/m²) = Σ (horas × custo/hora) do BOM de mão de obra. Edite função/horas/valor em <b>Detalhar MO</b> (Catálogo). Excluir é reversível (soft-delete).
           </p>
         </div>
