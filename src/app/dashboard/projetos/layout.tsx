@@ -148,11 +148,12 @@ export default function ProjetosLayout({ children }: { children: React.ReactNode
       {/* Sub-nav sticky agrupada */}
       <div className="sticky top-0 z-10 border-b border-[#3D2314]/10 bg-[#FAF7F2]">
         <div className="mx-auto max-w-7xl px-6">
-          {/* Desktop: as abas quebram em linhas (nenhuma fica cortada); celular: rolagem horizontal. */}
+          {/* Desktop largo (>=lg): as abas quebram em linhas (nenhuma fica cortada). Ate tablet (incl. 871 px): a
+              rolagem fica DENTRO da barra (overflow-x-auto), para a pagina nunca ganhar rolagem lateral. */}
           <div
             ref={navRef}
             data-testid="hub-subnav"
-            className="flex items-center overflow-x-auto md:flex-wrap md:overflow-visible"
+            className="flex items-center overflow-x-auto lg:flex-wrap lg:overflow-visible"
           >
             {/* Grupo Comercial */}
             <div className="flex items-center">
