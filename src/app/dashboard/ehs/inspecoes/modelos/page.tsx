@@ -190,7 +190,7 @@ export default function ModelosInspecaoPage() {
                   <tr key={m.id} style={{ borderTop: i === 0 ? 'none' : `1px solid ${C.borderLt}` }}>
                     <Td>
                       <span style={{ fontWeight: 600, color: C.espresso }}>{m.nome}</span>
-                      {m.nr_referencia && <span style={{ marginLeft: 8, padding: '2px 8px', borderRadius: 4, fontSize: 10, fontWeight: 700, backgroundColor: C.gold + '22', color: C.gold }}>{m.nr_referencia}</span>}
+                      {m.nr_referencia && <span style={{ marginLeft: 8, padding: '2px 8px', borderRadius: 4, fontSize: 12, fontWeight: 700, backgroundColor: C.gold + '22', color: C.gold }}>{m.nr_referencia}</span>}
                       {m.descricao && <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>{m.descricao}</div>}
                     </Td>
                     <Td>{rotuloCategoria(m.categoria)}</Td>
@@ -361,7 +361,7 @@ function ModeloFormModal({ companyId, modelo, onClose, onSaved }: { companyId: s
 const thLabel: React.CSSProperties = { display: 'inline-flex', alignItems: 'center' }
 const labelInline: React.CSSProperties = { display: 'flex', alignItems: 'center', fontSize: 11, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5 }
 const labelStyle: React.CSSProperties = { display: 'flex', alignItems: 'center', fontSize: 11, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }
-const labelMini: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', fontSize: 10.5, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 2 }
+const labelMini: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', fontSize: 12, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 2 }
 const btnMini: React.CSSProperties = { padding: '4px 10px', borderRadius: 6, border: `1px solid ${C.borderLt}`, backgroundColor: 'white', color: C.espresso, fontSize: 11, fontWeight: 600, cursor: 'pointer' }
 
 function inputStyle() {
