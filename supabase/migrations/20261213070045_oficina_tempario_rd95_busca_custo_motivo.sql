@@ -21,5 +21,11 @@ VALUES
   'Fica registrado junto com a exclusão (soft-delete), para quem consultar depois entender o motivo.',
   'Serviço duplicado; substituído por "Revisão completa".',
   'Achar que a exclusão apaga de vez — o registro é preservado; o motivo só documenta a decisão.',
-  'oficina',5,1,'publicado')
+  'oficina',5,1,'publicado'),
+ ('oficina.param.modelo_atendimento','/dashboard/oficina/tempario','Oficina','Modelo de atendimento',
+  'Escolha como a oficina atende: com tablet no box (o mecânico lança itens no Diagnóstico e os valores entram na Aprovação do cliente) ou centralizado na atendente (itens e valores já no Diagnóstico).',
+  'Define em que etapa os valores da OS são lançados e como fluem até a aprovação do cliente.',
+  'Oficina com atendente única na recepção: escolha "Atendimento centralizado".',
+  'Trocar o modelo com OS em aberto esperando que as já criadas mudem de etapa — vale para o novo fluxo daqui pra frente.',
+  'oficina',59,1,'publicado')
 ON CONFLICT (chave) DO NOTHING;

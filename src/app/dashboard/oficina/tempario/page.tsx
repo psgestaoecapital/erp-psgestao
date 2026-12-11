@@ -581,8 +581,8 @@ function ModalParametros({
         </div>
         <div><label style={{ display: 'block' }}><span style={{ ...lbl, display: 'flex', alignItems: 'center', gap: 4 }}>Horas produtivas / mês<AjudaCampo chave="oficina.param.horas_produtivas" /></span><input value={horas} onChange={(e) => setHoras(e.target.value)} inputMode="decimal" style={inp} /></label></div>
         {/* #135 · como a oficina atende: com tablet no box (2 etapas) ou centralizado na atendente (1 etapa) */}
-        <div>
-          <label style={lbl}>Modelo de atendimento</label>
+        <div data-ajuda="oficina.param.modelo_atendimento">
+          <label style={{ ...lbl, display: 'flex', alignItems: 'center' }}>Modelo de atendimento<AjudaCampo chave="oficina.param.modelo_atendimento" /></label>
           <select value={modelo} onChange={(e) => setModelo(e.target.value === 'centralizado' ? 'centralizado' : 'tablet')}
             data-testid="param-modelo-atendimento" style={inp}>
             <option value="tablet">Campo com tablet — valores na Aprovação do Cliente</option>
