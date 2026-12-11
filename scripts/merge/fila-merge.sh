@@ -458,8 +458,10 @@ estado_main() {
 # commit do ÚLTIMO run do deploy. Quando a main AVANÇA (outras PRs entram por cima) enquanto o deploy fica vermelho, o
 # commit do último run já não tem mais a migration que quebrou — ela foi trazida por um commit ANTERIOR do streak. Aí o
 # conserto autorizado+verde nunca entrava (tratado como "migration esperando a main") e TRAVAVA toda a fila de migrations.
-# Agora varremos os commits de TODOS os runs de deploy VERMELHOS desde o último VERDE (o streak) e exigimos que cada
-# arquivo modificado tenha sido trazido por um deles — alvo igualmente estreito, mas imune ao avanço da main.
+# Agora varremos os commits de TODOS os runs de deploy VERMELHOS (FAILURE ou CANCELADO) desde o último VERDE (o streak)
+# e exigimos que cada arquivo modificado tenha sido trazido por um deles — alvo igualmente estreito, mas imune ao avanço
+# da main. CANCELADO entra no streak (conserto-esteira 11/12): um commit cujo run de deploy foi cancelado pela
+# concorrência também deixou a migration não aplicada, então o arquivo que ele trouxe é parte legítima da quebra.
 corrige_deploy_vermelho() {
   local n=$1 r st conc hsha mods quebrados rid status filename prev changes alvo
   r=$(api_rodada "repos/$REPO/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.status) \(.conclusion) \(.head_sha)"')
@@ -479,11 +481,18 @@ corrige_deploy_vermelho() {
       *) echo 0; return ;;
     esac
   done <<< "$mods"
-  # SHAs dos runs de deploy FAILURE desde o último SUCCESS (para no 1º verde; ignora cancelados — não são vermelhos).
+  # SHAs dos runs de deploy FAILURE **ou CANCELADO** desde o último SUCCESS (para no 1º verde).
+  # CANCELADO conta (conserto-esteira 11/12, incidente deploy vermelho desde 12:32Z / conserto #8660): o commit que
+  # TROUXE a migration que quebrou o deploy pode ter tido o run de deploy CANCELADO pela concorrência (não FAILURE) —
+  # ex.: ehs_m14 (20261211195245) veio do run cancelado 5e001e14. Sem incluir os cancelados, o arquivo de origem não
+  # entrava no streak, corrige_deploy devolvia 0 e o conserto de renumeração (verde+autorizado) ficava preso para
+  # sempre em "migration esperando a main" — a fila nunca o publicava (deadlock). per_page sobe de 15 → 100: com a main
+  # avançando sob deploy vermelho (cada push sem migration gera um run que falha nas mesmas colisões), o streak passa de
+  # 15 runs e o commit de origem cai fora da janela; o awk para no 1º SUCCESS, então só varre o streak de fato.
   quebrados=$(
-    for rid in $(api "repos/$REPO/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=15" \
+    for rid in $(api "repos/$REPO/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=100" \
                    --jq '.workflow_runs[] | select(.status=="completed") | "\(.conclusion) \(.head_sha)"' \
-                 | awk '$1=="success"{exit} $1=="failure"{print $2}'); do
+                 | awk '$1=="success"{exit} $1=="failure" || $1=="cancelled"{print $2}'); do
       api "repos/$REPO/commits/$rid" --jq '.files[].filename'
     done | sort -u
   )

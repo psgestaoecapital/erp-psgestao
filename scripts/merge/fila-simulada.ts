@@ -15,6 +15,7 @@ export type PrSimulada = {
   checksRodando?: boolean
   migration?: boolean
   migrationCorrige?: boolean   // migration MODIFICADA que o commit do deploy vermelho da main trouxe (conserto, #2542)
+  migrationCorrigeCancelado?: boolean  // como migrationCorrige, mas o commit de origem teve o run de deploy CANCELADO (não FAILURE) — conserto-esteira 11/12 / #8660
   migrationBaixa?: boolean     // versão da migration NÃO maior que a última da main (incidente 08/10)
   draft?: boolean
   labels?: string[]            // padrão: ['fila-merge'] (como antes da etiqueta opcional)
@@ -141,7 +142,7 @@ esac
         put(`${R}/pulls/${p.n}`, { number: p.n, title: p.titulo ?? `PR ${p.n}`, body: p.corpo ?? '', draft: !!p.draft, mergeable: p.mergeavel === undefined ? true : p.mergeavel, base: { ref: 'main' },
           head: { sha: sha[p.n], repo: { full_name: 'o/r' } }, labels: labels.map((name) => ({ name })) })
         const arq = p.migration ? `${(p.migrationBaixa ? 20261001000000 : 20261009000000) + p.n}_m.sql` : ''
-        const files: unknown[] = [{ status: p.migrationCorrige ? 'modified' : 'added', filename: p.migration ? `supabase/migrations/${arq}` : `src/${p.n}.ts` }]
+        const files: unknown[] = [{ status: (p.migrationCorrige || p.migrationCorrigeCancelado) ? 'modified' : 'added', filename: p.migration ? `supabase/migrations/${arq}` : `src/${p.n}.ts` }]
         for (const s of p.specsProprios ?? []) files.push({ status: 'added', filename: s })
         for (const f of p.arquivos ?? []) files.push({ status: 'added', filename: f })   // arquivos extras (regime de construção: núcleo × elegível)
         put(`${R}/pulls/${p.n}/files`, files)
@@ -185,13 +186,25 @@ esac
         put(`${R}/commits/${sha[p.n]}/status`, { statuses: [{ context: 'Vercel', state: 'success', description: 'Deployment has completed' }] })
       })
       put('rate_limit', { resources: { core: { remaining: cota } } })
-      const vermelho = prs.some((p) => p.migrationCorrige)   // deploy da main vermelho: o commit dele trouxe a migration do conserto
+      const temCancelado = prs.some((p) => p.migrationCorrigeCancelado)
+      const vermelho = prs.some((p) => p.migrationCorrige || p.migrationCorrigeCancelado)   // deploy da main vermelho: o commit dele trouxe a migration do conserto
       const deployRun = { id: 1, head_sha: 'dead0001', status: mainOcupada ? 'in_progress' : 'completed', conclusion: mainOcupada ? null : vermelho ? 'failure' : 'success' }
       put(`${R}/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=1`, { workflow_runs: [deployRun] })
       // corrige_deploy_vermelho (streak fix 29/11, #6508/#6545) varre os runs do deploy desde o último SUCCESS por
-      // per_page=15 — sem este stub o streak vinha vazio e o conserto do deadlock (#2542) nunca era detectado.
-      put(`${R}/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=15`, { workflow_runs: [deployRun] })
-      put(`${R}/commits/dead0001`, { files: prs.filter((p) => p.migrationCorrige).map((p) => ({ filename: `supabase/migrations/${20261009000000 + p.n}_m.sql` })) })
+      // per_page=100 (conserto-esteira 11/12; era 15) — sem este stub o streak vinha vazio e o conserto do deadlock
+      // (#2542) nunca era detectado. CANCELADO no streak (11/12): quando algum PR é migrationCorrigeCancelado, o commit
+      // de ORIGEM (deadc001) teve o run de deploy CANCELADO, não FAILURE — o run FAILURE mais novo (dead0001) não o
+      // trouxe. Prova que o awk inclui 'cancelled'; com failure-only o conserto ficava preso (deadlock do #8660).
+      const corrigeFiles = prs.filter((p) => p.migrationCorrige || p.migrationCorrigeCancelado).map((p) => ({ filename: `supabase/migrations/${20261009000000 + p.n}_m.sql` }))
+      const streak = temCancelado
+        ? [deployRun,
+           { id: 11, head_sha: 'deadc001', status: 'completed', conclusion: 'cancelled' },
+           { id: 10, head_sha: 'deads001', status: 'completed', conclusion: 'success' }]
+        : [deployRun]
+      put(`${R}/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=100`, { workflow_runs: streak })
+      // Em modo cancelado, os arquivos do conserto vêm do commit do run CANCELADO (deadc001); o FAILURE mais novo (dead0001) não os tem.
+      put(`${R}/commits/dead0001`, { files: temCancelado ? [] : corrigeFiles })
+      if (temCancelado) put(`${R}/commits/deadc001`, { files: corrigeFiles })
       const posConc = posMain.conclusion ?? 'success'
       const posSt = posMain.status ?? 'completed'
       put(`${R}/actions/workflows/aceitacao-pos-migration.yml/runs?branch=main&per_page=1`, { workflow_runs: [{ id: 2, head_sha: 'deadpos1', status: posSt, conclusion: posSt === 'completed' ? posConc : null }] })
