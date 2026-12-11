@@ -380,10 +380,10 @@ export default function QuantitativoPage() {
         {emb ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             <CampoFormulario rotulo="Embalagem de compra" ajudaChave="projetos.quantitativo.embalagem_unidade" obrigatorio erro={emb.erroUn ?? undefined}>
-              <input value={emb.unidade} onChange={(e) => setEmb({ ...emb, unidade: e.target.value })} placeholder="PLACA, BARRA, CX…" style={inp} data-testid="quantitativo-embalagem-unidade" />
+              <input value={emb.unidade} onChange={(e) => setEmb({ ...emb, unidade: e.target.value })} placeholder="PLACA, BARRA, CX…" style={inp} data-ajuda="projetos.quantitativo.embalagem_unidade" data-testid="quantitativo-embalagem-unidade" />
             </CampoFormulario>
             <CampoFormulario rotulo={`Quantos ${emb.item.unidade || 'unidades'} vêm em 1 embalagem`} ajudaChave="projetos.quantitativo.embalagem_fator" obrigatorio erro={emb.erroFator ?? undefined}>
-              <input value={emb.fator} onChange={(e) => setEmb({ ...emb, fator: e.target.value })} inputMode="decimal" placeholder="ex.: 2,16" style={inp} data-testid="quantitativo-embalagem-fator" />
+              <input value={emb.fator} onChange={(e) => setEmb({ ...emb, fator: e.target.value })} inputMode="decimal" placeholder="ex.: 2,16" style={inp} data-ajuda="projetos.quantitativo.embalagem_fator" data-testid="quantitativo-embalagem-fator" />
             </CampoFormulario>
             <div style={{ color: TEXTM, fontSize: 'var(--ps-fs-sm)' }}>
               Fica salvo no cadastro do produto e vale para os próximos quantitativos. Depois de salvar, toque em “Gerar quantitativo” para recalcular.
