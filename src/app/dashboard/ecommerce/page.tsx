@@ -3,11 +3,21 @@
 // E-commerce · EC0 — abertura "o que fazer hoje" (blueprint erp_documento_vertical vertical=ecommerce, seções 5 e 7).
 // Sem canal conectado não há dado: cada indicador diz isso e aponta o próximo passo (estado vazio com "?", RD-95).
 // Tela própria no design system PS (RD-96). As telas futuras abrem o placeholder único "em construção".
+// RD-106 (lei): cor pelos tokens do design system (var(--ps-*)), nunca hex cravado. O hex fica só como
+// valor de fallback dentro do var(), então o tema do banco (claro/escuro) passa a reger a tela sem mudar o visual.
 
 import Link from 'next/link'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 
-const C = { esp: '#3D2314', espM: '#6B5D4F', bg: '#FAF7F2', white: '#FFFFFF', border: '#E0D8CC', gold: '#C8941A', cream: '#F0ECE3' }
+const C = {
+  esp: 'var(--ps-texto, #3D2314)',
+  espM: 'var(--ps-texto-suave, #6B5D4F)',
+  bg: 'var(--ps-fundo, #FAF7F2)',
+  white: 'var(--ps-superficie, #FFFFFF)',
+  border: 'var(--ps-borda, #E0D8CC)',
+  gold: 'var(--ps-destaque, #C8941A)',
+  cream: 'var(--ps-fundo, #F0ECE3)',
+}
 const ROTA = '/dashboard/ecommerce'
 
 const INDICADORES = [
