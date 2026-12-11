@@ -9,7 +9,7 @@
 // concluída) e apaga só o que ele mesmo criou.
 
 import { test, expect, aguardarConteudo } from '../../support/fixtures'
-import { dbSelect, dbInsert, dbDelete, registrarJornada } from '../../support/api'
+import { dbSelect, dbInsert, dbDelete, rpc, registrarJornada } from '../../support/api'
 
 const DEMO_COMERCIO = 'b0700000-0000-4000-a000-000000000004'
 const RUN = `${process.env.GITHUB_RUN_ID ?? 'local'}${Date.now().toString(36)}`.replace(/[^a-z0-9]/gi, '').slice(-8).toUpperCase()
@@ -39,8 +39,11 @@ test.describe('Recebimento de NF-e — abas, tela que não pula e itens resolvid
   })
 
   test.afterAll(async () => {
+    // DELETE físico direto é barrado por trg_bloqueia_delete_fisico (RD-30) e deixava a fixture visível
+    // na DEMO. Limpa pela função de manutenção só-demo, que seta o GUC e só apaga fixture de teste 'E2E %'.
+    await rpc('fn_e2e_nfe_recebida_fixture_limpar', { p_ids: notas }).catch(() => {})
+    // fallback (ambiente sem a migration ainda): tenta o DELETE direto; se barrado, a limpeza da migration cobre.
     for (const id of notas) {
-      await dbDelete('erp_nfe_recebidas_itens', `nfe_recebida_id=eq.${id}&company_id=eq.${DEMO_COMERCIO}`).catch(() => {})
       await dbDelete('erp_nfe_recebidas', `id=eq.${id}&company_id=eq.${DEMO_COMERCIO}`).catch(() => {})
     }
   })
