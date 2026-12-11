@@ -473,21 +473,21 @@ function ModalServico({
     <Overlay onClose={onClose}>
       <div style={{ fontSize: 16, fontWeight: 700, color: C.espresso, marginBottom: 12 }}>{servico ? 'Editar serviço' : 'Novo serviço'}</div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div>
-          <label style={lbl}>Serviço *</label>
+        <label style={{ display: 'block' }}>
+          <span style={{ ...lbl, display: 'flex', alignItems: 'center' }}>Serviço *<AjudaCampo chave="oficina.tempario.nome" /></span>
           <input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex.: Troca de pastilhas dianteiras" style={inp} autoFocus />
-        </div>
+        </label>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 130px', gap: 10 }}>
-          <div>
-            <label style={lbl}>Categoria</label>
+          <label style={{ display: 'block' }}>
+            <span style={{ ...lbl, display: 'flex', alignItems: 'center' }}>Categoria<AjudaCampo chave="oficina.tempario.categoria" /></span>
             <select value={categoria} onChange={(e) => setCategoria(e.target.value)} style={{ ...inp, cursor: 'pointer' }}>
               {categorias.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
             </select>
-          </div>
-          <div>
-            <label style={lbl}>Tempo (h)</label>
+          </label>
+          <label style={{ display: 'block' }}>
+            <span style={{ ...lbl, display: 'flex', alignItems: 'center' }}>Tempo (h)<AjudaCampo chave="oficina.tempario.tempo" /></span>
             <input value={tempoStr} onChange={(e) => setTempoStr(e.target.value)} inputMode="decimal" placeholder="1,5" style={{ ...inp, fontFamily: 'ui-monospace, Menlo, monospace', fontWeight: 700 }} />
-          </div>
+          </label>
         </div>
         <div style={{ fontSize: 11, color: C.espressoL }}>Tempo em hora centesimal: 1,5 = 1h30. A sugestão automática por IA chega num próximo passo.</div>
 
