@@ -570,11 +570,11 @@ export default function InsumosPage() {
         <div>
           <div className="font-medium text-[#3D2314]">{i.name}</div>
           {i.source_type === "sinapi" ? (
-            <span className="mt-0.5 inline-block rounded-full bg-[#C8941A]/15 px-2 py-0.5 text-[10px] uppercase tracking-wider text-[#8A6A12]">
+            <span className="mt-0.5 inline-block rounded-full bg-[#C8941A]/15 px-2 py-0.5 text-[12px] uppercase tracking-wider text-[#8A6A12]">
               SINAPI
             </span>
           ) : i.fork_from_publico_id ? (
-            <span className="mt-0.5 inline-block rounded-full bg-[#3D2314]/8 px-2 py-0.5 text-[10px] uppercase tracking-wider text-[#3D2314]/60">
+            <span className="mt-0.5 inline-block rounded-full bg-[#3D2314]/8 px-2 py-0.5 text-[12px] uppercase tracking-wider text-[#3D2314]/60">
               biblioteca
             </span>
           ) : null}
@@ -669,7 +669,7 @@ export default function InsumosPage() {
             <div className="font-medium text-[#3D2314]">{v.produto_codigo ? `${v.produto_codigo} · ` : ""}{v.produto_nome}</div>
             <div className="text-[#3D2314]/60">saldo {v.saldo ?? 0} · custo {fmtBRL(v.custo_estoque)}</div>
             {diverge && (
-              <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-800">
+              <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[12px] font-medium text-amber-800">
                 <AlertTriangle size={11} />
                 catálogo {difPct > 0 ? "+" : ""}{difPct.toFixed(1)}%
                 <AjudaCampo chave="projetos.insumos.divergencia" />
