@@ -1669,9 +1669,9 @@ function JobsTabela({
           <table style={tableSt}>
             <thead style={{ background: OFFWHITE }}>
               <tr>
-                <Th>Job</Th><Th>Cliente</Th><Th>Situação</Th>
-                <Th align="right">Valor</Th><Th align="right">% Com.</Th>
-                <Th>Resp.</Th><Th>Prazo</Th><Th align="center">Ações</Th>
+                <Th ajuda="pm.producao.col_job">Job</Th><Th ajuda="pm.producao.col_cliente">Cliente</Th><Th ajuda="pm.producao.col_situacao">Situação</Th>
+                <Th align="right" ajuda="pm.producao.col_valor">Valor</Th><Th align="right" ajuda="pm.producao.col_comissao">% Com.</Th>
+                <Th ajuda="pm.producao.col_responsavel">Resp.</Th><Th ajuda="pm.producao.col_prazo">Prazo</Th><Th align="center" ajuda="pm.producao.col_acoes">Ações</Th>
               </tr>
             </thead>
             <tbody>
@@ -1982,8 +1982,15 @@ function EmptyBox({ titulo, sub }: { titulo: string; sub: string }) {
     </div>
   )
 }
-function Th({ children, align }: { children: React.ReactNode; align?: 'left' | 'right' | 'center' }) {
-  return <th style={{ padding: '10px 12px', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, textAlign: align ?? 'left', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.5 }}>{children}</th>
+// RD-95: cabeçalho de coluna com o "?" opcional (AjudaCampo) ao lado do rótulo. Alinha o "?" junto do texto
+// conforme o `align` da coluna, para não quebrar o alinhamento das colunas de número (Valor, % Com.).
+function Th({ children, align, ajuda }: { children: React.ReactNode; align?: 'left' | 'right' | 'center'; ajuda?: string }) {
+  const just = align === 'right' ? 'flex-end' : align === 'center' ? 'center' : 'flex-start'
+  return (
+    <th style={{ padding: '10px 12px', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, textAlign: align ?? 'left', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.5 }}>
+      {ajuda ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, justifyContent: just }}>{children}<AjudaCampo chave={ajuda} /></span> : children}
+    </th>
+  )
 }
 function Td({ children, align }: { children: React.ReactNode; align?: 'left' | 'right' | 'center' }) {
   return <td style={{ padding: '10px 12px', fontSize: 'var(--ps-fs-sm, 14px)', color: ESPRESSO, textAlign: align ?? 'left', verticalAlign: 'top' }}>{children}</td>
