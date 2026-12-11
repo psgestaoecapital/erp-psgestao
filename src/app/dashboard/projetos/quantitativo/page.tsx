@@ -18,6 +18,8 @@ import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { TabelaPremium, type ColunaTabela } from '@/components/comum/TabelaPremium'
 import { EstadoVazio } from '@/components/comum/EstadosTela'
+import { FormularioLateral, CampoFormulario } from '@/components/comum/FormularioLateral'
+import Link from 'next/link'
 
 const ROTA = '/dashboard/projetos/quantitativo'
 
@@ -37,7 +39,11 @@ type Quant = { id: string; numero: string; versao: number; tipo: string; status:
 type Item = {
   id: string; grupo: string; descricao: string; unidade: string | null
   quantidade_bruta: number; custo_unitario: number; custo_total: number; memoria_calculo: string | null; ordem: number
+  produto_id: string | null; unidade_compra: string | null; fator_conversao: number | null
+  quantidade_compra: number | null; quantidade_sobra: number | null
 }
+// Embalagem de compra do produto (erp_produtos.unidade_compra / fator_conversao), editada direto na linha.
+type Embalagem = { item: Item; unidade: string; fator: string; erroUn: string | null; erroFator: string | null; salvando: boolean }
 type GerarResp = { ok?: boolean; erro?: string; numero?: string; versao?: number; custo_total?: number; linhas_insumo?: number; linhas_mao_obra?: number }
 
 // Por que não gerou → linguagem do usuário (RD-95 'e', nunca erro cru do banco).
@@ -56,6 +62,9 @@ export default function QuantitativoPage() {
   const empresa = selInfo.tipo === 'empresa' && companyIds.length === 1 ? companyIds[0] : (companyIds[0] ?? null)
 
   const [orcamentos, setOrcamentos] = useState<Orc[]>([])
+  // nº de itens do orçamento ligados a serviço do catálogo (sem eles não há composição para expandir)
+  const [itensCatalogo, setItensCatalogo] = useState<Record<string, number>>({})
+  const [emb, setEmb] = useState<Embalagem | null>(null)
   const [orcSel, setOrcSel] = useState('')
   const [quant, setQuant] = useState<Quant | null>(null)
   const [itens, setItens] = useState<Item[]>([])
@@ -83,7 +92,19 @@ export default function QuantitativoPage() {
       .eq('company_id', empresa)
       .is('deleted_at', null)
       .order('numero', { ascending: false })
-    const lista = (data ?? []) as Orc[]
+    // Uma consulta só: itens com serviço do catálogo, contados por orçamento.
+    const { data: its } = await supabase
+      .from('erp_orcamentos_itens')
+      .select('orcamento_id')
+      .eq('company_id', empresa)
+      .not('servico_id', 'is', null)
+      .is('excluido_em', null)
+      .range(0, 9999)
+    const cont: Record<string, number> = {}
+    for (const r of (its ?? []) as { orcamento_id: string }[]) cont[r.orcamento_id] = (cont[r.orcamento_id] ?? 0) + 1
+    setItensCatalogo(cont)
+    // Primeiro os orçamentos que têm serviços do catálogo (os que geram quantitativo); a ordem por número se mantém.
+    const lista = [...((data ?? []) as Orc[])].sort((a, b) => Number((cont[b.id] ?? 0) > 0) - Number((cont[a.id] ?? 0) > 0))
     setOrcamentos(lista)
     setOrcSel((atual) => atual || (lista[0]?.id ?? ''))
     setLoading(false)
@@ -106,7 +127,7 @@ export default function QuantitativoPage() {
     if (!q) { setItens([]); return }
     const { data: its } = await supabase
       .from('projetos_quantitativo_item')
-      .select('id, grupo, descricao, unidade, quantidade_bruta, custo_unitario, custo_total, memoria_calculo, ordem')
+      .select('id, grupo, descricao, unidade, quantidade_bruta, custo_unitario, custo_total, memoria_calculo, ordem, produto_id, unidade_compra, fator_conversao, quantidade_compra, quantidade_sobra')
       .eq('quantitativo_id', q.id)
       .order('ordem', { ascending: true })
     setItens((its ?? []) as Item[])
@@ -132,6 +153,43 @@ export default function QuantitativoPage() {
     await carregarQuant(orcSel)
   }
 
+  // ---- Definir embalagem (grava no cadastro do produto da empresa; vale para os próximos quantitativos) ----
+  const abrirEmbalagem = async (item: Item) => {
+    if (!empresa || !item.produto_id) return
+    const { data } = await supabase
+      .from('erp_produtos')
+      .select('unidade_compra, fator_conversao')
+      .eq('id', item.produto_id)
+      .eq('company_id', empresa)
+      .maybeSingle()
+    const p = (data ?? {}) as { unidade_compra?: string | null; fator_conversao?: number | null }
+    const fatorAtual = p.unidade_compra && Number(p.fator_conversao) > 0 ? String(p.fator_conversao).replace('.', ',') : ''
+    setEmb({ item, unidade: p.unidade_compra ?? '', fator: fatorAtual, erroUn: null, erroFator: null, salvando: false })
+  }
+  const salvarEmbalagem = async () => {
+    if (!emb || !empresa || !emb.item.produto_id) return
+    const un = emb.unidade.trim().toUpperCase()
+    // aceita "2,16" e "2.16"; com vírgula, ponto é separador de milhar ("1.000,5")
+    const bruto = emb.fator.trim()
+    const fator = Number(bruto.includes(',') ? bruto.replace(/\./g, '').replace(',', '.') : bruto)
+    const erroUn = un ? (un.length > 12 ? 'Use um nome curto, até 12 letras (ex.: PLACA, BARRA, CX).' : null) : 'Informe a embalagem (ex.: PLACA, BARRA, CX).'
+    const erroFator = Number.isFinite(fator) && fator > 0 ? null : 'Informe quanto vem em uma embalagem: um número maior que zero (ex.: 2,16).'
+    if (erroUn || erroFator) { setEmb({ ...emb, erroUn, erroFator }); return }
+    setEmb({ ...emb, erroUn: null, erroFator: null, salvando: true })
+    const { data, error } = await supabase
+      .from('erp_produtos')
+      .update({ unidade_compra: un, fator_conversao: fator })
+      .eq('id', emb.item.produto_id)
+      .eq('company_id', empresa)
+      .select('id')
+    if (error || !data || data.length === 0) {
+      setEmb({ ...emb, salvando: false, erroFator: error ? erroAmigavel(error, 'Não foi possível salvar a embalagem.') : 'Não foi possível salvar: o produto não foi encontrado nesta empresa.' })
+      return
+    }
+    setEmb(null)
+    setToast('Embalagem salva. Gere o quantitativo de novo para recalcular a compra.')
+  }
+
   const resumo = useMemo(() => {
     const ins = itens.filter((i) => i.grupo === 'insumo')
     const mo = itens.filter((i) => i.grupo === 'mao_obra')
@@ -148,6 +206,30 @@ export default function QuantitativoPage() {
     { chave: 'descricao', titulo: 'Item', ajudaChave: 'projetos.quantitativo.col_descricao', render: (i) => i.descricao, larguraMin: 220 },
     { chave: 'unidade', titulo: 'Un.', ajudaChave: 'projetos.quantitativo.col_unidade', render: (i) => i.unidade || '—' },
     { chave: 'quantidade_bruta', titulo: 'Quantidade', ajudaChave: 'projetos.quantitativo.col_quantidade', alinhar: 'fim', render: (i) => qtd(i.quantidade_bruta) },
+    {
+      chave: 'quantidade_compra', titulo: 'Compra', ajudaChave: 'projetos.quantitativo.col_compra', alinhar: 'fim', larguraMin: 150,
+      render: (i) => {
+        if (i.grupo !== 'insumo') return '—'
+        const temCompra = i.quantidade_compra != null && !!i.unidade_compra
+        const fator = Number(i.fator_conversao)
+        return (
+          <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
+            {temCompra ? (
+              <>
+                <strong style={{ color: TEXTO }}>{qtd(i.quantidade_compra)} {i.unidade_compra}</strong>
+                {fator > 0 && fator !== 1 ? <span style={{ color: TEXTM, fontSize: 'var(--ps-fs-sm)' }}>{qtd(fator)} {i.unidade || ''} cada</span> : null}
+                {Number(i.quantidade_sobra) > 0 ? <span style={{ color: TEXTM, fontSize: 'var(--ps-fs-sm)' }}>sobra {qtd(i.quantidade_sobra)} {i.unidade || ''}</span> : null}
+              </>
+            ) : <span style={{ color: TEXTM, fontSize: 'var(--ps-fs-sm)' }}>sem embalagem</span>}
+            {!ehCliente && i.produto_id ? (
+              <button type="button" className="no-print" onClick={() => { void abrirEmbalagem(i) }} style={btnLink} data-testid="quantitativo-definir-embalagem">
+                {temCompra ? 'Alterar embalagem' : 'Definir embalagem'}
+              </button>
+            ) : null}
+          </span>
+        )
+      },
+    },
   ]
   const colunasCusto: ColunaTabela<Item>[] = [
     { chave: 'custo_unitario', titulo: 'Custo unit.', ajudaChave: 'projetos.quantitativo.col_custo_unitario', alinhar: 'fim', render: (i) => brl(i.custo_unitario) },
@@ -156,7 +238,9 @@ export default function QuantitativoPage() {
   ]
   const colunas: ColunaTabela<Item>[] = ehCliente ? colunasBase : [...colunasBase, ...colunasCusto]
 
-  const orcLabel = (o: Orc) => `${o.numero || 'Orçamento'}${o.status ? ` · ${o.status}` : ''}`
+  const orcLabel = (o: Orc) => `${o.numero || 'Orçamento'}${o.status ? ` · ${o.status}` : ''}${(itensCatalogo[o.id] ?? 0) === 0 ? ' · sem itens do catálogo' : ''}`
+  // Orçamento escolhido sem serviço do catálogo: não há o que expandir — avisa e bloqueia o Gerar.
+  const semItens = !!orcSel && !loading && (itensCatalogo[orcSel] ?? 0) === 0
 
   if (!empresa) {
     return (
@@ -174,7 +258,7 @@ export default function QuantitativoPage() {
       acaoPrincipal={
         <span className="no-print" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <span style={{ display: 'inline-flex', alignItems: 'center' }}>
-            <button type="button" disabled={busy || !orcSel} onClick={() => { void gerar() }} style={btnPri} data-testid="quantitativo-gerar">
+            <button type="button" disabled={busy || !orcSel || semItens} onClick={() => { void gerar() }} style={btnPri} data-testid="quantitativo-gerar">
               {busy ? 'Gerando…' : 'Gerar quantitativo'}
             </button>
             <AjudaCampo chave="projetos.quantitativo.acao_gerar" rota={ROTA} />
@@ -208,6 +292,18 @@ export default function QuantitativoPage() {
             {orcamentos.map((o) => <option key={o.id} value={o.id}>{orcLabel(o)}</option>)}
           </select>
         </label>
+        {semItens ? (
+          <div role="status" data-testid="quantitativo-aviso-sem-itens" style={{ marginTop: 8, padding: '10px 14px', borderRadius: 'var(--ps-raio-cartao, 12px)', border: `1px solid ${BORDA}`, background: 'color-mix(in srgb, var(--ps-destaque) 8%, transparent)', color: TEXTO, fontSize: 'var(--ps-fs-sm)' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 600 }}>
+              Este orçamento não tem serviços do catálogo
+              <AjudaCampo chave="projetos.quantitativo.aviso_sem_itens" rota={ROTA} />
+            </span>
+            <div style={{ marginTop: 4 }}>
+              Abra o orçamento, inclua os serviços (forro, drywall, tabica…) com as medidas e volte para gerar.{' '}
+              <Link href={`/dashboard/projetos/orcamentos?id=${orcSel}`} style={{ color: DESTAQUE, fontWeight: 700 }} data-testid="quantitativo-abrir-orcamento">Abrir o orçamento</Link>
+            </div>
+          </div>
+        ) : null}
       </div>
 
       <div className="no-print" style={{ marginBottom: 'var(--ps-space-4, 16px)', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -254,7 +350,7 @@ export default function QuantitativoPage() {
         <EstadoVazio
           titulo="Nenhum quantitativo gerado para este orçamento"
           descricao="Escolha o orçamento de origem e clique em “Gerar quantitativo”. O sistema expande a composição dos serviços e consolida os insumos e as funções, com a conta aberta de cada linha."
-          acao={<button type="button" disabled={busy || !orcSel} onClick={() => { void gerar() }} style={btnPri} data-testid="quantitativo-vazio-gerar">{busy ? 'Gerando…' : 'Gerar quantitativo'}</button>}
+          acao={<button type="button" disabled={busy || !orcSel || semItens} onClick={() => { void gerar() }} style={btnPri} data-testid="quantitativo-vazio-gerar">{busy ? 'Gerando…' : 'Gerar quantitativo'}</button>}
         />
       ) : (
         <TabelaPremium<Item>
@@ -266,6 +362,36 @@ export default function QuantitativoPage() {
         />
       )}
 
+      <FormularioLateral
+        aberto={!!emb}
+        aoFechar={() => setEmb(null)}
+        titulo="Definir embalagem"
+        subtitulo={emb ? `${emb.item.descricao} · a conta está em ${emb.item.unidade || 'unidade'}` : undefined}
+        ajudaChave="projetos.quantitativo.acao_embalagem"
+        rodape={
+          <span style={{ display: 'inline-flex', gap: 8 }}>
+            <button type="button" onClick={() => setEmb(null)} style={btnSec}>Cancelar</button>
+            <button type="button" disabled={!!emb?.salvando} onClick={() => { void salvarEmbalagem() }} style={btnPri} data-testid="quantitativo-embalagem-salvar">
+              {emb?.salvando ? 'Salvando…' : 'Salvar embalagem'}
+            </button>
+          </span>
+        }
+      >
+        {emb ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <CampoFormulario rotulo="Embalagem de compra" ajudaChave="projetos.quantitativo.embalagem_unidade" obrigatorio erro={emb.erroUn ?? undefined}>
+              <input value={emb.unidade} onChange={(e) => setEmb({ ...emb, unidade: e.target.value })} placeholder="PLACA, BARRA, CX…" style={inp} data-testid="quantitativo-embalagem-unidade" />
+            </CampoFormulario>
+            <CampoFormulario rotulo={`Quantos ${emb.item.unidade || 'unidades'} vêm em 1 embalagem`} ajudaChave="projetos.quantitativo.embalagem_fator" obrigatorio erro={emb.erroFator ?? undefined}>
+              <input value={emb.fator} onChange={(e) => setEmb({ ...emb, fator: e.target.value })} inputMode="decimal" placeholder="ex.: 2,16" style={inp} data-testid="quantitativo-embalagem-fator" />
+            </CampoFormulario>
+            <div style={{ color: TEXTM, fontSize: 'var(--ps-fs-sm)' }}>
+              Fica salvo no cadastro do produto e vale para os próximos quantitativos. Depois de salvar, toque em “Gerar quantitativo” para recalcular.
+            </div>
+          </div>
+        ) : null}
+      </FormularioLateral>
+
       {toast ? <div className="no-print" style={toastStyle} role="status">{toast}</div> : null}
     </PaginaPremium>
   )
@@ -274,6 +400,7 @@ export default function QuantitativoPage() {
 const botaoBase: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontWeight: 700 }
 const btnPri: CSSProperties = { ...botaoBase, border: 'none', background: DESTAQUE, color: 'var(--ps-contraste, var(--ps-fundo))', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', minHeight: 42 }
 const btnSec: CSSProperties = { ...botaoBase, border: `1px solid ${BORDA}`, background: SUPERF, color: TEXTO, borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', minHeight: 42 }
+const btnLink: CSSProperties = { border: 'none', background: 'transparent', padding: 0, cursor: 'pointer', color: DESTAQUE, fontWeight: 700, fontSize: 'var(--ps-fs-sm)', textDecoration: 'underline' }
 const inp: CSSProperties = { width: '100%', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '9px 10px', fontSize: 'var(--ps-fs-sm)', marginTop: 4, boxSizing: 'border-box', minHeight: 40, color: TEXTO, background: SUPERF }
 const segBase: CSSProperties = { border: 'none', cursor: 'pointer', padding: '8px 14px', fontSize: 'var(--ps-fs-sm)', fontWeight: 600, minHeight: 38 }
 const segAtivo: CSSProperties = { ...segBase, background: DESTAQUE, color: 'var(--ps-contraste, var(--ps-fundo))' }
