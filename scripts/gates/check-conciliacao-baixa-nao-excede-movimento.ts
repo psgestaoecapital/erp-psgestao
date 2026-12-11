@@ -22,7 +22,7 @@ let falhas = 0
 const ok = (c: boolean, m: string) => { if (!c) { falhas++; console.error(`✘ ${m}`) } else console.log(`✓ ${m}`) }
 
 // ── (A) migration ─────────────────────────────────────────────────────────────────────────────────
-const mig = readFileSync('supabase/migrations/20261213170020_conciliacao_ajustar_valores_baixa_nao_excede_movimento.sql', 'utf8')
+const mig = readFileSync('supabase/migrations/20261213191020_conciliacao_ajustar_valores_baixa_nao_excede_movimento.sql', 'utf8')
 
 ok(/CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.fn_conciliacao_ajustar_valores\(p_lancamento_id uuid, p_tipo text, p_valor_juros numeric[^)]*p_movimento_id uuid[^)]*\)/.test(mig),
    'migration: recria fn_conciliacao_ajustar_valores com a MESMA assinatura (7 parâmetros) — sem overload')
