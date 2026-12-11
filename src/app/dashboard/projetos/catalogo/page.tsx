@@ -523,7 +523,7 @@ export default function CatalogoServicosPage() {
           <div className="font-medium text-[#3D2314]">{s.nome}</div>
           <div className="mt-0.5 flex flex-wrap gap-1">
             {(s.custo_unitario_total ?? 0) === 0 && (s.qtd_itens_bom ?? 0) > 0 && (
-              <span className="rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-medium text-red-800">
+              <span className="rounded-full bg-red-100 px-2 py-0.5 text-[12px] font-medium text-red-800">
                 Sem CPU
               </span>
             )}
@@ -534,7 +534,7 @@ export default function CatalogoServicosPage() {
               (s.custo_material ?? 0) === 0 &&
               (s.custo_equipamento ?? 0) === 0 && (
                 <span
-                  className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800"
+                  className="rounded-full bg-amber-100 px-2 py-0.5 text-[12px] font-medium text-amber-800"
                   title="Há materiais/equipamentos na composição sem preço: eles entram como R$ 0,00 e não somam no custo. O valor ao lado reflete só o que tem preço (ex.: mão de obra). Abra o serviço e informe o custo do material."
                 >
                   Material sem preço
@@ -542,7 +542,7 @@ export default function CatalogoServicosPage() {
               )}
             {premissaAConfirmar(s) && (
               <span
-                className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800"
+                className="rounded-full bg-amber-100 px-2 py-0.5 text-[12px] font-medium text-amber-800"
                 title={
                   produtividadeIncoerente(s)
                     ? `Produtividade incoerente: ${s.produtividade_unidade_dia}/dia não bate com equipe × produção por pessoa (${s.equipe_pessoas} × ${s.produtividade_pessoa} = ${Number(s.equipe_pessoas) * Number(s.produtividade_pessoa)}/dia). O custo da mão de obra depende dessa conta; confirme a produtividade real.`
@@ -590,7 +590,7 @@ export default function CatalogoServicosPage() {
         // A conta do custo da mão de obra depende dela, então o selo pede a confirmação antes de confiar no preço.
         premissaAConfirmar(s) ? (
           <span
-            className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800"
+            className="rounded-full bg-amber-100 px-2 py-0.5 text-[12px] font-medium text-amber-800"
             title={
               produtividadeIncoerente(s)
                 ? `Incoerente: ${s.produtividade_unidade_dia}/dia ≠ equipe × produção por pessoa (${s.equipe_pessoas} × ${s.produtividade_pessoa} = ${Number(s.equipe_pessoas) * Number(s.produtividade_pessoa)}/dia). Confirme a produtividade real para o preço ser confiável.`
@@ -622,7 +622,7 @@ export default function CatalogoServicosPage() {
         return (
           <span
             title={o.titulo}
-            className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider ${o.cls}`}
+            className={`inline-flex rounded-full px-2 py-0.5 text-[12px] font-medium uppercase tracking-wider ${o.cls}`}
           >
             {o.label}
           </span>
@@ -687,7 +687,7 @@ export default function CatalogoServicosPage() {
             <span className="whitespace-nowrap font-mono font-medium text-[#3D2314]">
               {p.bdi_pct.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%
             </span>
-            <span className="whitespace-nowrap font-sans text-[10px] text-[#3D2314]/55">{FONTE_BDI[p.fonte]}</span>
+            <span className="whitespace-nowrap font-sans text-[12px] text-[#3D2314]/55">{FONTE_BDI[p.fonte]}</span>
           </span>
         );
       },
