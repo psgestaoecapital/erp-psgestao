@@ -342,13 +342,13 @@ export default function CatalogoEpiPage() {
                       {e.modelo && <p style={{ fontSize: 12, color: C.muted, margin: '2px 0 0' }}>{e.modelo}</p>}
                     </div>
                     {e.is_global ? (
-                      <span style={{ fontSize: 9, fontWeight: 700, padding: '3px 8px', borderRadius: 4, background: C.gold + '22', color: C.gold }}>GLOBAL</span>
+                      <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 8px', borderRadius: 4, background: C.gold + '22', color: C.gold }}>GLOBAL</span>
                     ) : e.ativo === false ? (
-                      <span style={{ fontSize: 9, fontWeight: 700, padding: '3px 8px', borderRadius: 4, background: '#eee', color: C.muted }}>INATIVO</span>
+                      <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 8px', borderRadius: 4, background: '#eee', color: C.muted }}>INATIVO</span>
                     ) : null}
                   </div>
                   {e.categoria_nome && (
-                    <span style={{ fontSize: 10, padding: '3px 8px', borderRadius: 4, background: C.beigeLt, color: C.espressoLt, fontWeight: 600 }}>
+                    <span style={{ fontSize: 11, padding: '3px 8px', borderRadius: 4, background: C.beigeLt, color: C.espressoLt, fontWeight: 600 }}>
                       {e.categoria_nome}
                     </span>
                   )}
@@ -723,7 +723,7 @@ function ModalImportarEstoque({ companyId, onClose, onImported }: { companyId: s
                         <div style={{ fontSize: 11, color: C.muted }}>cód {c.codigo}{c.ja_importado && ' · já importado'}</div>
                       </td>
                       <td style={thTd}>
-                        <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 7px', borderRadius: 4, background: c.fonte === 'ge' ? '#e6f0ff' : '#fdeede', color: c.fonte === 'ge' ? '#1d4ed8' : '#b45309' }}>{fonteLabel(c.fonte)}</span>
+                        <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 7px', borderRadius: 4, background: c.fonte === 'ge' ? '#e6f0ff' : '#fdeede', color: c.fonte === 'ge' ? '#1d4ed8' : '#b45309' }}>{fonteLabel(c.fonte)}</span>
                       </td>
                       <td style={{ ...thTd, textAlign: 'right', color: c.saldo != null && c.saldo < 0 ? C.red : C.espressoLt }}>{c.saldo != null ? c.saldo : '—'}</td>
                       <td style={thTd}>

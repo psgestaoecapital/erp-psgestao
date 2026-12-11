@@ -9,6 +9,7 @@ import { comPrazo, MSG_CARREGAMENTO_FALHOU } from '@/lib/comPrazo'
 import { useEmpresaSelecionada, usePropriedade } from '@/lib/agro/usePecuaria'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 
 const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', LINE = '#E7DECF', MUT = 'rgba(61,35,20,0.6)'
 const GREEN = '#5C8D3F', RED = '#C44536'
@@ -129,11 +130,15 @@ export default function MovimentacoesPage() {
 
       {/* filtros */}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
-        <select value={tipo} onChange={(e) => setTipo(e.target.value)} style={selStyle}>
-          {TIPOS_FILTRO.map((t) => <option key={t.v} value={t.v}>{t.l}</option>)}
-        </select>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <select value={tipo} onChange={(e) => setTipo(e.target.value)} style={selStyle}>
+            {TIPOS_FILTRO.map((t) => <option key={t.v} value={t.v}>{t.l}</option>)}
+          </select>
+          <AjudaCampo chave="agro.movimentacoes.filtro_tipo" />
+        </span>
         <label style={{ fontSize: 12, color: MUT }}>de <input type="date" value={de} onChange={(e) => setDe(e.target.value)} style={inStyle} /></label>
         <label style={{ fontSize: 12, color: MUT }}>até <input type="date" value={ate} onChange={(e) => setAte(e.target.value)} style={inStyle} /></label>
+        <AjudaCampo chave="agro.movimentacoes.filtro_periodo" />
         <select value={fPiqOrig} onChange={(e) => setFPiqOrig(e.target.value)} style={selStyle} title="Piquete de origem">
           <option value="">Origem · todos</option>
           {piquetes.map((p) => <option key={p.id} value={p.nome}>De: {p.nome}</option>)}
@@ -147,7 +152,7 @@ export default function MovimentacoesPage() {
           {lotes.map((l) => <option key={l.id} value={l.id}>{l.codigo}</option>)}
         </select>
         <label style={{ fontSize: 12, color: MUT, display: 'flex', alignItems: 'center', gap: 5 }}>
-          <input type="checkbox" checked={incluirEstornadas} onChange={(e) => setIncluirEstornadas(e.target.checked)} /> mostrar estornadas
+          <input type="checkbox" checked={incluirEstornadas} onChange={(e) => setIncluirEstornadas(e.target.checked)} /> mostrar estornadas <AjudaCampo chave="agro.movimentacoes.filtro_estornadas" />
         </label>
         {(fPiqOrig || fPiqDest || fLote || tipo || de || ate) && (
           <button type="button" onClick={() => { setTipo(''); setDe(''); setAte(''); setFLote(''); setFPiqOrig(''); setFPiqDest('') }}

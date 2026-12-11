@@ -295,7 +295,13 @@ export default function EmitirNFeOSButton({
                       <label key={it.item_id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: C.espresso }}>
                         <input type="checkbox" checked={!!sel[it.item_id]} onChange={(e) => setSel((p) => ({ ...p, [it.item_id]: e.target.checked }))} />
                         <span style={{ flex: 1 }}>{it.descricao} <span style={{ color: C.espressoM }}>· {it.quantidade}× {brl(it.preco_unitario)}</span></span>
-                        <b>{brl(it.subtotal)}</b>
+                        {Number(it.desconto_rateado ?? 0) > 0
+                          ? <span style={{ display: 'inline-flex', alignItems: 'baseline', gap: 6, whiteSpace: 'nowrap' }}>
+                              <s style={{ color: C.espressoM, fontSize: 11 }}>{brl(it.subtotal)}</s>
+                              <span style={{ color: '#791F1F', fontSize: 10.5 }}>− {brl(Number(it.desconto_rateado))}</span>
+                              <b>{brl(Number((it.subtotal - Number(it.desconto_rateado ?? 0)).toFixed(2)))}</b>
+                            </span>
+                          : <b>{brl(it.subtotal)}</b>}
                       </label>
                     ))}
                   </div>
@@ -383,7 +389,7 @@ export default function EmitirNFeOSButton({
                 {/* trava de valor (§2.3/§8.1) — mostra a diferença em número */}
                 <div style={{ ...box('#F7F3EC', C.espresso), marginBottom: diverge ? 8 : 12 }}>
                   NF <b>{brl(totalNF)}</b> · OS <b>{brl(esperado)}</b>
-                  {descontoSel > 0 && <> · desconto da OS <b style={{ color: C.espresso }}>−{brl(descontoSel)}</b> · NF líquida <b>{brl(totalNFLiquido)}</b></>}
+                  {descontoSel > 0 && <> · desconto (itens + OS) <b style={{ color: C.espresso }}>−{brl(descontoSel)}</b> · NF líquida <b>{brl(totalNFLiquido)}</b></>}
                   {diverge && <> · diferença <b style={{ color: C.amber }}>{brl(Math.abs(diff))}</b></>}
                 </div>
 

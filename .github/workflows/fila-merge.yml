@@ -147,6 +147,11 @@ jobs:
           # Teto do lote de críticas por @pos: 5 (CEO 09/12 18:11; era 3). Bisseção no pior caso: 3 rodadas de @pos
           # (ceil(log2 5)). O LOTE_MIG_MAX (padrão 6) não corta abaixo de 5.
           LOTE_CRITICAS_MAX: ${{ vars.LOTE_CRITICAS_MAX || '5' }}
+          # Eng. Chefe 10/12 (vazão): quase toda crítica autorizada precisa RENUMERAR a migration (a main já passou da versão
+          # dela) e cada renumeração é um commit que espera o próprio CI antes do merge. Com 2 por rodada, o lote de até 5
+          # críticas nunca ficava pronto junto. 5 = o tamanho do lote; o script nunca passa do LOTE_MAX (6). A variável do
+          # repositório ATUALIZA_NA_VEZ ajusta sem código (2 = comportamento anterior).
+          ATUALIZA_NA_VEZ: ${{ vars.ATUALIZA_NA_VEZ || '5' }}
           # Prova da migration (#8315): INFORMATIVA até o CEO ligar (2 dias verdes). PROVA_BLOQUEIA=1 na variável do
           # repositório faz o check "prova" bloquear a fila. Padrão 0 (Eng. Chefe 10/12, conserto-main).
           PROVA_BLOQUEIA: ${{ vars.PROVA_BLOQUEIA || '0' }}

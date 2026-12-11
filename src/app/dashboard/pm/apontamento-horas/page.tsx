@@ -571,14 +571,16 @@ export default function ApontamentoHorasPage() {
               })}
             </div>
             {/* req de05cacd: deixa visível para o usuário QUE o tempo padrão aprendido não fica só na tela — ele
-                alimenta o preço sugerido e a previsão de estouro. Links de 1 toque para onde o número é usado. */}
+                alimenta o preço sugerido, a previsão de estouro E a prova do ganho 4–5× com IA. Links de 1 toque
+                para cada um dos três usos do número (requisito: "usado no preço, na previsão e no 4–5×"). */}
             <div data-testid="apont-tempo-padrao-usos" style={{ marginTop: 10, paddingTop: 10, borderTop: `1px solid ${BORDA}`, fontSize: 'var(--ps-fs-xs)', color: TEXTM, display: 'flex', alignItems: 'flex-start', gap: 6, flexWrap: 'wrap' }}>
               <span>
                 Este tempo padrão aprendido alimenta o{' '}
                 <Link href="/dashboard/pm/ia-preco" style={{ color: DOURADO, fontWeight: 600 }}>preço sugerido</Link>{' '}
-                (base de horas quando o serviço ainda não tem horas apontadas) e a{' '}
+                (base de horas quando o serviço ainda não tem horas apontadas), a{' '}
                 <Link href="/dashboard/pm/margem-job" style={{ color: DOURADO, fontWeight: 600 }}>previsão de estouro</Link>{' '}
-                (estimativa do job quando não há uma informada), e é a referência da prova do ganho 4–5× com IA.
+                (estimativa do job quando não há uma informada) e é a referência da{' '}
+                <Link href="/dashboard/pm/produtividade-5x" style={{ color: DOURADO, fontWeight: 600 }}>prova do ganho 4–5× com IA</Link>.
               </span>
               <AjudaCampo chave="pm.apontamento.tempo_padrao_usos" />
             </div>

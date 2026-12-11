@@ -249,7 +249,7 @@ export default function IncidentesPage() {
                         {i.descricao && <div style={{ fontSize: 12, color: C.muted, marginTop: 2, maxWidth: 420 }}>{i.descricao.length > 120 ? i.descricao.slice(0, 120) + '…' : i.descricao}</div>}
                       </Td>
                       <Td>
-                        <span style={{ display: 'inline-block', padding: '2px 8px', borderRadius: 4, fontSize: 10, fontWeight: 700, backgroundColor: g.cor + '22', color: g.cor }}>{g.label}</span>
+                        <span style={{ display: 'inline-block', padding: '2px 8px', borderRadius: 4, fontSize: 12, fontWeight: 700, backgroundColor: g.cor + '22', color: g.cor }}>{g.label}</span>
                         <div style={{ fontSize: 11, color: C.muted, marginTop: 3 }}>{rotuloTipo(i.tipo)}{i.agente_causador ? ` · ${i.agente_causador}` : ''}</div>
                       </Td>
                       <Td>{i.setor || <span style={{ color: C.muted }}>—</span>}</Td>
@@ -502,7 +502,7 @@ function IncidenteFormModal({ companyId, incidente, onClose, onSaved }: { compan
 const thLabel: React.CSSProperties = { display: 'inline-flex', alignItems: 'center' }
 const labelInline: React.CSSProperties = { display: 'flex', alignItems: 'center', fontSize: 11, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5 }
 const labelStyle: React.CSSProperties = { display: 'flex', alignItems: 'center', fontSize: 11, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }
-const labelMini: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', fontSize: 10.5, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 2 }
+const labelMini: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', fontSize: 12, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 2 }
 const btnMini: React.CSSProperties = { padding: '4px 10px', borderRadius: 6, border: `1px solid ${C.borderLt}`, backgroundColor: 'white', color: C.espresso, fontSize: 11, fontWeight: 600, cursor: 'pointer' }
 
 function inputStyle() {

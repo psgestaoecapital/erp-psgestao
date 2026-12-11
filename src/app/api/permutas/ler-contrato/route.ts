@@ -160,7 +160,7 @@ export async function POST(req: NextRequest) {
   let guarded
   try {
     guarded = await aiGuardedCall<Saida>(sb, {
-      origem: 'permuta_contrato', custoEstimado, companyId, feature: FEATURE,
+      origem: 'permuta_contrato', custoEstimado, companyId, feature: FEATURE, tetoProprio: true,
       run: async () => {
         const ctrl = new AbortController()
         const t = setTimeout(() => ctrl.abort(), TEMPO_LIMITE_MS)
@@ -221,8 +221,18 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, ia_desativada: true, codigo: demo ? 'demo_sem_ia' : 'ia_desativada', porque, o_que_fazer: fazer, erro: `${porque} ${fazer}` })
   }
   if (guarded.pausado || !guarded.result) {
-    const porque = 'A leitura por IA está pausada hoje porque o limite de custo do dia foi atingido.'
-    const fazer = 'Tente amanhã (o arquivo fica guardado) ou preencha agora pelo "+ Incluir permuta".'
+    // mensagem conforme QUEM travou (antes toda trava dizia "limite de custo do dia", mesmo quando não era)
+    const m = String(guarded.motivo || '')
+    const porque = /clínica|empresa/i.test(m)
+      ? 'Esta empresa já usou hoje todo o limite diário de leitura de contratos por IA.'
+      : /mensal/i.test(m)
+        ? 'A leitura por IA atingiu o limite do mês de toda a PS.'
+        : guarded.pausado
+          ? 'A leitura por IA está pausada agora pelo controle de custo da PS.'
+          : 'A leitura automática não devolveu resultado desta vez.'
+    const fazer = guarded.pausado
+      ? 'O arquivo fica guardado: tente amanhã ou preencha agora pelo "+ Incluir permuta". Se precisar hoje, avise o suporte PS.'
+      : 'Clique em "Ler de novo" em alguns minutos. O arquivo ficou guardado; não precisa enviar de novo.'
     await marcar(sb, principal.id, 'erro', { erro: `${porque} ${fazer}` })
     return NextResponse.json({ ok: false, budget_pausado: true, codigo: 'limite_custo', porque, o_que_fazer: fazer, erro: `${porque} ${fazer}` })
   }
