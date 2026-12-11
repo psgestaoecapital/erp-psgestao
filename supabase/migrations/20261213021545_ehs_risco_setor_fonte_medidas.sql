@@ -40,6 +40,10 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'id', v_id);
 END $function$;
 
+-- Nova assinatura (parâmetros fonte/medidas acrescentados) → reaplicar grants por assinatura.
+REVOKE ALL ON FUNCTION public.fn_ehs_setor_risco_incluir(uuid, uuid, text, text, text, text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_ehs_setor_risco_incluir(uuid, uuid, text, text, text, text, text) TO authenticated, service_role;
+
 CREATE OR REPLACE FUNCTION public.fn_ehs_setor_risco_alterar(
   p_id uuid, p_setor_id uuid, p_tipo text, p_descricao text,
   p_grau text DEFAULT NULL::text, p_fonte text DEFAULT NULL::text, p_medidas text DEFAULT NULL::text)
@@ -75,6 +79,10 @@ BEGIN
                              'grau', nullif(lower(btrim(p_grau)), ''), 'fonte', nullif(btrim(p_fonte), ''), 'medidas', nullif(btrim(p_medidas), '')));
   RETURN jsonb_build_object('ok', true, 'id', p_id);
 END $function$;
+
+-- Nova assinatura (parâmetros fonte/medidas acrescentados) → reaplicar grants por assinatura.
+REVOKE ALL ON FUNCTION public.fn_ehs_setor_risco_alterar(uuid, uuid, text, text, text, text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_ehs_setor_risco_alterar(uuid, uuid, text, text, text, text, text) TO authenticated, service_role;
 
 -- Ajuda de campo (RD-95) das novas colunas
 INSERT INTO public.erp_ajuda_campo (chave, rota, grupo, rotulo, o_que_preencher, para_que_serve, exemplo, erro_comum, vertical, ordem)
