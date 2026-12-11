@@ -387,7 +387,7 @@ export default function PainelGente({ companyId, dataIni, dataFim, setoresPermit
           {/* Semáforo de saúde geral — assinatura 1. RD-46: nunca verde sobre dado ausente. */}
           {saudeIndefinida ? (
             <div style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(250,247,242,0.4)', borderRadius: 12, padding: '10px 16px', minWidth: 210 }}>
-              <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: 1, color: 'rgba(250,247,242,0.6)' }}>Saúde geral</div>
+              <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: 1, color: 'rgba(250,247,242,0.6)' }}>Saúde geral</div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '2px 0' }}>
                 <span style={{ fontSize: 18 }}>{loading ? '⏳' : '⚠️'}</span>
                 <span style={{ fontSize: 16, fontWeight: 700, color: '#E8DCC8' }}>{loading ? 'Calculando…' : 'Não foi possível calcular'}</span>
@@ -396,7 +396,7 @@ export default function PainelGente({ companyId, dataIni, dataFim, setoresPermit
             </div>
           ) : (
             <div style={{ background: 'rgba(255,255,255,0.06)', border: `1px solid ${TOM_COR[tomGeral]}`, borderRadius: 12, padding: '10px 16px', minWidth: 210 }}>
-              <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: 1, color: 'rgba(250,247,242,0.6)' }}>Saúde geral</div>
+              <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: 1, color: 'rgba(250,247,242,0.6)' }}>Saúde geral</div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '2px 0' }}>
                 <span style={{ fontSize: 18 }}>{TOM_DOT[tomGeral]}</span>
                 <span style={{ fontSize: 18, fontWeight: 700, color: TOM_COR[tomGeral] === S_AMBAR ? '#E8B94A' : TOM_COR[tomGeral] === S_VERM ? '#E08A8A' : '#7FD1A8' }}>
@@ -522,7 +522,7 @@ export default function PainelGente({ companyId, dataIni, dataFim, setoresPermit
                       {donutData.map((d, i) => <Cell key={i} fill={d.cor} />)}
                     </Pie>
                     <Tooltip formatter={(v, n) => [h1(Number(v)), n as string] as [string, string]} />
-                    <Legend wrapperStyle={{ fontSize: 10 }} />
+                    <Legend wrapperStyle={{ fontSize: 12 }} />
                   </PieChart>
                 </ResponsiveContainer>
               )}
@@ -561,8 +561,8 @@ export default function PainelGente({ companyId, dataIni, dataFim, setoresPermit
             <Card titulo="Ranking · horas extras por setor" tag={badgeFiltro} nota={rankingBarras.length === 12 ? 'top 12 · janela do filtro' : 'janela do filtro'}>
               <ResponsiveContainer width="100%" height={Math.max(160, rankingBarras.length * 28)}>
                 <BarChart data={rankingBarras} layout="vertical" margin={{ left: 8, right: 16, top: 4, bottom: 4 }}>
-                  <XAxis type="number" tick={{ fontSize: 10, fill: MUT }} />
-                  <YAxis type="category" dataKey="nome" width={140} tick={{ fontSize: 10, fill: ESP }} />
+                  <XAxis type="number" tick={{ fontSize: 12, fill: MUT }} />
+                  <YAxis type="category" dataKey="nome" width={140} tick={{ fontSize: 12, fill: ESP }} />
                   <Tooltip formatter={(v) => [h1(Number(v)), 'Horas extras'] as [string, string]} />
                   <Bar dataKey="extras" radius={[0, 4, 4, 0]} isAnimationActive={false}>{rankingBarras.map((_, i) => <Cell key={i} fill={GOLD} />)}</Bar>
                 </BarChart>
@@ -572,8 +572,8 @@ export default function PainelGente({ companyId, dataIni, dataFim, setoresPermit
               <ResponsiveContainer width="100%" height={Math.max(160, headcountArea.length * 28)}>
                 <AreaChart data={headcountArea} layout="vertical" margin={{ left: 8, right: 16, top: 4, bottom: 4 }}>
                   <defs><linearGradient id="hcGrad" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stopColor={GOLD} stopOpacity={0.25} /><stop offset="100%" stopColor={GOLD} stopOpacity={0.85} /></linearGradient></defs>
-                  <XAxis type="number" tick={{ fontSize: 10, fill: MUT }} />
-                  <YAxis type="category" dataKey="nome" width={140} tick={{ fontSize: 10, fill: ESP }} />
+                  <XAxis type="number" tick={{ fontSize: 12, fill: MUT }} />
+                  <YAxis type="category" dataKey="nome" width={140} tick={{ fontSize: 12, fill: ESP }} />
                   <Tooltip formatter={(v) => [n0(Number(v)), 'Pessoas'] as [string, string]} />
                   <Area dataKey="headcount" fill="url(#hcGrad)" stroke={GOLD} isAnimationActive={false} />
                 </AreaChart>
@@ -651,8 +651,8 @@ function Heatmap({ deptos, onPick, selecionado, mostrarBanco }: { deptos: BiDept
       <table style={{ borderCollapse: 'separate', borderSpacing: 3, minWidth: 520 }}>
         <thead>
           <tr>
-            <th style={{ textAlign: 'left', fontSize: 10, color: MUT, fontWeight: 700, padding: '2px 8px', textTransform: 'uppercase', letterSpacing: 0.5 }}>Setor</th>
-            {metrics.map((m) => <th key={String(m.key)} style={{ fontSize: 10, color: MUT, fontWeight: 700, padding: '2px 6px', textTransform: 'uppercase', letterSpacing: 0.5 }}>{m.label}</th>)}
+            <th style={{ textAlign: 'left', fontSize: 12, color: MUT, fontWeight: 700, padding: '2px 8px', textTransform: 'uppercase', letterSpacing: 0.5 }}>Setor</th>
+            {metrics.map((m) => <th key={String(m.key)} style={{ fontSize: 12, color: MUT, fontWeight: 700, padding: '2px 6px', textTransform: 'uppercase', letterSpacing: 0.5 }}>{m.label}</th>)}
           </tr>
         </thead>
         <tbody>
@@ -714,7 +714,7 @@ function DrillDia({ porDia, companyId, depto }: { porDia: CanonDia[]; companyId:
               <span style={{ fontSize: 12.5, color: ESP, fontWeight: 600, minWidth: 62, textAlign: 'right' }}>{h1(d.horas_trabalhadas)}</span>
               {d.horas_extras > 0 && <span style={{ fontSize: 11, color: GOLD, fontWeight: 600 }}>+{h1(d.horas_extras)}</span>}
               <span style={{ fontSize: 11, color: MUT }}>{d.presentes}p</span>
-              {d.infracoes > 0 && <span style={{ fontSize: 10, fontWeight: 700, color: S_VERM, background: RED_BG, padding: '2px 6px', borderRadius: 4 }}>⚠ {d.infracoes}</span>}
+              {d.infracoes > 0 && <span style={{ fontSize: 12, fontWeight: 700, color: S_VERM, background: RED_BG, padding: '2px 6px', borderRadius: 4 }}>⚠ {d.infracoes}</span>}
               <span style={{ fontSize: 13, color: MUT, transform: ab ? 'rotate(90deg)' : 'none', transition: 'transform .15s' }}>›</span>
             </button>
             {ab && (
@@ -726,10 +726,10 @@ function DrillDia({ porDia, companyId, depto }: { porDia: CanonDia[]; companyId:
                 ) : (
                   <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
                     <thead><tr>
-                      <th style={{ textAlign: 'left', fontSize: 10, color: MUT, fontWeight: 700, padding: '2px 6px', textTransform: 'uppercase' }}>Setor</th>
-                      <th style={{ textAlign: 'right', fontSize: 10, color: MUT, fontWeight: 700, padding: '2px 6px', textTransform: 'uppercase' }}>Horas</th>
-                      <th style={{ textAlign: 'right', fontSize: 10, color: MUT, fontWeight: 700, padding: '2px 6px', textTransform: 'uppercase' }}>Extras</th>
-                      <th style={{ textAlign: 'right', fontSize: 10, color: MUT, fontWeight: 700, padding: '2px 6px', textTransform: 'uppercase' }}>Pessoas</th>
+                      <th style={{ textAlign: 'left', fontSize: 12, color: MUT, fontWeight: 700, padding: '2px 6px', textTransform: 'uppercase' }}>Setor</th>
+                      <th style={{ textAlign: 'right', fontSize: 12, color: MUT, fontWeight: 700, padding: '2px 6px', textTransform: 'uppercase' }}>Horas</th>
+                      <th style={{ textAlign: 'right', fontSize: 12, color: MUT, fontWeight: 700, padding: '2px 6px', textTransform: 'uppercase' }}>Extras</th>
+                      <th style={{ textAlign: 'right', fontSize: 12, color: MUT, fontWeight: 700, padding: '2px 6px', textTransform: 'uppercase' }}>Pessoas</th>
                     </tr></thead>
                     <tbody>
                       {setores[d.data].map((s) => (
@@ -766,7 +766,7 @@ function Kpi({ titulo, valor, ctx, spark, cur, prev, betterLower, deltaFmt, sufi
   const barra = tomForce ? TOM_COR[tomForce] : GOLD
   return (
     <div style={{ background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: '14px 15px', borderTop: `3px solid ${barra}` }}>
-      <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT, fontWeight: 700 }}>{titulo}</div>
+      <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT, fontWeight: 700 }}>{titulo}</div>
       <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 8, margin: '4px 0 2px' }}>
         <span style={{ fontSize: 24, fontWeight: 700, color: ESP, fontVariantNumeric: 'tabular-nums' }}>{valor}</span>
         {spark && spark.length > 1 && (
@@ -779,7 +779,7 @@ function Kpi({ titulo, valor, ctx, spark, cur, prev, betterLower, deltaFmt, sufi
         {delta != null ? (
           <span style={{ fontSize: 11, fontWeight: 700, color: corDelta }}>{seta} {dfmt(Math.abs(delta))}</span>
         ) : (
-          <span style={{ fontSize: 10, color: MUT, fontStyle: 'italic' }}>sem período anterior</span>
+          <span style={{ fontSize: 12, color: MUT, fontStyle: 'italic' }}>sem período anterior</span>
         )}
         <span style={{ fontSize: 11, color: MUT }}>· {ctx}</span>
       </div>
@@ -790,7 +790,7 @@ function Kpi({ titulo, valor, ctx, spark, cur, prev, betterLower, deltaFmt, sufi
 function MiniKpi({ label, valor, sub, cor }: { label: string; valor: string; sub?: string; cor?: string }) {
   return (
     <div style={{ background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '11px 13px' }}>
-      <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT, fontWeight: 700 }}>{label}</div>
+      <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT, fontWeight: 700 }}>{label}</div>
       <div style={{ fontSize: 22, fontWeight: 700, color: cor ?? ESP, fontVariantNumeric: 'tabular-nums', lineHeight: 1.2, marginTop: 2 }}>{valor}</div>
       {sub && <div style={{ fontSize: 11, color: MUT, marginTop: 2 }}>{sub}</div>}
     </div>
@@ -801,8 +801,8 @@ function SecHdr({ titulo, nota, tag, lock, selo }: { titulo: string; nota?: stri
     <div style={{ margin: '2px 0 10px' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <span style={{ fontSize: 12, fontWeight: 800, letterSpacing: 0.4, textTransform: 'uppercase', color: ESP }}>{titulo}</span>
-        {lock && <span style={{ fontSize: 10, fontWeight: 800, color: '#1E5A3A', background: '#DCF3E6', padding: '2px 8px', borderRadius: 6 }}>🔒 fechamento legal · não recorta pelo filtro</span>}
-        {tag && <span style={{ fontSize: 10, fontWeight: 700, color: '#854F0B', background: '#FAEEDA', padding: '2px 8px', borderRadius: 6 }}>{tag}</span>}
+        {lock && <span style={{ fontSize: 12, fontWeight: 800, color: '#1E5A3A', background: '#DCF3E6', padding: '2px 8px', borderRadius: 6 }}>🔒 fechamento legal · não recorta pelo filtro</span>}
+        {tag && <span style={{ fontSize: 12, fontWeight: 700, color: '#854F0B', background: '#FAEEDA', padding: '2px 8px', borderRadius: 6 }}>{tag}</span>}
         {selo && <span style={{ marginLeft: 'auto' }}>{selo}</span>}
       </div>
       {nota && <div style={{ fontSize: 11, color: MUT, marginTop: 3, fontStyle: 'italic' }}>{nota}</div>}
@@ -814,7 +814,7 @@ function Card({ titulo, nota, tag, children }: { titulo: string; nota?: string; 
     <section style={{ background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap', marginBottom: nota ? 2 : 10 }}>
         <span style={{ fontSize: 13.5, fontWeight: 700, color: ESP }}>{titulo}</span>
-        {tag && <span style={{ fontSize: 10, fontWeight: 700, color: '#1F6B3A', background: '#E6F4EC', padding: '2px 8px', borderRadius: 6, alignSelf: 'center' }}>{tag}</span>}
+        {tag && <span style={{ fontSize: 12, fontWeight: 700, color: '#1F6B3A', background: '#E6F4EC', padding: '2px 8px', borderRadius: 6, alignSelf: 'center' }}>{tag}</span>}
       </div>
       {nota && <div style={{ fontSize: 11, color: MUT, marginBottom: 10, fontStyle: 'italic' }}>{nota}</div>}
       {children}
@@ -834,7 +834,7 @@ function SemDados({ titulo, falta }: { titulo: string; falta: string }) {
   )
 }
 function Th({ children }: { children?: React.ReactNode }) {
-  return <th style={{ padding: '10px 14px', textAlign: 'left', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT, whiteSpace: 'nowrap' }}>{children}</th>
+  return <th style={{ padding: '10px 14px', textAlign: 'left', fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT, whiteSpace: 'nowrap' }}>{children}</th>
 }
 function Td({ children, style }: { children?: React.ReactNode; style?: React.CSSProperties }) {
   return <td style={{ padding: '10px 14px', color: ESP, fontVariantNumeric: 'tabular-nums', ...style }}>{children}</td>
