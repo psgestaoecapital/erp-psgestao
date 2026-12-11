@@ -1369,20 +1369,20 @@ function EditarLeadModal({ lead, empresa, origens, onClose, onSaved }: {
           <h2 style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, margin: 0 }}>Editar lead</h2>
           <button onClick={onClose} style={btnSec}>Fechar</button>
         </div>
-        <label style={lbl}>Empresa<input style={inp} value={f.empresa} onChange={(e) => setF({ ...f, empresa: e.target.value })} /></label>
-        <label style={lbl}>Contato (nome)<input style={inp} value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></label>
+        <label style={lbl}>Empresa<AjudaCampo chave="pm.leads.novo_empresa" /><input style={inp} value={f.empresa} onChange={(e) => setF({ ...f, empresa: e.target.value })} /></label>
+        <label style={lbl}>Contato (nome)<AjudaCampo chave="pm.leads.novo_contato_nome" /><input style={inp} value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></label>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-          <label style={lbl}>Email<input style={inp} value={f.contato_email} onChange={(e) => setF({ ...f, contato_email: e.target.value })} /></label>
-          <label style={lbl}>Telefone<input style={inp} value={f.contato_telefone} onChange={(e) => setF({ ...f, contato_telefone: e.target.value })} /></label>
+          <label style={lbl}>Email<AjudaCampo chave="pm.leads.novo_contato_email" /><input style={inp} value={f.contato_email} onChange={(e) => setF({ ...f, contato_email: e.target.value })} /></label>
+          <label style={lbl}>Telefone<AjudaCampo chave="pm.leads.novo_contato_telefone" /><input style={inp} value={f.contato_telefone} onChange={(e) => setF({ ...f, contato_telefone: e.target.value })} /></label>
         </div>
-        <label style={lbl}>Origem do Lead
+        <label style={lbl}>Origem do Lead<AjudaCampo chave="pm.leads.novo_origem" />
           <select style={inp} value={f.origem} onChange={(e) => setF({ ...f, origem: e.target.value })}>
             {!origens.some((o) => o.chave === f.origem) && f.origem && <option value={f.origem}>{f.origem}</option>}
             {origens.map((o) => <option key={o.chave} value={o.chave}>{o.nome}</option>)}
           </select>
         </label>
-        <label style={lbl}>Valor Total Estimado do Contrato (R$)<CampoMoeda style={inp} value={f.valor_estimado} onChange={(v) => setF({ ...f, valor_estimado: v })} placeholder="R$ 0,00" /></label>
-        <label style={lbl}>Observações<input style={inp} value={f.observacoes} onChange={(e) => setF({ ...f, observacoes: e.target.value })} /></label>
+        <label style={lbl}>Valor Total Estimado do Contrato (R$)<AjudaCampo chave="pm.leads.novo_valor_estimado" /><CampoMoeda style={inp} value={f.valor_estimado} onChange={(v) => setF({ ...f, valor_estimado: v })} placeholder="R$ 0,00" /></label>
+        <label style={lbl}>Observações<AjudaCampo chave="pm.leads.novo_observacoes" /><input style={inp} value={f.observacoes} onChange={(e) => setF({ ...f, observacoes: e.target.value })} /></label>
         {erro && <div style={{ background: RED_TINT, color: RED, padding: '7px 10px', borderRadius: 6, fontSize: 'var(--ps-fs-xs, 12px)', marginTop: 8 }}>{erro}</div>}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
           <button onClick={onClose} style={btnGhost}>Cancelar</button>
