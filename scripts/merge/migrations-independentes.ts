@@ -159,12 +159,31 @@ function extrairChaves(sql: string, apartirDe: number): string[] | null {
   return null
 }
 
+// SQL DINÂMICO DE VERDADE (Eng. Chefe 10/12 — vazão do lote de críticas): antes, QUALQUER `EXECUTE` ou bloco `DO` virava
+// dúvida. Só que `GRANT/REVOKE EXECUTE ON FUNCTION` (privilégio, presente em ~40% das migrations) casava o `\bEXECUTE\b`,
+// e o `EXECUTE format(...)` dentro do CORPO de uma função criada não roda na migration — só a define. Resultado medido em
+// 10/12: o lote de críticas saía com 1 PR por @pos (~20 min) e 71 críticas autorizadas esperavam. Agora:
+//   • `EXECUTE ON …` (privilégio) não é SQL dinâmico;
+//   • corpo de FUNÇÃO ($tag$…$tag$ fora de DO) não é executado → ignorado na checagem de dinâmico (como já era na análise);
+//   • bloco DO SEM `EXECUTE` é SQL estático: o corpo é ANALISADO (as tabelas que ele altera/insere entram em `tocados`);
+//   • bloco DO COM `EXECUTE`, ou `EXECUTE` no nível superior → continua dúvida (cai para 1 por rodada, como antes).
+const RE_DO = /\bDO\s+(?:LANGUAGE\s+\w+\s+)?\$([a-z_]*)\$([\s\S]*?)\$\1\$(?:\s+LANGUAGE\s+\w+)?/gi
+// privilégio (`GRANT/REVOKE EXECUTE ON`) e gatilho (`FOR EACH ROW EXECUTE FUNCTION|PROCEDURE`) não são SQL dinâmico
+const semPrivilegio = (s: string) => s.replace(/\bEXECUTE\s+ON\b/gi, ' ON ').replace(/\bEXECUTE\s+(?:FUNCTION|PROCEDURE)\b/gi, ' FUNCTION ')
+const ehDinamico = (s: string) => /\bEXECUTE\b/i.test(semPrivilegio(s))
+
 export function analisar(sqlBruto: string): Analise {
   const texto = tiraComentarios(sqlBruto)
   const a: Analise = { tocados: new Set(), criados: new Set(), duvida: null, texto, appendOnly: new Set() }
   if (!texto.trim()) { a.duvida = 'migration vazia ou ilegível'; return a }
-  if (/\bEXECUTE\b/i.test(texto) || /\bDO\s+(\$|LANGUAGE)/i.test(texto)) { a.duvida = 'SQL dinâmico (EXECUTE/DO)'; return a }
-  const semCorpos = texto.replace(/\$([a-z_]*)\$[\s\S]*?\$\1\$/gi, ' $$$$ ')
+  // 1) blocos DO: com EXECUTE → dúvida; sem EXECUTE → o corpo vira SQL comum (analisado abaixo).
+  let dinamicoNoDo = false
+  const doInline = texto.replace(RE_DO, (_m, _tag, corpo: string) => { if (ehDinamico(corpo)) dinamicoNoDo = true; return ` ${corpo} ; ` })
+  if (dinamicoNoDo) { a.duvida = 'SQL dinâmico (EXECUTE dentro de bloco DO)'; return a }
+  if (/\bDO\s+(\$|LANGUAGE)/i.test(doInline)) { a.duvida = 'bloco DO ilegível'; return a }
+  // 2) corpos de função (definição, não execução) saem; EXECUTE que sobra no nível superior é dinâmico de verdade.
+  const semCorpos = doInline.replace(/\$([a-z_]*)\$[\s\S]*?\$\1\$/gi, ' $$$$ ')
+  if (ehDinamico(semCorpos)) { a.duvida = 'SQL dinâmico (EXECUTE fora de função)'; return a }
   const NOME = String.raw`((?:"?[\w]+"?\.)?"?[\w]+"?)`
   const IFX = String.raw`(?:IF\s+(?:NOT\s+)?EXISTS\s+)?`
   const catChaves = new Map<string, Set<string>>()
@@ -209,7 +228,8 @@ export function analisar(sqlBruto: string): Analise {
     }
   }
   const dml = [
-    String.raw`\bUPDATE\s+(?:ONLY\s+)?${NOME}\s+(?:AS\s+\w+\s+)?SET\b`,
+    // alias com ou sem AS (`UPDATE public.t x SET`), muito comum no corpo de DO — sem isso a tabela não era vista
+    String.raw`\bUPDATE\s+(?:ONLY\s+)?${NOME}\s+(?:(?:AS\s+)?(?!SET\b)\w+\s+)?SET\b`,
     String.raw`\bDELETE\s+FROM\s+(?:ONLY\s+)?${NOME}`, String.raw`\bTRUNCATE\s+(?:TABLE\s+)?${NOME}`,
     String.raw`\bCOMMENT\s+ON\s+(?:TABLE|VIEW|COLUMN|FUNCTION|MATERIALIZED\s+VIEW)\s+${NOME}`,
     String.raw`\b(?:GRANT|REVOKE)\b[^;]*?\bON\s+(?:TABLE\s+|FUNCTION\s+|ALL\s+\w+\s+IN\s+SCHEMA\s+)?${NOME}`,
