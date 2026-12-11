@@ -541,15 +541,17 @@ function Inner() {
       {/* ── Modal de motivo (devolução / cancelamento) — bottom sheet PS no lugar do window.prompt() ── */}
       {motivoModal && (
         <Modal onClose={() => { setMotivoModal(null); setMotivoErro(null) }} titulo={motivoModal.titulo}>
-          <label style={{ display: 'block', fontSize: 12.5, color: C.espM, marginBottom: 6 }}>{motivoModal.label}</label>
-          <textarea
-            value={motivoTxt}
-            onChange={(e) => { setMotivoTxt(e.target.value); if (motivoErro) setMotivoErro(null) }}
-            rows={3}
-            autoFocus
-            placeholder="Descreva o motivo…"
-            style={{ ...inp, display: 'block', width: '100%', resize: 'vertical', fontFamily: 'inherit', minHeight: 72 }}
-          />
+          <label style={{ display: 'block', fontSize: 12.5, color: C.espM, marginBottom: 6 }}>
+            {motivoModal.label} <AjudaCampo chave="revenda.vendas.motivo" rota="/dashboard/revenda/vendas" />
+            <textarea
+              value={motivoTxt}
+              onChange={(e) => { setMotivoTxt(e.target.value); if (motivoErro) setMotivoErro(null) }}
+              rows={3}
+              autoFocus
+              placeholder="Descreva o motivo…"
+              style={{ ...inp, display: 'block', width: '100%', resize: 'vertical', fontFamily: 'inherit', minHeight: 72, marginTop: 6 }}
+            />
+          </label>
           {motivoErro && <div style={{ fontSize: 12, color: C.red, marginTop: 6 }}>{motivoErro}</div>}
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
             <button onClick={() => { setMotivoModal(null); setMotivoErro(null) }} style={btnGhost}>Voltar</button>
@@ -660,15 +662,17 @@ function Inner() {
             {linha('Total produtos', brl(n.totais.produtos))}
             {n.totais.ibsCbs && linha('Total IBS/CBS', `base ${brl(n.totais.ibsCbs.base)} · CBS ${brl(n.totais.ibsCbs.cbs)} · IBS ${brl(n.totais.ibsCbs.ibs)}`)}
 
-            <div style={secTit}>
-              Informações complementares <AjudaCampo chave="revenda.vendas.nfe_info_complementares" rota="/dashboard/revenda/vendas" />
-            </div>
-            <textarea
-              value={nfeCard.infoCpl}
-              onChange={(e) => setNfeCard((c) => c ? { ...c, infoCpl: e.target.value } : c)}
-              rows={4}
-              style={{ ...inp, display: 'block', width: '100%', resize: 'vertical', fontFamily: 'inherit', minHeight: 84 }}
-            />
+            <label style={{ display: 'block' }}>
+              <div style={secTit}>
+                Informações complementares <AjudaCampo chave="revenda.vendas.nfe_info_complementares" rota="/dashboard/revenda/vendas" />
+              </div>
+              <textarea
+                value={nfeCard.infoCpl}
+                onChange={(e) => setNfeCard((c) => c ? { ...c, infoCpl: e.target.value } : c)}
+                rows={4}
+                style={{ ...inp, display: 'block', width: '100%', resize: 'vertical', fontFamily: 'inherit', minHeight: 84 }}
+              />
+            </label>
             <div style={{ fontSize: 11, color: nfeCard.infoCpl.length > nfeCard.limite ? C.red : C.espM, marginTop: 4 }}>
               {nfeCard.infoCpl.length}/{nfeCard.limite} caracteres{nfeCard.infoCpl.length > nfeCard.limite ? ' — acima do limite; a nota não sai' : ''}
             </div>
@@ -709,7 +713,7 @@ function Inner() {
       {/* ── Modal checklist ── */}
       {chkVenda && (
         <Modal onClose={() => { setChkVenda(null); setChkRenaveOk(null) }} titulo={`Entrega — ${chkVenda.modelo || ''} ${chkVenda.placa || ''}`}>
-          <p style={{ fontSize: 12.5, color: C.espM, margin: '0 0 10px' }}>Marque os itens conferidos. Os <b>obrigatórios</b> precisam estar marcados para concluir a entrega.</p>
+          <p style={{ fontSize: 12.5, color: C.espM, margin: '0 0 10px', display: 'flex', alignItems: 'center', gap: 4 }}><span style={{ flex: 1 }}>Marque os itens conferidos. Os <b>obrigatórios</b> precisam estar marcados para concluir a entrega.</span><AjudaCampo chave="revenda.vendas.checklist_entrega" rota="/dashboard/revenda/vendas" /></p>
           {/* RD-107 (Res. CONTRAN 1.026/2026): a entrega só avança com a saída RENAVE registrada. */}
           {chkRenaveOk === false && (
             <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6, background: C.amberBg, color: '#8A4B08', borderRadius: 8, padding: '9px 11px', fontSize: 12.5, fontWeight: 600, margin: '0 0 12px' }}>
@@ -719,14 +723,14 @@ function Inner() {
           )}
           <div style={{ display: 'grid', gap: 6, marginBottom: 12 }}>
             {chkItens.map((it) => (
-              <label key={it.id} style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '9px 10px', border: `1px solid ${C.border}`, borderRadius: 8, background: it.feito ? C.greenBg : C.white, cursor: 'pointer', fontSize: 13.5 }}>
+              <label key={it.id} data-ajuda="revenda.vendas.checklist_entrega" style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '9px 10px', border: `1px solid ${C.border}`, borderRadius: 8, background: it.feito ? C.greenBg : C.white, cursor: 'pointer', fontSize: 13.5 }}>
                 <input type="checkbox" checked={it.feito} onChange={(e) => void marcarItem(it, e.target.checked)} style={{ width: 18, height: 18, accentColor: C.gold }} />
                 <span style={{ flex: 1 }}>{it.item}</span>
                 {it.obrigatorio ? <span style={{ fontSize: 10, color: C.amber, fontWeight: 700 }}>obrigatório</span> : <span style={{ fontSize: 10, color: C.espL }}>opcional</span>}
               </label>
             ))}
           </div>
-          <label style={{ display: 'block', fontSize: 12, color: C.espM, marginBottom: 12 }}>KM na entrega
+          <label style={{ display: 'block', fontSize: 12, color: C.espM, marginBottom: 12 }}>KM na entrega <AjudaCampo chave="revenda.vendas.km_entrega" rota="/dashboard/revenda/vendas" />
             <input value={chkKm} onChange={(e) => setChkKm(e.target.value)} inputMode="numeric" placeholder="ex.: 71000" style={{ ...inp, display: 'block', width: '100%', marginTop: 4 }} />
           </label>
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
@@ -741,7 +745,7 @@ function Inner() {
         <Modal onClose={() => setTermoVenda(null)} titulo="Termo de entrega">
           <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: 13, background: C.cream, border: `1px solid ${C.border}`, borderRadius: 8, padding: 12, maxHeight: 340, overflow: 'auto', color: C.esp }}>{termoMd}</pre>
           <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap', marginTop: 12 }}>
-            <label style={{ fontSize: 12, color: C.espM, flex: 1, minWidth: 180 }}>Aceite — nome de quem recebe
+            <label style={{ fontSize: 12, color: C.espM, flex: 1, minWidth: 180 }}>Aceite — nome de quem recebe <AjudaCampo chave="revenda.vendas.termo_aceite_nome" rota="/dashboard/revenda/vendas" />
               <input value={assinaNome} onChange={(e) => setAssinaNome(e.target.value)} disabled={termoVenda.termo_assinado} style={{ ...inp, display: 'block', width: '100%', marginTop: 4 }} />
             </label>
             <button onClick={() => window.print()} style={btnGhost}>Imprimir / PDF</button>
