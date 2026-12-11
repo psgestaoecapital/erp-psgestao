@@ -1001,10 +1001,13 @@ function ProducaoPageInner() {
                       </div>
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-end' }}>
-                      <select value={t.status} onChange={(e) => mudarStatusEtapa(t, e.target.value)} disabled={busy}
-                        aria-label="Status da etapa" style={{ ...moverSel, width: 120, background: cfg.bg, color: cfg.fg, fontWeight: 600 }}>
-                        {ETAPA_STATUS.map((s) => <option key={s.v} value={s.v}>{s.l}</option>)}
-                      </select>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <select value={t.status} onChange={(e) => mudarStatusEtapa(t, e.target.value)} disabled={busy}
+                          aria-label="Status da etapa" style={{ ...moverSel, width: 120, background: cfg.bg, color: cfg.fg, fontWeight: 600 }}>
+                          {ETAPA_STATUS.map((s) => <option key={s.v} value={s.v}>{s.l}</option>)}
+                        </select>
+                        <AjudaCampo chave="pm.producao.etapa_status" rota="/dashboard/producao" />
+                      </span>
                       <button onClick={() => excluirEtapa(t)} disabled={busy} style={{ ...btnDanger, minHeight: 28, padding: '2px 8px' }}>excluir</button>
                     </div>
                   </div>
@@ -1175,22 +1178,25 @@ function KanbanBoard({
                         )}
                         {/* Fallback touch */}
                         <div onClick={(e) => e.stopPropagation()} style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                          <select
-                            value={et.v}
-                            onChange={(e) => onMover(j.id, e.target.value, et.v)}
-                            disabled={movendoId === j.id}
-                            aria-label="Mover para outro estágio"
-                            style={moverSel}
-                          >
-                            {et.extra && (
-                              <option value={et.v} disabled>· {et.l} (atual)</option>
-                            )}
-                            {ESTAGIOS.map((d) => (
-                              <option key={d.v} value={d.v}>
-                                {d.v === et.v ? `· ${d.l} (atual)` : `↳ ${d.l}`}
-                              </option>
-                            ))}
-                          </select>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <select
+                              value={et.v}
+                              onChange={(e) => onMover(j.id, e.target.value, et.v)}
+                              disabled={movendoId === j.id}
+                              aria-label="Mover para outro estágio"
+                              style={{ ...moverSel, flex: 1 }}
+                            >
+                              {et.extra && (
+                                <option value={et.v} disabled>· {et.l} (atual)</option>
+                              )}
+                              {ESTAGIOS.map((d) => (
+                                <option key={d.v} value={d.v}>
+                                  {d.v === et.v ? `· ${d.l} (atual)` : `↳ ${d.l}`}
+                                </option>
+                              ))}
+                            </select>
+                            <AjudaCampo chave="pm.producao.mover_estagio" rota="/dashboard/producao" />
+                          </span>
                           {/* req 0377bab7: 1 ação principal à vista (Apontar hora em 1 toque); o resto no "⋯" */}
                           <button onClick={() => onApontar(j)} style={apontarBtn} data-testid="job-apontar-hora">
                             <Clock size={14} aria-hidden /> Apontar hora
