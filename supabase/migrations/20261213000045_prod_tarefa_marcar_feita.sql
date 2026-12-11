@@ -47,6 +47,11 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'itens', v);
 END $function$;
 
+-- Guarda (check-fn-guards): CREATE OR REPLACE de função SECURITY DEFINER repete o REVOKE anon + GRANT por função.
+-- Igual ao estado vivo (authenticated/service_role) — idempotente, não abre a função a quem não está logado.
+REVOKE ALL ON FUNCTION public.fn_prod_tarefa_listar(uuid, uuid, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_prod_tarefa_listar(uuid, uuid, uuid) TO authenticated, service_role;
+
 -- 4) Ajuda do "?" (RD-95) do novo botão.
 INSERT INTO public.erp_ajuda_campo
   (chave, rota, grupo, rotulo, o_que_preencher, para_que_serve, exemplo, erro_comum, vertical, ordem, status)
