@@ -10,6 +10,7 @@ import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { Lock } from 'lucide-react'
 import { JornadaEsocialLote } from '@/components/rh/JornadaEsocialLote'
+import { AvisoPontoEC141 } from '@/components/ponto/AvisoPontoEC141'
 
 const ROTA = '/dashboard/industrial/rh/quadro'
 const ESP = 'var(--ps-estrutura)', BG = 'var(--ps-fundo)', GOLD = 'var(--ps-destaque)', LINE = 'var(--ps-borda)', MUT = 'color-mix(in srgb, var(--ps-estrutura) 55%, transparent)'
@@ -190,6 +191,10 @@ export function QuadroPessoalView() {
 
   return (
     <Casca>
+      {/* RD-107 (Portaria MTE 2.041/2026, vig. 16/12): aqui se edita a jornada/escala; o sistema
+          ainda não aplica as regras novas (42h média, 2 repousos, 12x36, banco de horas) no cálculo.
+          Aviso visível para o cliente conferir com o RH/contador — nunca em silêncio. */}
+      <AvisoPontoEC141 />
       {msg && <div style={{ background: GREENBG, color: GREEN, padding: '9px 13px', borderRadius: 8, fontSize: 'var(--ps-fs-sm)' }}>{msg}</div>}
       {erro && <div style={{ background: REDBG, color: RED, padding: '9px 13px', borderRadius: 8, fontSize: 'var(--ps-fs-sm)' }}>{erro}</div>}
 
