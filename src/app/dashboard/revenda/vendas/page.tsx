@@ -403,7 +403,7 @@ function Inner() {
                   </div>
                   <div style={{ textAlign: 'right' }}>
                     <div style={{ fontSize: 18, fontWeight: 700, color: C.gold }}>{brl(v.valor_venda ?? 0)}</div>
-                    <span style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 999, background: entregue ? C.greenBg : v.situacao === 'cancelada' ? C.redBg : v.situacao === 'devolvida' ? C.amberBg : C.cream, color: entregue ? C.green : v.situacao === 'cancelada' ? C.red : v.situacao === 'devolvida' ? C.amber : C.gold, fontWeight: 700 }}>{v.situacao}</span>
+                    <span style={{ fontSize: 12, padding: '2px 8px', borderRadius: 999, background: entregue ? C.greenBg : v.situacao === 'cancelada' ? C.redBg : v.situacao === 'devolvida' ? C.amberBg : C.cream, color: entregue ? C.green : v.situacao === 'cancelada' ? C.red : v.situacao === 'devolvida' ? C.amber : C.gold, fontWeight: 700 }}>{v.situacao}</span>
                   </div>
                 </div>
 
@@ -423,7 +423,7 @@ function Inner() {
                 {/* Títulos no financeiro (GE): cada recebimento aponta o título gerado no Contas a Receber (RD-65). */}
                 {(recebs.get(v.id)?.length ?? 0) > 0 && (
                   <div style={{ marginTop: 8, borderTop: `1px solid ${C.cream}`, paddingTop: 8 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', fontSize: 10.5, textTransform: 'uppercase', letterSpacing: 0.6, color: C.espL, fontWeight: 700, marginBottom: 4 }}>Títulos no financeiro (GE)<AjudaCampo chave="revenda.vendas.titulos_ge" rota="/dashboard/revenda/vendas" /></div>
+                    <div style={{ display: 'flex', alignItems: 'center', fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.6, color: C.espL, fontWeight: 700, marginBottom: 4 }}>Títulos no financeiro (GE)<AjudaCampo chave="revenda.vendas.titulos_ge" rota="/dashboard/revenda/vendas" /></div>
                     <div style={{ display: 'grid', gap: 4 }}>
                       {recebs.get(v.id)!.map((t, i) => (
                         <div key={i} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: 12, color: C.espM }}>
@@ -508,7 +508,7 @@ function Inner() {
                           <AjudaCampo chave="revenda.vendas.emitir_nfe" rota="/dashboard/revenda/vendas" />
                         </>
                   )}
-                  {v.is_demo && !encerrada && (v.nfe_autorizada ? null : <span style={{ padding: '3px 8px', borderRadius: 999, background: C.amberBg, color: '#8A4B08', fontSize: 10.5, fontWeight: 700, alignSelf: 'center' }} title="Empresa de demonstração — sem emissão fiscal real">Demonstração — sem nota fiscal real</span>)}
+                  {v.is_demo && !encerrada && (v.nfe_autorizada ? null : <span style={{ padding: '3px 8px', borderRadius: 999, background: C.amberBg, color: '#8A4B08', fontSize: 12, fontWeight: 700, alignSelf: 'center' }} title="Empresa de demonstração — sem emissão fiscal real">Demonstração — sem nota fiscal real</span>)}
 
                   {/* Termo — após entregue (ou já com termo) */}
                   {(entregue || v.tem_termo) && <button disabled={busy} onClick={() => void abrirTermo(v)} style={btnGhost}>{v.tem_termo ? (v.termo_assinado ? 'Ver termo (assinado)' : 'Ver/assinar termo') : 'Gerar termo'}</button>}
@@ -722,7 +722,7 @@ function Inner() {
               <label key={it.id} style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '9px 10px', border: `1px solid ${C.border}`, borderRadius: 8, background: it.feito ? C.greenBg : C.white, cursor: 'pointer', fontSize: 13.5 }}>
                 <input type="checkbox" checked={it.feito} onChange={(e) => void marcarItem(it, e.target.checked)} style={{ width: 18, height: 18, accentColor: C.gold }} />
                 <span style={{ flex: 1 }}>{it.item}</span>
-                {it.obrigatorio ? <span style={{ fontSize: 10, color: C.amber, fontWeight: 700 }}>obrigatório</span> : <span style={{ fontSize: 10, color: C.espL }}>opcional</span>}
+                {it.obrigatorio ? <span style={{ fontSize: 12, color: C.amber, fontWeight: 700 }}>obrigatório</span> : <span style={{ fontSize: 12, color: C.espL }}>opcional</span>}
               </label>
             ))}
           </div>
@@ -857,9 +857,9 @@ function RenaveSaidaBloco({ veiculoId, onMsg, onErro }: { veiculoId: string; onM
   return (
     <div style={{ marginTop: 8, borderTop: `1px solid ${C.cream}`, paddingTop: 8 }}>
       <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, fontSize: 12 }}>
-        <span style={{ fontSize: 10.5, textTransform: 'uppercase', letterSpacing: 0.6, color: C.espL, fontWeight: 700, display: 'inline-flex', alignItems: 'center' }}>Registro RENAVE de saída<AjudaCampo chave="revenda.vendas.renave" rota="/dashboard/revenda/vendas" /></span>
+        <span style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.6, color: C.espL, fontWeight: 700, display: 'inline-flex', alignItems: 'center' }}>Registro RENAVE de saída<AjudaCampo chave="revenda.vendas.renave" rota="/dashboard/revenda/vendas" /></span>
         {saida
-          ? <span style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 999, background: b.bg, color: b.cor, fontWeight: 700 }}>{saida.situacao}{saida.protocolo ? ` · ${saida.protocolo}` : ''}</span>
+          ? <span style={{ fontSize: 12, padding: '2px 8px', borderRadius: 999, background: b.bg, color: b.cor, fontWeight: 700 }}>{saida.situacao}{saida.protocolo ? ` · ${saida.protocolo}` : ''}</span>
           : <span style={{ color: C.amber, fontWeight: 600 }}>saída ainda não registrada</span>}
         <button disabled={busy} onClick={() => setAberto((a) => !a)} style={{ ...btnGhost, padding: '4px 10px', fontSize: 11.5 }}>{aberto ? 'Fechar' : saida ? 'Atualizar saída RENAVE' : 'Registrar saída RENAVE'}</button>
       </div>
