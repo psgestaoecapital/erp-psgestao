@@ -291,7 +291,7 @@ export default function CalendarioCompliancePage() {
           }}
         >
           <div>
-            <p style={{ fontSize: 11, fontWeight: 600, letterSpacing: 1.5, textTransform: 'uppercase', opacity: 0.5, margin: 0 }}>
+            <p style={{ fontSize: 12, fontWeight: 600, letterSpacing: 1.5, textTransform: 'uppercase', opacity: 0.5, margin: 0 }}>
               COMPLIANCE
             </p>
             <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 32, fontWeight: 400, margin: '4px 0 6px' }}>
@@ -490,7 +490,7 @@ export default function CalendarioCompliancePage() {
                       )}
                     </div>
                     {t.base_legal && (
-                      <div style={{ fontSize: 11, color: C.muted, marginTop: 6, fontStyle: 'italic' }}>
+                      <div style={{ fontSize: 12, color: C.muted, marginTop: 6, fontStyle: 'italic' }}>
                         {t.base_legal}
                       </div>
                     )}
@@ -508,7 +508,7 @@ export default function CalendarioCompliancePage() {
           </>
         )}
 
-        <footer style={{ marginTop: 28, paddingTop: 16, borderTop: `1px solid ${C.borderLt}`, fontSize: 11, color: C.espressoL, lineHeight: 1.6 }}>
+        <footer style={{ marginTop: 28, paddingTop: 16, borderTop: `1px solid ${C.borderLt}`, fontSize: 12, color: C.espressoL, lineHeight: 1.6 }}>
           <p style={{ margin: '0 0 6px' }}>
             <strong style={{ color: C.espressoM }}>Como funciona:</strong> a IA cruza seus documentos cadastrados
             (compliance_documentos) com a biblioteca legal brasileira (73 tipos com multa/risco/base legal mapeados) e
@@ -540,7 +540,7 @@ function KpiCard({ label, value, accent, hint, ajuda }: { label: string; value: 
     >
       <span
         style={{
-          fontSize: 10,
+          fontSize: 12,
           fontWeight: 700,
           textTransform: 'uppercase',
           letterSpacing: 0.8,
@@ -555,7 +555,7 @@ function KpiCard({ label, value, accent, hint, ajuda }: { label: string; value: 
       <span style={{ fontSize: 22, fontWeight: 700, color: accent, lineHeight: 1.1, wordBreak: 'break-word' }}>
         {value}
       </span>
-      <span style={{ fontSize: 10, color: C.muted }}>{hint}</span>
+      <span style={{ fontSize: 12, color: C.muted }}>{hint}</span>
     </div>
   )
 }
@@ -593,7 +593,7 @@ function FilterPill({
 
 function badgeStyle(bg: string, color: string): React.CSSProperties {
   return {
-    fontSize: 10,
+    fontSize: 12,
     padding: '2px 8px',
     borderRadius: 4,
     background: bg,

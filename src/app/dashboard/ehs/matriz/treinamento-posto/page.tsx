@@ -129,7 +129,7 @@ export default function MatrizTreinamentoPostoPage() {
       <div style={{ maxWidth: 1200, margin: '0 auto', padding: '32px 24px' }}>
         <header style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', marginBottom: 20 }}>
           <div>
-            <p style={{ fontSize: 11, fontWeight: 600, letterSpacing: 1.5, textTransform: 'uppercase', opacity: 0.5, margin: 0 }}>EHS · Treinamentos (NRs)</p>
+            <p style={{ fontSize: 12, fontWeight: 600, letterSpacing: 1.5, textTransform: 'uppercase', opacity: 0.5, margin: 0 }}>EHS · Treinamentos (NRs)</p>
             <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 32, fontWeight: 400, margin: '4px 0 6px' }}>Treinamentos por Posto</h1>
             <p style={{ margin: 0, fontSize: 14, color: C.muted, maxWidth: 680 }}>
               Marque no posto quais treinamentos são <strong>obrigatórios</strong> — eles passam a valer para
@@ -188,7 +188,7 @@ export default function MatrizTreinamentoPostoPage() {
                     <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
                       <span style={{ fontWeight: 700, color: C.espresso, fontSize: 15 }}>Posto {p.numero || '—'} · {p.atividade || 'Sem atividade'}</span>
                       <span style={{ fontSize: 12, color: C.muted }}>{setorNome}</span>
-                      <span data-ajuda="ehs.treino_posto.heranca" style={{ fontSize: 11, fontWeight: 700, color: C.gold, backgroundColor: C.gold + '18', padding: '2px 8px', borderRadius: 999 }}>
+                      <span data-ajuda="ehs.treino_posto.heranca" style={{ fontSize: 12, fontWeight: 700, color: C.gold, backgroundColor: C.gold + '18', padding: '2px 8px', borderRadius: 999 }}>
                         obrigatório para {pessoas} pessoa{pessoas === 1 ? '' : 's'}
                         <AjudaCampo chave="ehs.treino_posto.heranca" />
                       </span>
@@ -207,17 +207,17 @@ export default function MatrizTreinamentoPostoPage() {
                           <div key={pt.id} style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, padding: '10px 16px', borderTop: i === 0 ? 'none' : `1px solid ${C.borderLt}`, flexWrap: 'wrap' }}>
                             <div style={{ flex: '1 1 320px', minWidth: 240 }}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                                {tipo?.nr_codigo && <span style={{ fontSize: 10, fontWeight: 700, color: C.blue, backgroundColor: '#e8f0fe', padding: '2px 8px', borderRadius: 4 }}>{nrLabel(tipo)}</span>}
+                                {tipo?.nr_codigo && <span style={{ fontSize: 12, fontWeight: 700, color: C.blue, backgroundColor: '#e8f0fe', padding: '2px 8px', borderRadius: 4 }}>{nrLabel(tipo)}</span>}
                                 <span style={{ fontWeight: 600, color: C.espresso, fontSize: 14 }}>{tipo?.nome || 'Treinamento'}</span>
                                 {pt.obrigatorio
-                                  ? <span style={{ fontSize: 10, fontWeight: 700, color: C.red, backgroundColor: C.redBg, padding: '2px 8px', borderRadius: 4 }}>OBRIGATÓRIO</span>
-                                  : <span style={{ fontSize: 10, fontWeight: 700, color: C.muted, backgroundColor: C.beigeLt, padding: '2px 8px', borderRadius: 4 }}>recomendado</span>}
+                                  ? <span style={{ fontSize: 12, fontWeight: 700, color: C.red, backgroundColor: C.redBg, padding: '2px 8px', borderRadius: 4 }}>OBRIGATÓRIO</span>
+                                  : <span style={{ fontSize: 12, fontWeight: 700, color: C.muted, backgroundColor: C.beigeLt, padding: '2px 8px', borderRadius: 4 }}>recomendado</span>}
                               </div>
                               <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>
                                 {[carga, period].filter(Boolean).join(' · ') || 'sem carga/periodicidade definida'}
                               </div>
                             </div>
-                            <button onClick={() => remover(pt)} style={{ padding: '4px 10px', borderRadius: 6, border: `1px solid ${C.red}30`, backgroundColor: 'white', color: C.red, fontSize: 11, fontWeight: 600, cursor: 'pointer' }}>Remover</button>
+                            <button onClick={() => remover(pt)} style={{ padding: '4px 10px', borderRadius: 6, border: `1px solid ${C.red}30`, backgroundColor: 'white', color: C.red, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>Remover</button>
                           </div>
                         )
                       })}
@@ -310,5 +310,5 @@ function TreinoFormModal({ companyId, postoId, postoLabel, tipos, jaNoPosto, onC
   )
 }
 
-const labelStyle: React.CSSProperties = { display: 'block', fontSize: 11, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }
+const labelStyle: React.CSSProperties = { display: 'block', fontSize: 12, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }
 function inputStyle() { return { width: '100%', padding: '8px 12px', borderRadius: 8, border: `1px solid ${C.borderLt}`, fontSize: 14, background: C.offwhite, color: C.ink, boxSizing: 'border-box' } as any }
