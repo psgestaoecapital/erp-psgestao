@@ -13,6 +13,10 @@
 -- concluir/reabrir — nada enfraquece a guarda de autor (auth.uid() = user_id do chamado).
 --
 -- Núcleo (Central de Melhorias). Aditiva/idempotente (CREATE OR REPLACE, preserva os GRANTs). Sem dado de empresa.
+--
+-- ci-sem-guarda: fn_sugestao_confirmar — a guarda é por AUTOR (auth.uid() <> sugestoes.user_id → recusa), mais
+-- restritiva que a de empresa: só quem ABRIU o chamado confirma/reabre o próprio chamado. Não há p_user confiável
+-- (a autoria usa v_autor = sugestoes.user_id, não o parâmetro do cliente). Guarda vigente desde a função original.
 
 -- Overload 4 args (legado) ------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.fn_sugestao_confirmar(p_id uuid, p_user uuid, p_funcionou boolean, p_motivo text DEFAULT NULL::text)
