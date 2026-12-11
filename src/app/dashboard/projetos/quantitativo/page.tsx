@@ -34,7 +34,7 @@ const brl = (v: number | null | undefined) => (Number(v) || 0).toLocaleString('p
 const qtd = (v: number | null | undefined) => (Number(v) || 0).toLocaleString('pt-BR', { maximumFractionDigits: 3 })
 const dataHora = (s: string | null) => (s ? new Date(s).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—')
 
-type Orc = { id: string; numero: string | null; status: string | null }
+type Orc = { id: string; numero: string | null; status: string | null; cliente_nome: string | null }
 type Quant = { id: string; numero: string; versao: number; tipo: string; status: string; gerado_em: string | null }
 type Item = {
   id: string; grupo: string; descricao: string; unidade: string | null
@@ -88,7 +88,7 @@ export default function QuantitativoPage() {
     setLoading(true)
     const { data } = await supabase
       .from('erp_orcamentos')
-      .select('id, numero, status')
+      .select('id, numero, status, cliente_nome')
       .eq('company_id', empresa)
       .is('deleted_at', null)
       .order('numero', { ascending: false })
@@ -238,7 +238,8 @@ export default function QuantitativoPage() {
   ]
   const colunas: ColunaTabela<Item>[] = ehCliente ? colunasBase : [...colunasBase, ...colunasCusto]
 
-  const orcLabel = (o: Orc) => `${o.numero || 'Orçamento'}${o.status ? ` · ${o.status}` : ''}${(itensCatalogo[o.id] ?? 0) === 0 ? ' · sem itens do catálogo' : ''}`
+  const orcAtual = orcamentos.find((o) => o.id === orcSel) ?? null
+  const orcLabel = (o: Orc) => `${o.numero || 'Orçamento'} · ${o.cliente_nome?.trim() || 'sem cliente'}${o.status ? ` · ${o.status}` : ''}${(itensCatalogo[o.id] ?? 0) === 0 ? ' · sem itens do catálogo' : ''}`
   // Orçamento escolhido sem serviço do catálogo: não há o que expandir — avisa e bloqueia o Gerar.
   const semItens = !!orcSel && !loading && (itensCatalogo[orcSel] ?? 0) === 0
 
@@ -318,6 +319,14 @@ export default function QuantitativoPage() {
             style={visao === 'cliente' ? segAtivo : segInativo}>Via do cliente</button>
         </div>
       </div>
+
+      {quant && orcAtual ? (
+        <div data-testid="quantitativo-cabecalho-orcamento" style={{ marginBottom: 'var(--ps-space-3, 12px)', fontSize: 'var(--ps-fs-md)', color: TEXTO }}>
+          <span style={{ fontWeight: 700 }}>{orcAtual.numero || 'Orçamento'}</span>
+          <span style={{ color: TEXTM }}> · Cliente: </span>
+          <span style={{ fontWeight: 700 }}>{orcAtual.cliente_nome?.trim() || 'sem cliente'}</span>
+        </div>
+      ) : null}
 
       {ehCliente && quant ? (
         <div data-testid="quantitativo-cliente-cabecalho" style={{ marginBottom: 'var(--ps-space-4, 16px)', padding: '12px 16px', borderRadius: 'var(--ps-raio-cartao, 12px)', border: `1px solid ${BORDA}`, background: SUPERF }}>
