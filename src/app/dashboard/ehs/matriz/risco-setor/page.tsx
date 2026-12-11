@@ -36,7 +36,7 @@ const tipoInfo = (v: string | null) => TIPOS.find((t) => t.v === (v || '').toLow
 const grauInfo = (v: string | null) => GRAUS.find((g) => g.v === (v || '').toLowerCase()) ?? (v ? { v, rotulo: v, cor: C.muted } : null)
 
 type Setor = { id: string; company_id: string | null; nome: string; ordem: number | null; ativo: boolean }
-type Risco = { id: string; company_id: string | null; setor_id: string; tipo: string | null; descricao: string | null; grau: string | null }
+type Risco = { id: string; company_id: string | null; setor_id: string; tipo: string | null; descricao: string | null; grau: string | null; fonte: string | null; medidas: string | null }
 
 export default function MatrizRiscoSetorPage() {
   const { companyIds, companies } = useCompanyIds()
@@ -69,7 +69,7 @@ export default function MatrizRiscoSetorPage() {
       if (ids.length === 0) { setSetores([]); setRiscos([]); setHeranca(new Map()); return }
       const [s, r, po, pp] = await Promise.all([
         supabase.from('prod_setor').select('id, company_id, nome, ordem, ativo').in('company_id', ids).eq('ativo', true).order('nome'),
-        supabase.from('prod_setor_risco').select('id, company_id, setor_id, tipo, descricao, grau').in('company_id', ids).is('excluido_em', null),
+        supabase.from('prod_setor_risco').select('id, company_id, setor_id, tipo, descricao, grau, fonte, medidas').in('company_id', ids).is('excluido_em', null),
         supabase.from('prod_posto').select('id, setor_id').in('company_id', ids),
         supabase.from('prod_posto_pessoa').select('posto_id, funcionario_id').in('company_id', ids),
       ])
@@ -229,7 +229,11 @@ export default function MatrizRiscoSetorPage() {
                                 <td style={{ padding: '10px 16px', width: 160, verticalAlign: 'top' }}>
                                   <span style={{ padding: '3px 10px', borderRadius: 999, fontSize: 11, fontWeight: 700, color: ti.cor, backgroundColor: ti.bg }}>{ti.rotulo}</span>
                                 </td>
-                                <td style={{ padding: '10px 16px', verticalAlign: 'top', color: r.descricao ? C.ink : C.muted }}>{r.descricao || '—'}</td>
+                                <td style={{ padding: '10px 16px', verticalAlign: 'top', color: r.descricao ? C.ink : C.muted }}>
+                                  <div>{r.descricao || '—'}</div>
+                                  {r.fonte && (<div style={{ fontSize: 12, color: C.muted, marginTop: 4 }}><strong style={{ color: C.espresso, fontWeight: 600 }}>Fonte:</strong> {r.fonte}</div>)}
+                                  {r.medidas && (<div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}><strong style={{ color: C.espresso, fontWeight: 600 }}>Medidas:</strong> {r.medidas}</div>)}
+                                </td>
                                 <td style={{ padding: '10px 16px', width: 110, verticalAlign: 'top' }}>
                                   {gi ? <span style={{ fontSize: 12, fontWeight: 700, color: gi.cor }}>{gi.rotulo}</span> : <span style={{ color: C.muted }}>—</span>}
                                 </td>
@@ -276,6 +280,8 @@ function RiscoFormModal({ companyId, setores, setorInicial, risco, onClose, onSa
   const [tipo, setTipo] = useState(risco?.tipo || 'fisico')
   const [descricao, setDescricao] = useState(risco?.descricao || '')
   const [grau, setGrau] = useState(risco?.grau || 'medio')
+  const [fonte, setFonte] = useState(risco?.fonte || '')
+  const [medidas, setMedidas] = useState(risco?.medidas || '')
   const [salvando, setSalvando] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
 
@@ -289,6 +295,7 @@ function RiscoFormModal({ companyId, setores, setorInicial, risco, onClose, onSa
         // RPC guardada: alteração com guarda por empresa + audit_log (valor anterior/novo, NR-1).
         const { data, error } = await supabase.rpc('fn_ehs_setor_risco_alterar', {
           p_id: risco.id, p_setor_id: setorId, p_tipo: tipo, p_descricao: descricao.trim(), p_grau: grau || null,
+          p_fonte: fonte.trim() || null, p_medidas: medidas.trim() || null,
         })
         if (error) throw error
         if (data && (data as any).ok === false) throw new Error((data as any).erro || 'Falha ao salvar')
@@ -297,6 +304,7 @@ function RiscoFormModal({ companyId, setores, setorInicial, risco, onClose, onSa
         // RPC guardada: inclusão com guarda por empresa + audit_log (NR-1).
         const { data, error } = await supabase.rpc('fn_ehs_setor_risco_incluir', {
           p_company_id: companyId, p_setor_id: setorId, p_tipo: tipo, p_descricao: descricao.trim(), p_grau: grau || null,
+          p_fonte: fonte.trim() || null, p_medidas: medidas.trim() || null,
         })
         if (error) throw error
         if (data && (data as any).ok === false) throw new Error((data as any).erro || 'Falha ao salvar')
@@ -333,6 +341,14 @@ function RiscoFormModal({ companyId, setores, setorInicial, risco, onClose, onSa
           <select value={grau} onChange={(e) => setGrau(e.target.value)} style={inputStyle()}>
             {GRAUS.map((g) => (<option key={g.v} value={g.v}>{g.rotulo}</option>))}
           </select>
+        </div>
+        <div data-ajuda="ehs.risco_setor.fonte" style={{ marginBottom: 12 }}>
+          <label style={labelStyle}>Fonte geradora <AjudaCampo chave="ehs.risco_setor.fonte" /></label>
+          <input type="text" value={fonte} onChange={(e) => setFonte(e.target.value)} style={inputStyle()} placeholder="Ex.: compressor; câmara fria; linha de abate" />
+        </div>
+        <div data-ajuda="ehs.risco_setor.medidas" style={{ marginBottom: 12 }}>
+          <label style={labelStyle}>Medidas de controle <AjudaCampo chave="ehs.risco_setor.medidas" /></label>
+          <textarea value={medidas} onChange={(e) => setMedidas(e.target.value)} style={{ ...inputStyle(), minHeight: 56 }} placeholder="Na ordem da NR-1: eliminar/substituir, EPC, administrativas e, por fim, EPI" />
         </div>
 
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 6 }}>
