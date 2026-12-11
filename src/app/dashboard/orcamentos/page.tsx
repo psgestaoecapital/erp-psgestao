@@ -70,6 +70,8 @@ type Orcamento = {
   data_emissao:string; data_validade:string; data_aprovacao:string; data_previsao_faturamento?:string|null;
   status:string; vendedor_nome:string; comissao_percentual:number;
   condicao_pagamento:string; prazo_entrega_dias:number; forma_pagamento:string;
+  entrada_percentual?:number|null; // #13250 · % de entrada (30/40/50); null = sem entrada
+  parcelas_qtd?:number|null; // #13250 fatia 2 · nº de parcelas do restante (30/30 dias); null = à vista
   frete_tipo:string; frete_valor:number;
   subtotal:number; desconto_percentual:number; desconto_valor:number; acrescimo_valor:number; total:number;
   observacoes:string; observacoes_internas:string; texto_proposta:string;
@@ -152,6 +154,7 @@ const fmtR=(v:number)=>`R$ ${(v||0).toLocaleString("pt-BR",{minimumFractionDigit
 const fmtQ=(v:number)=>(v||0).toLocaleString("pt-BR",{maximumFractionDigits:3});
 const fmtD=(v:string)=>v?new Date(v+'T00:00:00').toLocaleDateString("pt-BR"):'—';
 const addDias=(d:number)=>{const x=new Date();x.setDate(x.getDate()+d);return x.toISOString().slice(0,10);};
+const addDiasEm=(base:string|undefined,d:number)=>{if(!base)return '';const x=new Date(base+'T00:00:00');x.setDate(x.getDate()+d);return x.toISOString().slice(0,10);};
 // Validade padrão por empresa (orcamento_config_empresa); sem configuração mantém os 15 dias de sempre.
 const VALIDADE_PADRAO_DIAS=15;
 const getValidadeDias=async(companyId:string)=>{
@@ -452,7 +455,7 @@ export default function OrcamentosPage(){
     setForm({
       numero,data_emissao:new Date().toISOString().slice(0,10),data_validade:addDias(validadeDias),
       status:'rascunho',versao:1,
-      condicao_pagamento:'30 dias',prazo_entrega_dias:10,
+      condicao_pagamento:'30 dias',prazo_entrega_dias:10,entrada_percentual:null,parcelas_qtd:null,
       subtotal:0,desconto_percentual:0,desconto_valor:0,acrescimo_valor:0,frete_valor:0,total:0,
       observacoes:OBS_PADRAO,
       ...(clientePrefill?{cliente_id:clientePrefill.id,cliente_nome:nomeCli,cliente_cnpj:clientePrefill.cpf_cnpj||'',cliente_email:clientePrefill.email||'',cliente_telefone:clientePrefill.telefone||''}:{}),
@@ -819,6 +822,10 @@ export default function OrcamentosPage(){
       vendedor_nome:form.vendedor_nome,comissao_percentual:Number(form.comissao_percentual)||0,
       condicao_pagamento:form.condicao_pagamento,prazo_entrega_dias:Number(form.prazo_entrega_dias)||0,
       forma_pagamento:form.forma_pagamento,
+      // #13250 · % de entrada: só 30/40/50 (múltiplos de 10, mín. 30, máx. 50); vazio/inválido = sem entrada
+      entrada_percentual:[30,40,50].includes(Number(form.entrada_percentual))?Number(form.entrada_percentual):null,
+      // #13250 fatia 2 · parcelas do restante: 1..60 (de 30 em 30 dias); vazio/inválido = à vista
+      parcelas_qtd:Number(form.parcelas_qtd)>=1?Math.min(Number(form.parcelas_qtd),60):null,
       frete_tipo:form.frete_tipo,frete_valor:Number(form.frete_valor)||0,
       desconto_percentual:Number(form.desconto_percentual)||0,
       desconto_valor:Number(form.desconto_valor)||0,
@@ -1580,6 +1587,19 @@ export default function OrcamentosPage(){
               <select value={form.forma_pagamento} onChange={e=>setForm({...form,forma_pagamento:e.target.value})} style={{...inp,cursor:"pointer"}}>
                 <option value="">—</option>{FORMAS.map(f=><option key={f} value={f}>{f}</option>)}
               </select></div>
+            {/* #13250 · entrada 30/40/50% (múltiplos de 10); o restante vira o parcelamento */}
+            <div data-ajuda="orcamentos.campo.entrada_percentual"><div style={{fontSize:10,color:TXD,marginBottom:3,display:"flex",alignItems:"center",gap:4}}>Entrada (%)<AjudaCampo chave="orcamentos.campo.entrada_percentual" rota="/dashboard/orcamentos"/></div>
+              <select value={form.entrada_percentual??''} onChange={e=>setForm({...form,entrada_percentual:e.target.value?Number(e.target.value):null})} style={{...inp,cursor:"pointer"}}>
+                <option value="">Sem entrada</option>
+                <option value="30">30%</option>
+                <option value="40">40%</option>
+                <option value="50">50%</option>
+              </select>
+              {form.entrada_percentual?<div style={{fontSize:9,color:TXD,marginTop:3}}>Restante parcelado: {100-Number(form.entrada_percentual)}%</div>:null}</div>
+            {/* #13250 fatia 2 · parcelas do restante (de 30 em 30 dias) */}
+            <div data-ajuda="orcamentos.campo.parcelas_qtd"><div style={{fontSize:10,color:TXD,marginBottom:3,display:"flex",alignItems:"center",gap:4}}>Parcelas (restante)<AjudaCampo chave="orcamentos.campo.parcelas_qtd" rota="/dashboard/orcamentos"/></div>
+              <input type="number" min={1} max={60} placeholder="à vista" value={form.parcelas_qtd??''} onChange={e=>setForm({...form,parcelas_qtd:e.target.value?Math.min(Math.max(parseInt(e.target.value)||0,1),60):null})} style={inp}/>
+              {form.parcelas_qtd&&Number(form.parcelas_qtd)>=1?(()=>{const restante=totalFinal*(100-Number(form.entrada_percentual||0))/100;const val=restante/Number(form.parcelas_qtd);return <div style={{fontSize:9,color:TXD,marginTop:3}}>{form.parcelas_qtd}× de {fmtR(val)} · a cada 30 dias · 1ª em {fmtD(addDiasEm(form.data_emissao,30))}</div>;})():null}</div>
             <div><div style={{fontSize:10,color:TXD,marginBottom:3}}>Prazo Entrega (dias)</div>
               <input type="number" value={form.prazo_entrega_dias||''} onChange={e=>setForm({...form,prazo_entrega_dias:parseInt(e.target.value)||0})} style={inp}/></div>
             <div><div style={{fontSize:10,color:TXD,marginBottom:3}}>Vendedor</div>
