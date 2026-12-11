@@ -88,9 +88,12 @@ export default function Rebanho() {
         </div>
       ) : (
         <>
-          <select className={inp} value={prop} onChange={(e) => setProp(e.target.value)}>
-            {props.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
-          </select>
+          <label className="block">
+            <span className={lbl}>Propriedade <AjudaCampo chave="agro.pecuaria.rebanho.filtro_propriedade" rota={ROTA} /></span>
+            <select className={inp} value={prop} onChange={(e) => setProp(e.target.value)}>
+              {props.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
+            </select>
+          </label>
 
           <div className="flex gap-2">
             <button onClick={() => setTab('animais')} className={`flex-1 rounded-xl p-2 text-sm font-semibold ${tab === 'animais' ? 'bg-[#3D2314] text-white' : 'bg-white text-[#3D2314] border border-[#E7DECF]'}`}>Animais</button>
@@ -177,20 +180,29 @@ export default function Rebanho() {
             <>
               <section className="rounded-2xl bg-white p-4 border border-[#E7DECF] space-y-2">
                 <h2 className="text-sm font-semibold text-[#3D2314]">Novo lote</h2>
-                <input className={inp} placeholder="Código (ex.: Lote A / Baia 3)" value={lForm.codigo} onChange={(e) => setLForm({ ...lForm, codigo: e.target.value })} />
+                <label className="block">
+                  <span className={lbl}>Código do lote <AjudaCampo chave="agro.pecuaria.rebanho.lote_codigo" rota={ROTA} /></span>
+                  <input className={inp} placeholder="Código (ex.: Lote A / Baia 3)" value={lForm.codigo} onChange={(e) => setLForm({ ...lForm, codigo: e.target.value })} />
+                </label>
                 <div className="grid grid-cols-2 gap-2">
-                  <select className={inp} value={lForm.modo} onChange={(e) => setLForm({ ...lForm, modo: e.target.value })}>
-                    <option value="pasto">Pasto</option>
-                    <option value="semiconfinamento">Semiconfinamento</option>
-                    <option value="confinamento">Confinamento</option>
-                  </select>
-                  <select className={inp} value={lForm.fase} onChange={(e) => setLForm({ ...lForm, fase: e.target.value })}>
-                    <option value="">— fase —</option>
-                    <option value="cria">Cria</option>
-                    <option value="recria">Recria</option>
-                    <option value="engorda">Engorda</option>
-                    <option value="terminacao">Terminação</option>
-                  </select>
+                  <label className="block">
+                    <span className={lbl}>Modo de criação <AjudaCampo chave="agro.pecuaria.rebanho.lote_modo" rota={ROTA} /></span>
+                    <select className={inp} value={lForm.modo} onChange={(e) => setLForm({ ...lForm, modo: e.target.value })}>
+                      <option value="pasto">Pasto</option>
+                      <option value="semiconfinamento">Semiconfinamento</option>
+                      <option value="confinamento">Confinamento</option>
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className={lbl}>Fase <AjudaCampo chave="agro.pecuaria.rebanho.lote_fase" rota={ROTA} /></span>
+                    <select className={inp} value={lForm.fase} onChange={(e) => setLForm({ ...lForm, fase: e.target.value })}>
+                      <option value="">— fase —</option>
+                      <option value="cria">Cria</option>
+                      <option value="recria">Recria</option>
+                      <option value="engorda">Engorda</option>
+                      <option value="terminacao">Terminação</option>
+                    </select>
+                  </label>
                 </div>
                 <button onClick={salvarLote} className="w-full rounded-xl bg-[#3D2314] text-white p-2 font-semibold">CRIAR lote</button>
               </section>
