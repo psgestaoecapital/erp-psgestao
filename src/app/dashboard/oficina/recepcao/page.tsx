@@ -350,9 +350,10 @@ export default function RecepcaoPage() {
         {/* OFIC-B (#11) · modo "Somente orçamento" — cria um orçamento (sem OS/pátio) e vai pro editor. */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: somenteOrcamento ? '#FBF4E4' : '#fff', border: `1px solid ${somenteOrcamento ? GOLD : LINE}`, borderRadius: 10, padding: '10px 12px', marginBottom: 12 }}>
           <input id="somente-orcamento" type="checkbox" checked={somenteOrcamento} onChange={(e) => setSomenteOrcamento(e.target.checked)} style={{ width: 20, height: 20, accentColor: GOLD }} />
-          <label htmlFor="somente-orcamento" style={{ fontSize: 13, color: ESP, fontWeight: 700, cursor: 'pointer' }}>
+          <label htmlFor="somente-orcamento" style={{ fontSize: 13, color: ESP, fontWeight: 700, cursor: 'pointer' }} className="inline-flex items-center">
             🧾 Somente orçamento <span style={{ fontWeight: 400, color: ESP60 }}>· sem carro no pátio — não cria OS</span>
           </label>
+          <AjudaCampo chave="oficina.recepcao.somente_orcamento" />
         </div>
 
         {/* PLACA + busca — só na automotiva (a peça/trabalho não tem placa) */}
@@ -470,7 +471,8 @@ export default function RecepcaoPage() {
               <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, marginTop: 8, fontSize: 12.5, color: ESP, cursor: 'pointer', lineHeight: 1.35 }}>
                 <input type="checkbox" checked={aceitaPosVenda} onChange={(e) => setAceitaPosVenda(e.target.checked)} style={{ marginTop: 2 }} />
                 <span>Aceita receber contato sobre o veículo (lembrete de revisão, retorno).{' '}
-                  <span style={{ color: ESP60 }}>Opcional — sem isso, o WhatsApp serve só para avisar sobre este serviço.</span></span>
+                  <span style={{ color: ESP60 }}>Opcional — sem isso, o WhatsApp serve só para avisar sobre este serviço.</span>
+                  <AjudaCampo chave="oficina.recepcao.aceita_posvenda" /></span>
               </label>
             )}
           </Campo>
@@ -495,6 +497,7 @@ export default function RecepcaoPage() {
                   <input type="checkbox" checked={kmIndisponivel}
                     onChange={(e) => { setKmIndisponivel(e.target.checked); if (e.target.checked) setKm('') }} />
                   KM não disponível (painel não liga / hodômetro sem leitura)
+                  <AjudaCampo chave="oficina.recepcao.km_indisponivel" />
                 </label>
                 {placa.trim() && !km && !kmIndisponivel && (
                   <div style={{ fontSize: 11, color: GOLD, marginTop: 6 }}>
