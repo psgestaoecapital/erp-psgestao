@@ -129,17 +129,26 @@ export default function Rebanho() {
                   </label>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
-                  <select className={inp} value={aForm.origem} onChange={(e) => setAForm({ ...aForm, origem: e.target.value })}>
-                    <option value="nascido">Nascido</option>
-                    <option value="comprado">Comprado</option>
-                  </select>
-                  <select className={inp} value={aForm.lote_id} onChange={(e) => setAForm({ ...aForm, lote_id: e.target.value })}>
-                    <option value="">— sem lote —</option>
-                    {lotes.map((l) => <option key={l.id} value={l.id}>{l.codigo}</option>)}
-                  </select>
+                  <label className="block">
+                    <span className={lbl}>Origem <AjudaCampo chave="agro.pecuaria.rebanho.origem" rota={ROTA} /></span>
+                    <select className={inp} value={aForm.origem} onChange={(e) => setAForm({ ...aForm, origem: e.target.value })}>
+                      <option value="nascido">Nascido</option>
+                      <option value="comprado">Comprado</option>
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className={lbl}>Lote <AjudaCampo chave="agro.pecuaria.rebanho.lote" rota={ROTA} /></span>
+                    <select className={inp} value={aForm.lote_id} onChange={(e) => setAForm({ ...aForm, lote_id: e.target.value })}>
+                      <option value="">— sem lote —</option>
+                      {lotes.map((l) => <option key={l.id} value={l.id}>{l.codigo}</option>)}
+                    </select>
+                  </label>
                 </div>
                 {aForm.origem === 'comprado' && (
-                  <input className={inp} placeholder="Fornecedor" value={aForm.contraparte_nome} onChange={(e) => setAForm({ ...aForm, contraparte_nome: e.target.value })} />
+                  <label className="block">
+                    <span className={lbl}>Fornecedor <AjudaCampo chave="agro.pecuaria.rebanho.fornecedor" rota={ROTA} /></span>
+                    <input className={inp} placeholder="Fornecedor" value={aForm.contraparte_nome} onChange={(e) => setAForm({ ...aForm, contraparte_nome: e.target.value })} />
+                  </label>
                 )}
                 <button onClick={salvarAnimal} className="w-full rounded-xl bg-[#3D2314] text-white p-2 font-semibold">CRIAR animal</button>
               </section>
