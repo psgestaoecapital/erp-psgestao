@@ -245,7 +245,7 @@ export function ConectorAtakAgente({ embutido = false }: { embutido?: boolean })
   }
 
   const inp: React.CSSProperties = { width: '100%', background: C.bg, border: '1px solid ' + C.bd, color: C.tx, padding: '8px 10px', borderRadius: 6, fontSize: 13, outline: 'none', boxSizing: 'border-box' }
-  const lbl: React.CSSProperties = { fontSize: 10, color: C.txd, marginBottom: 3, textTransform: 'uppercase', letterSpacing: 0.5 }
+  const lbl: React.CSSProperties = { fontSize: 12, color: C.txd, marginBottom: 3, textTransform: 'uppercase', letterSpacing: 0.5 }
   const dlBtn: React.CSSProperties = { padding: '9px 14px', borderRadius: 6, border: 'none', background: C.go, color: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer', textDecoration: 'none', display: 'inline-block' }
   const dlGhost: React.CSSProperties = { padding: '9px 12px', borderRadius: 6, border: '1px solid ' + C.bd, background: 'transparent', color: C.txm, fontSize: 12, fontWeight: 600, cursor: 'pointer', textDecoration: 'none', display: 'inline-block' }
 
@@ -367,7 +367,7 @@ export function ConectorAtakAgente({ embutido = false }: { embutido?: boolean })
           {/* token do Agente PS (pro instalador .msi) */}
           {dados?.conexao?.agente_token && (
             <div style={{ marginTop: 12, padding: '10px 12px', borderRadius: 8, background: C.card2, border: '1px solid ' + C.bd }}>
-              <div style={{ fontSize: 10, color: C.txd, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }}>Token do Agente PS (cole na instalação)</div>
+              <div style={{ fontSize: 12, color: C.txd, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }}>Token do Agente PS (cole na instalação)</div>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                 <code style={{ fontSize: 12, color: C.tx, background: C.bg, padding: '4px 8px', borderRadius: 5, border: '1px solid ' + C.bd, wordBreak: 'break-all' }}>
                   {showToken ? dados.conexao.agente_token : dados.conexao.agente_token.slice(0, 8) + '…' + dados.conexao.agente_token.slice(-6)}
@@ -375,7 +375,7 @@ export function ConectorAtakAgente({ embutido = false }: { embutido?: boolean })
                 <button onClick={() => setShowToken((s) => !s)} style={{ fontSize: 11, color: C.b, background: 'transparent', border: 'none', cursor: 'pointer' }}>{showToken ? 'ocultar' : 'revelar'}</button>
                 <button onClick={copiarToken} style={{ fontSize: 11, color: C.gol, background: 'transparent', border: '1px solid ' + C.bd, borderRadius: 5, padding: '3px 8px', cursor: 'pointer' }}>copiar</button>
               </div>
-              <div style={{ fontSize: 10.5, color: C.txd, marginTop: 6 }}>É a identidade do agente naquela máquina — o agente puxa host/senha/domínios da nuvem com ele. Trate como senha.</div>
+              <div style={{ fontSize: 12, color: C.txd, marginTop: 6 }}>É a identidade do agente naquela máquina — o agente puxa host/senha/domínios da nuvem com ele. Trate como senha.</div>
             </div>
           )}
         </div>
@@ -407,7 +407,7 @@ export function ConectorAtakAgente({ embutido = false }: { embutido?: boolean })
             style={{ ...dlBtn, fontSize: 13, padding: '11px 18px', opacity: (dados?.conexao?.agente_token && busy !== 'zip' && checklist?.tudo_ok !== false) ? 1 : 0.5, cursor: (dados?.conexao?.agente_token && busy !== 'zip' && checklist?.tudo_ok !== false) ? 'pointer' : 'not-allowed' }}>
             {busy === 'zip' ? 'Gerando…' : <><Package size={14} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 4 }} />Gerar instalador (.zip)</>}
           </button>
-          <div style={{ fontSize: 10.5, color: C.txd, marginTop: 8 }}>
+          <div style={{ fontSize: 12, color: C.txd, marginTop: 8 }}>
             Baixa <code>instalador-{slug(dados?.nome ?? 'empresa')}.zip</code> com 5 arquivos: <b>agente-atak.exe</b>, <b>nssm.exe</b>,
             {' '}<b>config.json</b> (token embutido), <b>instalar.bat</b> e <b>LEIA-ME.md</b>. O TI extrai e dá duplo-clique no <code>instalar.bat</code>.
           </div>
@@ -415,7 +415,7 @@ export function ConectorAtakAgente({ embutido = false }: { embutido?: boolean })
         </div>
       )}
 
-      <div style={{ fontSize: 10.5, color: C.txm, marginTop: 12, lineHeight: 1.5 }}>
+      <div style={{ fontSize: 12, color: C.txm, marginTop: 12, lineHeight: 1.5 }}>
         <Lock size={12} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 4 }} /><b>Modelo self-service:</b> a <b>senha do SQL Server</b> fica na máquina do cliente (o TI preenche no <code>.env</code>) e
         <b> nunca trafega</b> pro nosso backend — só o <b>token do agente</b> identifica a empresa (Pilar 2). O monitor (semáforo)
         reflete o heartbeat real do coletor no <code>erp_sync_log</code> (RD-58).
@@ -428,7 +428,7 @@ function Header() {
   return (
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, flexWrap: 'wrap' }}>
       <div>
-        <div style={{ fontSize: 9, color: C.go, letterSpacing: 2, textTransform: 'uppercase' }}>Industrial · Administração</div>
+        <div style={{ fontSize: 12, color: C.go, letterSpacing: 2, textTransform: 'uppercase' }}>Industrial · Administração</div>
         <h1 style={{ fontSize: 22, fontWeight: 800, color: C.tx, margin: '2px 0 0' }}>Conectores (ERPs)</h1>
         <div style={{ fontSize: 11, color: C.txd }}>Cadastre um frigorífico · a senha vai pro Vault · o Agente PS coleta e o monitor acende</div>
       </div>
