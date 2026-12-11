@@ -386,7 +386,7 @@ export default function CadastrarRebanho() {
             </div>
             {cab.origem === 'comprado' && (
               <div>
-                <label className={lbl} style={{ color: ESP60 }}>Fornecedor</label>
+                <label className={lbl} style={{ color: ESP60 }}>Fornecedor <AjudaCampo chave="agro.rebanho.cadastrar.fornecedor" rota={ROTA_CADASTRAR} /></label>
                 <input className={inp} placeholder="Nome do vendedor" value={cab.contraparte_nome} onChange={(e) => setCab({ ...cab, contraparte_nome: e.target.value })} />
               </div>
             )}
