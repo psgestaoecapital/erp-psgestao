@@ -62,6 +62,10 @@ BEGIN
   RETURN v_id;
 END $function$;
 
+-- O DROP + CREATE devolve o EXECUTE padrao para PUBLIC (inclui anon). Retira e concede so a authenticated.
+REVOKE ALL ON FUNCTION public.fn_pec_animal_salvar(uuid,uuid,text,text,text,text,date,text,date,numeric,uuid,uuid,text,uuid,text,text,uuid,numeric) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_pec_animal_salvar(uuid,uuid,text,text,text,text,date,text,date,numeric,uuid,uuid,text,uuid,text,text,uuid,numeric) TO authenticated;
+
 -- 3) Ajuda "?" (RD-95)
 INSERT INTO public.erp_ajuda_campo (chave, rota, grupo, rotulo, o_que_preencher, para_que_serve, exemplo, erro_comum, vertical, ordem, versao, status)
 VALUES (
