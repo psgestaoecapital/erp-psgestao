@@ -51,6 +51,9 @@ type Cliente = {
   fee_mensal: number; tipo_contrato: string; status: string; observacoes: string
   contrato_id: string | null; responsavel_id: string | null; grupo_id: string | null
 }
+// Campos adicionais da carteira (tela 17 · req 01cb4f46): definição e valor por cliente.
+type CampoDef = { id: string; chave: string; rotulo: string; tipo: string; opcoes: string[] | null; ordem: number }
+type CampoValor = { cliente_id: string; campo_id: string; valor_texto: string | null; valor_num: number | null; valor_data: string | null; valor_bool: boolean | null }
 type Job = {
   id: string; numero: string; titulo: string; tipo: string; status: string
   prioridade: string; cliente_id: string; responsavel_id: string; responsavel_nome: string | null
@@ -153,6 +156,9 @@ function ProducaoPageInner() {
   const [timesheets, setTimesheets] = useState<Timesheet[]>([])
   const [contratos, setContratos] = useState<ContratoOpt[]>([])
   const [grupos, setGrupos] = useState<Array<{ id: string; nome: string }>>([])   // grupos/segmentação da carteira (tela 17 · req 01cb4f46)
+  // Campos adicionais da carteira (tela 17 · req 01cb4f46): defs ativas + valores por cliente, p/ filtrar a carteira por campo.
+  const [campoDefs, setCampoDefs] = useState<CampoDef[]>([])
+  const [campoValores, setCampoValores] = useState<CampoValor[]>([])
   // Fees ativos (agency_contratos) p/ o aviso "job de fee nasce do planejamento" (Z1 · tela 113)
   const [fees, setFees] = useState<Array<{ id: string; cliente_id: string | null; label: string }>>([])
   const [servicos, setServicos] = useState<ServicoOpt[]>([])   // catálogo p/ irrigar o job (horas/responsável/valor)
@@ -268,7 +274,7 @@ function ProducaoPageInner() {
     const prox = new Date(now.getFullYear(), now.getMonth() + 1, 1)
     const inicioProxMes = `${prox.getFullYear()}-${String(prox.getMonth() + 1).padStart(2, '0')}-01`
 
-    const [cl, jb, ts, tsMes, us, at, ct, sv, ac, clAtivos, bi, gr] = await Promise.all([
+    const [cl, jb, ts, tsMes, us, at, ct, sv, ac, clAtivos, bi, gr, cDef, cVal] = await Promise.all([
       supabase.from('agency_clientes').select('*').eq('company_id', sel).is('excluido_em', null).order('nome'),
       supabase.from('agency_jobs').select('*').eq('company_id', sel).is('excluido_em', null).order('created_at', { ascending: false }),
       supabase.from('agency_timesheet').select('id, company_id, job_id, tarefa_id, user_id, data, horas, descricao, tipo_atividade, aprovado, aprovado_por, created_at, inicio_em, fim_em, etapa_tipo, cliente_id').eq('company_id', sel).is('excluido_em', null).order('data', { ascending: false }),
@@ -287,8 +293,13 @@ function ProducaoPageInner() {
       supabase.rpc('fn_pm_bi_kpis', { p_company_ids: [sel] }),
       // Grupos da carteira (tela 17 · req 01cb4f46): classificar o cliente na ficha.
       supabase.from('agency_grupos_clientes').select('id, nome').eq('company_id', sel).order('nome'),
+      // Campos adicionais (tela 17 · req 01cb4f46): defs ativas + valores por cliente, p/ filtrar a carteira por campo.
+      supabase.from('agency_cliente_campo_def').select('id, chave, rotulo, tipo, opcoes, ordem').eq('company_id', sel).eq('ativo', true).order('ordem'),
+      supabase.from('agency_cliente_campo_valor').select('cliente_id, campo_id, valor_texto, valor_num, valor_data, valor_bool').eq('company_id', sel),
     ])
     setGrupos(((gr.data ?? []) as Array<{ id: string; nome: string }>))
+    setCampoDefs((cDef.data ?? []) as CampoDef[])
+    setCampoValores((cVal.data ?? []) as CampoValor[])
     setClientes((cl.data ?? []) as Cliente[])
     setJobs((jb.data ?? []) as Job[])
     setTimesheets((ts.data ?? []) as Timesheet[])
@@ -670,6 +681,8 @@ function ProducaoPageInner() {
           clientes={clientes}
           contratos={contratos}
           grupos={grupos}
+          campoDefs={campoDefs}
+          campoValores={campoValores}
           onNovo={() => { setForm({ status: 'ativo', tipo_contrato: 'fee_mensal' }); setEditId(null); setShowForm('cliente') }}
           onEditar={(c) => {
             setForm({
@@ -1688,28 +1701,49 @@ function JobsTabela({
 }
 
 function ClientesTabela({
-  clientes, contratos, grupos, onNovo, onEditar, onExcluir,
+  clientes, contratos, grupos, campoDefs, campoValores, onNovo, onEditar, onExcluir,
 }: {
   clientes: Cliente[]; contratos: ContratoOpt[]; grupos: Array<{ id: string; nome: string }>
+  campoDefs: CampoDef[]; campoValores: CampoValor[]
   onNovo: () => void; onEditar: (c: Cliente) => void; onExcluir: (c: Cliente) => void
 }) {
-  // Busca + filtro de status + grupo (RD-99): achar 1 cliente por nome em <=3 toques, mesmo com centenas na lista.
+  // Busca + filtro de status + grupo + campo adicional (RD-99): achar 1 cliente em <=3 toques, mesmo com centenas na lista.
   const [q, setQ] = useState('')
   const [fStatus, setFStatus] = useState('')
   const [fGrupo, setFGrupo] = useState('')   // filtrar a carteira por grupo (tela 17 · req 01cb4f46)
+  const [fCampo, setFCampo] = useState('')   // campo adicional escolhido p/ filtrar (id da def)
+  const [fCampoValor, setFCampoValor] = useState('') // valor procurado nesse campo
   const nomeGrupo = (id: string | null) => grupos.find((g) => g.id === id)?.nome ?? null
+  const defSel = campoDefs.find((d) => d.id === fCampo) ?? null
+  // valor do campo escolhido, por cliente, como texto comparável (minúsculo)
+  const valorCampoCliente = (clienteId: string): string => {
+    if (!defSel) return ''
+    const v = campoValores.find((x) => x.cliente_id === clienteId && x.campo_id === defSel.id)
+    if (!v) return ''
+    if (defSel.tipo === 'numero') return v.valor_num == null ? '' : String(v.valor_num)
+    if (defSel.tipo === 'data') return v.valor_data ?? ''
+    if (defSel.tipo === 'booleano') return v.valor_bool == null ? '' : (v.valor_bool ? 'sim' : 'nao')
+    return (v.valor_texto ?? '').toLowerCase()
+  }
   const termo = q.trim().toLowerCase()
+  const termoCampo = fCampoValor.trim().toLowerCase()
   const filtrados = clientes.filter((c) => {
     if (fStatus && c.status !== fStatus) return false
     if (fGrupo && (fGrupo === '__sem__' ? c.grupo_id != null : c.grupo_id !== fGrupo)) return false
+    if (fCampo && termoCampo) {
+      const val = valorCampoCliente(c.id)
+      // lista/booleano: igualdade exata; texto/número/data: "contém" para busca flexível
+      if (defSel && (defSel.tipo === 'lista' || defSel.tipo === 'booleano')) { if (val !== termoCampo) return false }
+      else if (!val.includes(termoCampo)) return false
+    }
     if (termo) {
       const alvo = `${c.nome ?? ''} ${c.nome_fantasia ?? ''} ${c.contato_principal ?? ''} ${c.cnpj_cpf ?? ''} ${c.email ?? ''} ${c.segmento ?? ''}`.toLowerCase()
       if (!alvo.includes(termo)) return false
     }
     return true
   })
-  const filtrando = !!(termo || fStatus || fGrupo)
-  const limpar = () => { setQ(''); setFStatus(''); setFGrupo('') }
+  const filtrando = !!(termo || fStatus || fGrupo || (fCampo && termoCampo))
+  const limpar = () => { setQ(''); setFStatus(''); setFGrupo(''); setFCampo(''); setFCampoValor('') }
   return (
     <div>
       <div className="flex items-center justify-between mb-3">
@@ -1725,6 +1759,18 @@ function ClientesTabela({
             <Select label="Grupo" ajuda="pm.clientes.filtro_grupo" v={fGrupo} on={setFGrupo}
               opts={[['', 'Todos os grupos'], ['__sem__', 'Sem grupo'], ...grupos.map((g) => [g.id, g.nome] as [string, string])]} />
           )}
+          {campoDefs.length > 0 && (
+            <Select label="Campo adicional" ajuda="pm.clientes.filtro_campo" v={fCampo}
+              on={(v) => { setFCampo(v); setFCampoValor('') }}
+              opts={[['', 'Nenhum'], ...campoDefs.map((d) => [d.id, d.rotulo] as [string, string])]} />
+          )}
+          {defSel && (defSel.tipo === 'lista'
+            ? <Select label={`${defSel.rotulo}: valor`} ajuda="pm.clientes.filtro_campo_valor" v={fCampoValor} on={setFCampoValor}
+                opts={[['', 'Qualquer valor'], ...((defSel.opcoes ?? []).map((o) => [o.toLowerCase(), o] as [string, string]))]} />
+            : defSel.tipo === 'booleano'
+            ? <Select label={`${defSel.rotulo}: valor`} ajuda="pm.clientes.filtro_campo_valor" v={fCampoValor} on={setFCampoValor}
+                opts={[['', 'Qualquer valor'], ['sim', 'Sim'], ['nao', 'Não']]} />
+            : <BuscaCampo chave="pm.clientes.filtro_campo_valor" valor={fCampoValor} on={setFCampoValor} placeholder={`Valor em "${defSel.rotulo}"…`} />)}
         </FiltroBarra>
       )}
       {clientes.length === 0 ? (
