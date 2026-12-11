@@ -573,10 +573,10 @@ function ModalParametros({
           <div style={{ fontSize: 11, color: C.espressoL, marginTop: 4 }}>No próximo passo o sistema calcula isso automático dos custos reais de GE.</div>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-          <div><label style={lbl}>Margem mão de obra (%)</label><input value={mMo} onChange={(e) => setMMo(e.target.value)} inputMode="decimal" style={inp} /></div>
-          <div><label style={lbl}>Margem peça (%)</label><input value={mPeca} onChange={(e) => setMPeca(e.target.value)} inputMode="decimal" style={inp} /></div>
+          <div><label style={{ display: 'block' }}><span style={{ ...lbl, display: 'flex', alignItems: 'center', gap: 4 }}>Margem mão de obra (%)<AjudaCampo chave="oficina.param.margem_mo" /></span><input value={mMo} onChange={(e) => setMMo(e.target.value)} inputMode="decimal" style={inp} /></label></div>
+          <div><label style={{ display: 'block' }}><span style={{ ...lbl, display: 'flex', alignItems: 'center', gap: 4 }}>Margem peça (%)<AjudaCampo chave="oficina.param.margem_peca" /></span><input value={mPeca} onChange={(e) => setMPeca(e.target.value)} inputMode="decimal" style={inp} /></label></div>
         </div>
-        <div><label style={lbl}>Horas produtivas / mês</label><input value={horas} onChange={(e) => setHoras(e.target.value)} inputMode="decimal" style={inp} /></div>
+        <div><label style={{ display: 'block' }}><span style={{ ...lbl, display: 'flex', alignItems: 'center', gap: 4 }}>Horas produtivas / mês<AjudaCampo chave="oficina.param.horas_produtivas" /></span><input value={horas} onChange={(e) => setHoras(e.target.value)} inputMode="decimal" style={inp} /></label></div>
         {/* #135 · como a oficina atende: com tablet no box (2 etapas) ou centralizado na atendente (1 etapa) */}
         <div>
           <label style={lbl}>Modelo de atendimento</label>
