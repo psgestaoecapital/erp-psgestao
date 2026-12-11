@@ -1221,7 +1221,9 @@ export default function OrcamentosPage(){
               {infoOport.observacoes&&<div style={{marginTop:6,whiteSpace:"pre-wrap"}}><span style={{color:TXD}}>Observações: </span>{infoOport.observacoes}</div>}
               {infoOport.oportunidade_id&&editing&&(
                 <div style={{marginTop:8}}>
-                  <AnexosCard companyId={editing.company_id} vinculoTipo="oportunidade" vinculoId={infoOport.oportunidade_id} somenteLeitura/>
+                  {/* CEO 11/12 (Tryo): a equipe anexa fotos (câmera do celular ou galeria/WhatsApp) direto no orçamento.
+                      Os anexos ficam na oportunidade deste orçamento — a mesma lista que a oportunidade e a proposta mostram. */}
+                  <AnexosCard companyId={editing.company_id} vinculoTipo="oportunidade" vinculoId={infoOport.oportunidade_id}/>
                 </div>
               )}
             </div>
