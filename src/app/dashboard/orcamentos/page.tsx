@@ -1221,7 +1221,9 @@ export default function OrcamentosPage(){
               {infoOport.observacoes&&<div style={{marginTop:6,whiteSpace:"pre-wrap"}}><span style={{color:TXD}}>Observações: </span>{infoOport.observacoes}</div>}
               {infoOport.oportunidade_id&&editing&&(
                 <div style={{marginTop:8}}>
-                  <AnexosCard companyId={editing.company_id} vinculoTipo="oportunidade" vinculoId={infoOport.oportunidade_id} somenteLeitura/>
+                  {/* CEO 11/12 (Tryo): a equipe anexa fotos (câmera do celular ou galeria/WhatsApp) direto no orçamento.
+                      Os anexos ficam na oportunidade deste orçamento — a mesma lista que a oportunidade e a proposta mostram. */}
+                  <AnexosCard companyId={editing.company_id} vinculoTipo="oportunidade" vinculoId={infoOport.oportunidade_id}/>
                 </div>
               )}
             </div>
@@ -1658,6 +1660,9 @@ export default function OrcamentosPage(){
 
           {/* CRM ② (Wesley) · anexar o PDF do orçamento feito FORA do sistema + informar o valor.
               Só em orçamento já salvo (precisa do id para o caminho no storage). */}
+          {/* CEO 11/12 (Tryo): posição GPS da obra, gravada no celular — base do mapa de obras do Hub. */}
+          {editing?.id ? <OrcamentoLocalizacaoGps orcamentoId={editing.id} /> : null}
+
           {editing?.id ? (
             <OrcamentoPdfAnexo orcamentoId={editing.id} companyId={editing.company_id} onSaved={(novoPath)=>{ setEditing(e=>e?{...e,pdf_anexo_path:novoPath}:e); loadOrcamentos(); }} />
           ) : (
@@ -1954,6 +1959,103 @@ function OrcamentoPdfAnexo({ orcamentoId, companyId, onSaved }: { orcamentoId: s
         <input ref={fileRef} type="file" accept="application/pdf,.pdf" onChange={subir} style={{ display: "none" }} />
       </div>
       {err && <div style={{ marginTop: 8, fontSize: 12, color: R }}>❌ {err}</div>}
+    </div>
+  );
+}
+
+// CEO 11/12/2026 (Tryo) — localização GPS da obra no orçamento. Grava pela RPC fn_orcamento_localizacao_salvar
+// (guarda de usuário e de empresa; não mexe em valor, itens nem na trava de edição). Base do mapa de obras do Hub.
+function OrcamentoLocalizacaoGps({ orcamentoId }: { orcamentoId: string }) {
+  const [pos, setPos] = useState<{ lat: number; lng: number; prec: number | null; em: string | null } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    let vivo = true;
+    (async () => {
+      const { data } = await supabase.from("erp_orcamentos")
+        .select("obra_latitude, obra_longitude, obra_localizacao_precisao_m, obra_localizacao_em")
+        .eq("id", orcamentoId).maybeSingle();
+      const d = data as { obra_latitude: number | null; obra_longitude: number | null; obra_localizacao_precisao_m: number | null; obra_localizacao_em: string | null } | null;
+      if (!vivo) return;
+      setPos(d && d.obra_latitude != null && d.obra_longitude != null
+        ? { lat: Number(d.obra_latitude), lng: Number(d.obra_longitude), prec: d.obra_localizacao_precisao_m != null ? Number(d.obra_localizacao_precisao_m) : null, em: d.obra_localizacao_em }
+        : null);
+    })();
+    return () => { vivo = false; };
+  }, [orcamentoId]);
+
+  const salvar = async (lat: number | null, lng: number | null, prec: number | null) => {
+    const { data, error } = await supabase.rpc("fn_orcamento_localizacao_salvar", { p_orcamento_id: orcamentoId, p_latitude: lat, p_longitude: lng, p_precisao_m: prec });
+    const r = (data ?? {}) as { ok?: boolean; erro?: string };
+    if (error || !r.ok) {
+      setErr(r.erro === "orcamento_nao_encontrado" ? "Orçamento não encontrado." : erroAmigavel(error, "Não foi possível gravar a localização. Tente de novo."));
+      return false;
+    }
+    return true;
+  };
+
+  const gravar = () => {
+    setErr(null); setMsg(null);
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setErr("Este aparelho ou navegador não informa a localização. Use o celular com o GPS ligado.");
+      return;
+    }
+    setBusy(true); setMsg("Buscando o sinal do GPS…");
+    navigator.geolocation.getCurrentPosition(async (p) => {
+      const lat = Number(p.coords.latitude.toFixed(6)), lng = Number(p.coords.longitude.toFixed(6));
+      const prec = Number.isFinite(p.coords.accuracy) ? Math.round(p.coords.accuracy) : null;
+      const ok = await salvar(lat, lng, prec);
+      setBusy(false);
+      if (ok) {
+        setPos({ lat, lng, prec, em: new Date().toISOString() });
+        setMsg(prec != null && prec > 100
+          ? `Localização gravada, mas com precisão baixa (${prec} m). Se puder, vá para um lugar aberto e grave de novo.`
+          : "Localização da obra gravada.");
+      } else setMsg(null);
+    }, (e) => {
+      setBusy(false); setMsg(null);
+      setErr(e.code === 1
+        ? "A permissão de localização foi negada. Libere a localização para este site nas configurações do navegador e tente de novo."
+        : e.code === 3 ? "O GPS demorou para responder. Vá para um lugar aberto e tente de novo."
+        : "Não foi possível obter a localização. Confira se o GPS do celular está ligado.");
+    }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+  };
+
+  const limpar = async () => {
+    setErr(null); setMsg(null); setBusy(true);
+    const ok = await salvar(null, null, null);
+    setBusy(false);
+    if (ok) { setPos(null); setMsg("Localização removida."); }
+  };
+
+  const btnStyle: React.CSSProperties = { padding: "8px 14px", borderRadius: 6, background: GO, color: "var(--ps-contraste, #fff)", border: "none", fontSize: 12, fontWeight: 600, cursor: busy ? "default" : "pointer", opacity: busy ? 0.6 : 1 };
+  const btnSec: React.CSSProperties = { padding: "8px 14px", borderRadius: 6, background: "transparent", color: TX, border: `1px solid ${BD}`, fontSize: 12, fontWeight: 600, cursor: busy ? "default" : "pointer" };
+  return (
+    <div style={{ marginBottom: 16, background: BG3, borderRadius: 8, padding: 14, border: `1px solid ${BD}` }} data-testid="orc-localizacao-gps">
+      <div style={{ fontSize: 12, fontWeight: 700, color: TX, marginBottom: 2, display: "flex", alignItems: "center", gap: 4 }}>
+        Localização da obra (GPS)
+        <AjudaCampo chave="orcamentos.obra.localizacao_gps" rota="/dashboard/orcamentos" />
+      </div>
+      <div style={{ fontSize: 11, color: TXD, marginBottom: 10 }}>
+        {pos
+          ? <>Gravada: {pos.lat.toFixed(6)}, {pos.lng.toFixed(6)}{pos.prec != null ? ` · precisão ${pos.prec} m` : ""}{pos.em ? ` · ${new Date(pos.em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}` : ""}</>
+          : "Na obra, grave a posição pelo celular: ela aparece no mapa de obras do Hub."}
+      </div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+        <button type="button" onClick={gravar} disabled={busy} style={btnStyle} data-testid="orc-gps-gravar">
+          {busy ? "Aguarde…" : pos ? "Gravar de novo" : "Gravar localização da obra"}
+        </button>
+        {pos ? (
+          <>
+            <a href={`https://www.google.com/maps/search/?api=1&query=${pos.lat},${pos.lng}`} target="_blank" rel="noopener noreferrer" style={{ color: GO, fontWeight: 600, fontSize: 12 }} data-testid="orc-gps-mapa">Abrir no mapa</a>
+            <button type="button" onClick={() => { void limpar(); }} disabled={busy} style={btnSec} data-testid="orc-gps-limpar">Limpar</button>
+          </>
+        ) : null}
+      </div>
+      {msg ? <div role="status" style={{ marginTop: 8, fontSize: 11, color: TX }}>{msg}</div> : null}
+      {err ? <div role="alert" style={{ marginTop: 8, fontSize: 11, color: R }}>{err}</div> : null}
     </div>
   );
 }
