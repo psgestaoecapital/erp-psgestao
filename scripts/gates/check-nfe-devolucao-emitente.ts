@@ -39,7 +39,7 @@ ok(combinarObsDevolucao(comMascara, CH, nota) === comMascara, 'chave citada com 
 ok(auto.includes('1818330') && auto.includes(CH) && /série\s+0/.test(auto), 'linha automática traz número, série e chave da origem')
 
 // ── (B) migration ─────────────────────────────────────────────────────────────────────────────────
-const mig = readFileSync('supabase/migrations/20261213093020_nfe_devolucao_emitente.sql', 'utf8')
+const mig = readFileSync('supabase/migrations/20261213160020_nfe_devolucao_emitente.sql', 'utf8')
 ok(/CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.fn_nfe_devolucao_tributos\(p_company_id uuid, p_chave text\)/.test(mig),
    'migration: recria fn_nfe_devolucao_tributos com a MESMA assinatura (uuid, text) — sem overload')
 ok(/get_user_company_ids\(\)/.test(mig) && /is_admin\(\)/.test(mig), 'migration: mantém a guarda de empresa (get_user_company_ids/is_admin)')
