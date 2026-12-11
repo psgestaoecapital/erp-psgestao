@@ -242,7 +242,7 @@ export default function BibliotecaPadraoPS({ companyId, rota }: { companyId: str
               >
                 <div>
                   {etapaNome && (
-                    <span className="inline-block rounded-full bg-[#3D2314]/5 px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide text-[#3D2314]/60">
+                    <span className="inline-block rounded-full bg-[#3D2314]/5 px-2 py-0.5 text-[12px] font-medium uppercase tracking-wide text-[#3D2314]/60">
                       {etapaNome}
                       {subNome && subNome !== etapaNome ? ` · ${subNome}` : ""}
                     </span>
@@ -255,18 +255,18 @@ export default function BibliotecaPadraoPS({ companyId, rota }: { companyId: str
                 </div>
                 <div className="grid grid-cols-2 gap-3 border-t border-[#3D2314]/8 pt-3">
                   <div>
-                    <p className="text-[11px] uppercase tracking-wide text-[#3D2314]/45">Material (mediana)</p>
+                    <p className="text-[12px] uppercase tracking-wide text-[#3D2314]/45">Material (mediana)</p>
                     <p className="text-sm font-semibold text-[#3D2314]">
                       {s.custo_material_ref != null ? moeda.format(s.custo_material_ref) : "—"}
                     </p>
-                    {fMat && <p className="text-[11px] text-[#3D2314]/45">faixa {fMat}</p>}
+                    {fMat && <p className="text-[12px] text-[#3D2314]/45">faixa {fMat}</p>}
                   </div>
                   <div>
-                    <p className="text-[11px] uppercase tracking-wide text-[#3D2314]/45">Mão de obra (mediana)</p>
+                    <p className="text-[12px] uppercase tracking-wide text-[#3D2314]/45">Mão de obra (mediana)</p>
                     <p className="text-sm font-semibold text-[#3D2314]">
                       {s.custo_mao_obra_ref != null ? moeda.format(s.custo_mao_obra_ref) : "—"}
                     </p>
-                    {fMo && <p className="text-[11px] text-[#3D2314]/45">faixa {fMo}</p>}
+                    {fMo && <p className="text-[12px] text-[#3D2314]/45">faixa {fMo}</p>}
                   </div>
                 </div>
                 <div data-ajuda="projetos.catalogo.biblioteca.usar" className="flex justify-end">

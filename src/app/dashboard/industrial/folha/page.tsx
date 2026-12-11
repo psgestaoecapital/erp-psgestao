@@ -9,6 +9,7 @@ import { erroAmigavel } from '@/lib/erroAmigavel'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { AbasRH, useAbaRH, type AbaRH } from '@/components/rh/AbasRH'
+import { AvisoPontoEC141 } from '@/components/ponto/AvisoPontoEC141'
 import { EncargosTab } from './EncargosTab'
 import { CargaAno } from './CargaAno'
 import { Lock, CheckCircle2, Upload } from 'lucide-react'
@@ -124,6 +125,11 @@ function FolhaInner() {
   return (
     <Casca>
       <AbasRH abas={ABAS_FOLHA} atual={aba} rota={ROTA} />
+
+      {/* RD-107 (Portaria MTE 2.041/2026, vig. 16/12): a folha usa banco de horas e jornada; o
+          sistema ainda não aplica as regras novas no cálculo. Aviso visível para o cliente conferir
+          com o RH/contador — nunca calcular errado em silêncio. Mesmo aviso da tela do ponto. */}
+      <AvisoPontoEC141 />
 
       {aba === 'encargos' && empresaUnica && <EncargosTab companyId={empresaUnica} podeVer={podeVer === true} />}
 

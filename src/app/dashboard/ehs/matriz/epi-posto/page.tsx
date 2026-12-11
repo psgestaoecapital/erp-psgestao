@@ -121,7 +121,7 @@ export default function MatrizEpiPostoPage() {
       <div style={{ maxWidth: 1200, margin: '0 auto', padding: '32px 24px' }}>
         <header style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', marginBottom: 20 }}>
           <div>
-            <p style={{ fontSize: 11, fontWeight: 600, letterSpacing: 1.5, textTransform: 'uppercase', opacity: 0.5, margin: 0 }}>EHS · NR-6</p>
+            <p style={{ fontSize: 12, fontWeight: 600, letterSpacing: 1.5, textTransform: 'uppercase', opacity: 0.5, margin: 0 }}>EHS · NR-6</p>
             <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 32, fontWeight: 400, margin: '4px 0 6px' }}>EPIs por Posto</h1>
             <p style={{ margin: 0, fontSize: 14, color: C.muted, maxWidth: 680 }}>
               Marque no posto quais EPIs são <strong>obrigatórios</strong> — eles passam a valer para
@@ -180,7 +180,7 @@ export default function MatrizEpiPostoPage() {
                     <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
                       <span style={{ fontWeight: 700, color: C.espresso, fontSize: 15 }}>Posto {p.numero || '—'} · {p.atividade || 'Sem atividade'}</span>
                       <span style={{ fontSize: 12, color: C.muted }}>{setorNome}</span>
-                      <span data-ajuda="ehs.epi_posto.heranca" style={{ fontSize: 11, fontWeight: 700, color: C.gold, backgroundColor: C.gold + '18', padding: '2px 8px', borderRadius: 999 }}>
+                      <span data-ajuda="ehs.epi_posto.heranca" style={{ fontSize: 12, fontWeight: 700, color: C.gold, backgroundColor: C.gold + '18', padding: '2px 8px', borderRadius: 999 }}>
                         obrigatório para {pessoas} pessoa{pessoas === 1 ? '' : 's'}
                         <AjudaCampo chave="ehs.epi_posto.heranca" />
                       </span>
@@ -199,8 +199,8 @@ export default function MatrizEpiPostoPage() {
                               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                                 <span style={{ fontWeight: 600, color: C.espresso, fontSize: 14 }}>{epi?.nome || 'EPI'}</span>
                                 {pe.obrigatorio
-                                  ? <span style={{ fontSize: 11, fontWeight: 700, color: C.red, backgroundColor: C.redBg, padding: '2px 8px', borderRadius: 4 }}>OBRIGATÓRIO</span>
-                                  : <span style={{ fontSize: 11, fontWeight: 700, color: C.muted, backgroundColor: C.beigeLt, padding: '2px 8px', borderRadius: 4 }}>recomendado</span>}
+                                  ? <span style={{ fontSize: 12, fontWeight: 700, color: C.red, backgroundColor: C.redBg, padding: '2px 8px', borderRadius: 4 }}>OBRIGATÓRIO</span>
+                                  : <span style={{ fontSize: 12, fontWeight: 700, color: C.muted, backgroundColor: C.beigeLt, padding: '2px 8px', borderRadius: 4 }}>recomendado</span>}
                               </div>
                               <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>
                                 {epi ? caLabel(epi) : '—'}{epi?.vida_util_meses != null ? ` · troca a cada ${vidaUtilLabel(epi.vida_util_meses)}` : ''}
@@ -208,15 +208,15 @@ export default function MatrizEpiPostoPage() {
                               {/* Gancho S1.4: riscos que o EPI protege */}
                               {epi?.riscos_protege && epi.riscos_protege.length > 0 && (
                                 <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginTop: 6 }}>
-                                  <span style={{ fontSize: 11, color: C.muted, alignSelf: 'center' }}>protege de:</span>
+                                  <span style={{ fontSize: 12, color: C.muted, alignSelf: 'center' }}>protege de:</span>
                                   {epi.riscos_protege.map((r) => (
-                                    <span key={r} style={{ fontSize: 11, fontWeight: 700, color: C.blue, backgroundColor: '#e8f0fe', padding: '2px 8px', borderRadius: 999 }}>{r}</span>
+                                    <span key={r} style={{ fontSize: 12, fontWeight: 700, color: C.blue, backgroundColor: '#e8f0fe', padding: '2px 8px', borderRadius: 999 }}>{r}</span>
                                   ))}
                                 </div>
                               )}
                               {pe.observacao && <div style={{ fontSize: 12, color: C.ink, marginTop: 4 }}>{pe.observacao}</div>}
                             </div>
-                            <button onClick={() => remover(pe)} style={{ padding: '4px 10px', borderRadius: 6, border: `1px solid ${C.red}30`, backgroundColor: 'white', color: C.red, fontSize: 11, fontWeight: 600, cursor: 'pointer' }}>Remover</button>
+                            <button onClick={() => remover(pe)} style={{ padding: '4px 10px', borderRadius: 6, border: `1px solid ${C.red}30`, backgroundColor: 'white', color: C.red, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>Remover</button>
                           </div>
                         )
                       })}
@@ -318,5 +318,5 @@ function EpiFormModal({ companyId, postoId, postoLabel, epis, jaNoPosto, onClose
   )
 }
 
-const labelStyle: React.CSSProperties = { display: 'block', fontSize: 11, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }
+const labelStyle: React.CSSProperties = { display: 'block', fontSize: 12, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }
 function inputStyle() { return { width: '100%', padding: '8px 12px', borderRadius: 8, border: `1px solid ${C.borderLt}`, fontSize: 14, background: C.offwhite, color: C.ink, boxSizing: 'border-box' } as any }
