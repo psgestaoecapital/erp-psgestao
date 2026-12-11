@@ -36,6 +36,9 @@ type Form = { id?: string; produto_nome: string; tipo_item: string; unidade: str
   desconto_percentual: string; desconto_valor: string; observacoes: string };
 const VAZIO: Form = { produto_nome: "", tipo_item: "servico", unidade: "UN", quantidade: "1", preco_unitario: "0", desconto_percentual: "0", desconto_valor: "0", observacoes: "" };
 const brl = (n: number | null | undefined) => (n ?? 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+// Exibição padronizada da unidade (auditoria 10/12: a DEMO mistura "m2" e "m²"). Só normaliza o que
+// aparece na tela — "m2"→"m²", "m3"→"m³" — sem reescrever o dado gravado (o form de edição mantém o original).
+const unid = (u: string | null | undefined) => { const s = (u ?? "").trim(); const l = s.toLowerCase(); return l === "m2" ? "m²" : l === "m3" ? "m³" : s; };
 const lbl = "flex flex-col gap-1 text-[13px] text-[#2A1A10]";
 const inp = "rounded-lg border border-[#E8E2D6] bg-white px-3 py-2 text-[15px] text-[#2A1A10]";
 
@@ -221,7 +224,7 @@ export default function OrcamentoItensPage() {
               <li key={it.id} className="flex flex-wrap items-center justify-between gap-2 p-3" data-testid="item-linha">
                 <div><div className="flex items-center gap-2 text-[15px] text-[#2A1A10]">{it.produto_nome}
                   <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${it.produto_id ? "bg-[#EEF6F1] text-[#1baf7a]" : "bg-[#FAF2E3] text-[#C8941A]"}`}>{it.produto_id ? "Catálogo" : "Manual"}</span></div>
-                  <div className="text-[13px] text-[#7A6A5E]">{it.quantidade} {it.unidade} × {brl(it.preco_unitario)} = {brl(it.subtotal)}</div></div>
+                  <div className="text-[13px] text-[#7A6A5E]">{it.quantidade} {unid(it.unidade)} × {brl(it.preco_unitario)} = {brl(it.subtotal)}</div></div>
                 <div className="flex flex-wrap gap-2">
                   <button type="button" disabled={!lista.editavel} data-testid="item-editar" className="rounded-lg border border-[#E8E2D6] px-3 py-1 text-[14px] disabled:opacity-40"
                     onClick={() => setForm({ id: it.id, produto_nome: it.produto_nome, tipo_item: it.tipo_item, unidade: it.unidade, quantidade: String(it.quantidade),
@@ -254,7 +257,7 @@ export default function OrcamentoItensPage() {
                 <div className="md:col-span-2 text-[14px] text-[#3D2314]" data-testid="item-origem-preco">
                   <span className="flex items-center gap-1 font-semibold">{sug.origem === "contrato" ? prec.rotulo : "Sem preço no contrato"} <AjudaCampo chave="hub.orcamento_itens.origem_preco" rota={ROTA} /></span>
                   <div>{sug.origem === "contrato"
-                    ? `${brl(sug.preco_unitario ?? 0)} por ${sug.unidade ?? "un"} (faixa ${sug.faixa_de}${sug.faixa_ate != null ? ` a ${sug.faixa_ate}` : "+"}${sug.codigo_externo ? ` · código ${sug.codigo_externo}` : ""}). ${prec.motivo}`
+                    ? `${brl(sug.preco_unitario ?? 0)} por ${unid(sug.unidade) || "un"} (faixa ${sug.faixa_de}${sug.faixa_ate != null ? ` a ${sug.faixa_ate}` : "+"}${sug.codigo_externo ? ` · código ${sug.codigo_externo}` : ""}). ${prec.motivo}`
                     : sug.erro ?? "Nenhuma faixa do contrato cobre esta quantidade ou regime; digite o preço."}</div>
                   {sug.origem === "contrato" && (
                     <button type="button" className="mt-2 rounded-lg border border-[#3D2314] px-3 py-1 text-[14px]" data-testid="usar-preco-contrato"

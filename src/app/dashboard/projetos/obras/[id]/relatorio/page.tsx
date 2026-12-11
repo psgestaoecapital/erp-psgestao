@@ -135,7 +135,7 @@ export default function RelatorioClienteObraPage({ params }: { params: Promise<{
 function Indicador({ titulo, ajuda, valor, cor }: { titulo: string; ajuda: string; valor: string; cor?: string }) {
   return (
     <div style={{ background: '#FBF8F3', border: `1px solid ${LINE}`, borderRadius: 12, padding: '12px 14px' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 10.5, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT, fontWeight: 700 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT, fontWeight: 700 }}>
         {titulo}<AjudaCampo chave={ajuda} rota={ROTA} />
       </div>
       <div style={{ fontSize: 17, fontWeight: 800, color: cor ?? ESP, marginTop: 4 }}>{valor}</div>

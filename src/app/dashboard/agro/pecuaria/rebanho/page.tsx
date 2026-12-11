@@ -2,6 +2,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useEmpresaSelecionada } from '@/hooks/useEmpresaSelecionada'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+
+const ROTA = '/dashboard/agro/pecuaria/rebanho'
+const lbl = 'mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#3D2314]/60'
 
 type Prop = { id: string; nome: string }
 type Lote = { id: string; codigo: string; modo: string; fase: string | null }
@@ -97,13 +101,21 @@ export default function Rebanho() {
             <>
               <section className="rounded-2xl bg-white p-4 border border-[#E7DECF] space-y-2">
                 <h2 className="text-sm font-semibold text-[#3D2314]">Novo animal</h2>
-                <input className={inp} placeholder="Brinco / identificação" value={aForm.identificacao} onChange={(e) => setAForm({ ...aForm, identificacao: e.target.value })} />
+                <label className="block">
+                  <span className={lbl}>Brinco / identificação <AjudaCampo chave="agro.pecuaria.rebanho.identificacao" rota={ROTA} /></span>
+                  <input className={inp} placeholder="Brinco / identificação" value={aForm.identificacao} onChange={(e) => setAForm({ ...aForm, identificacao: e.target.value })} />
+                </label>
                 <div className="grid grid-cols-2 gap-2">
-                  <select className={inp} value={aForm.sexo} onChange={(e) => setAForm({ ...aForm, sexo: e.target.value })}>
-                    <option value="M">Macho</option>
-                    <option value="F">Fêmea</option>
-                  </select>
-                  <select className={inp} value={aForm.categoria} onChange={(e) => setAForm({ ...aForm, categoria: e.target.value })}>
+                  <label className="block">
+                    <span className={lbl}>Sexo <AjudaCampo chave="agro.pecuaria.rebanho.sexo" rota={ROTA} /></span>
+                    <select className={inp} value={aForm.sexo} onChange={(e) => setAForm({ ...aForm, sexo: e.target.value })}>
+                      <option value="M">Macho</option>
+                      <option value="F">Fêmea</option>
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className={lbl}>Categoria <AjudaCampo chave="agro.pecuaria.rebanho.categoria" rota={ROTA} /></span>
+                    <select className={inp} value={aForm.categoria} onChange={(e) => setAForm({ ...aForm, categoria: e.target.value })}>
                     <option value="matriz">Matriz</option>
                     <option value="touro">Touro</option>
                     <option value="bezerro">Bezerro</option>
@@ -113,20 +125,30 @@ export default function Rebanho() {
                     <option value="boi_magro">Boi magro</option>
                     <option value="boi_gordo">Boi gordo</option>
                     <option value="descarte">Descarte</option>
-                  </select>
+                    </select>
+                  </label>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
-                  <select className={inp} value={aForm.origem} onChange={(e) => setAForm({ ...aForm, origem: e.target.value })}>
-                    <option value="nascido">Nascido</option>
-                    <option value="comprado">Comprado</option>
-                  </select>
-                  <select className={inp} value={aForm.lote_id} onChange={(e) => setAForm({ ...aForm, lote_id: e.target.value })}>
-                    <option value="">— sem lote —</option>
-                    {lotes.map((l) => <option key={l.id} value={l.id}>{l.codigo}</option>)}
-                  </select>
+                  <label className="block">
+                    <span className={lbl}>Origem <AjudaCampo chave="agro.pecuaria.rebanho.origem" rota={ROTA} /></span>
+                    <select className={inp} value={aForm.origem} onChange={(e) => setAForm({ ...aForm, origem: e.target.value })}>
+                      <option value="nascido">Nascido</option>
+                      <option value="comprado">Comprado</option>
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className={lbl}>Lote <AjudaCampo chave="agro.pecuaria.rebanho.lote" rota={ROTA} /></span>
+                    <select className={inp} value={aForm.lote_id} onChange={(e) => setAForm({ ...aForm, lote_id: e.target.value })}>
+                      <option value="">— sem lote —</option>
+                      {lotes.map((l) => <option key={l.id} value={l.id}>{l.codigo}</option>)}
+                    </select>
+                  </label>
                 </div>
                 {aForm.origem === 'comprado' && (
-                  <input className={inp} placeholder="Fornecedor" value={aForm.contraparte_nome} onChange={(e) => setAForm({ ...aForm, contraparte_nome: e.target.value })} />
+                  <label className="block">
+                    <span className={lbl}>Fornecedor <AjudaCampo chave="agro.pecuaria.rebanho.fornecedor" rota={ROTA} /></span>
+                    <input className={inp} placeholder="Fornecedor" value={aForm.contraparte_nome} onChange={(e) => setAForm({ ...aForm, contraparte_nome: e.target.value })} />
+                  </label>
                 )}
                 <button onClick={salvarAnimal} className="w-full rounded-xl bg-[#3D2314] text-white p-2 font-semibold">CRIAR animal</button>
               </section>

@@ -93,3 +93,38 @@ export function cabecaEmCurso(prs: EsteiraEstado[], ordem: readonly number[] | n
   }
   return { pr: cabeca, progresso: progressoEsteira(cabeca), naFila: fila.length }
 }
+
+// Fatia 3 (CEO 10/12): quando a fila publica VÁRIAS PRs na MESMA rodada (lote até LOTE_MAX — CEO 09/10/09),
+// além do anel da cabeça o card mostra "N PRs no lote" e um anel do LOTE com o avanço MÉDIO das PRs que esperam a vez.
+
+export type LoteEmCurso = { qtd: number; total: number; pctMedio: number; sem: SemaforoEsteira; prs: number[] } | null
+
+// A fila publica até LOTE_MAX por rodada (CEO 09/10, padrão 6); o resto espera a próxima. O anel do LOTE mostra
+// só essas próximas (não o backlog inteiro — RD-38: o número na tela tem de bater com o que a rodada realmente faz).
+export const LOTE_MAX_PADRAO = 6
+
+/**
+ * Lote da rodada em curso = as próximas PRs que a fila publica JUNTO nesta rodada (até maxLote, em ordem real da
+ * rodada quando houver — erp_esteira_fila_ordem). NÃO é o backlog inteiro: `total` guarda quantas esperam ao todo.
+ * Uma só (ou nenhuma) PR esperando → null (basta o anel da cabeça; nada de "lote" inventado).
+ * pctMedio = média dos avanços das PRs do lote, nunca acima de 99 % antes de todas publicarem.
+ * sem = vermelho se ALGUMA do lote está travada; senão amarelo se alguma amarela; senão verde.
+ */
+export function loteEmCurso(prs: EsteiraEstado[], ordem: readonly number[] | null | undefined, maxLote = LOTE_MAX_PADRAO): LoteEmCurso {
+  const fila = emFila(prs)
+  if (fila.length <= 1) return null
+  const idx = posicao(ordem)
+  const ordenada = ordem && ordem.length > 0
+    ? [...fila].sort((a, b) => idx(a.pr_numero) - idx(b.pr_numero) || a.pr_numero - b.pr_numero)
+    : [...fila].sort((a, b) => a.pr_numero - b.pr_numero)
+  const doLote = ordenada.slice(0, Math.max(1, Math.floor(maxLote)))
+  const progs = doLote.map(progressoEsteira)
+  const media = progs.reduce((s, p) => s + p.pct, 0) / progs.length
+  const pctMedio = Math.min(99, Math.max(0, Math.round(media)))
+  const sem: SemaforoEsteira = progs.some((p) => p.sem === 'vermelho')
+    ? 'vermelho'
+    : progs.some((p) => p.sem === 'amarelo')
+      ? 'amarelo'
+      : 'verde'
+  return { qtd: doLote.length, total: fila.length, pctMedio, sem, prs: doLote.map((e) => e.pr_numero) }
+}

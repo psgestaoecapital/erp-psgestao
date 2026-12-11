@@ -140,7 +140,7 @@ export default function LinhaDoTempoPage({ params }: { params: Promise<{ id: str
                         </div>
                         <div style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '9px 12px', flex: 1, marginBottom: 2 }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                            <span style={{ fontSize: 10.5, textTransform: 'uppercase', letterSpacing: 0.5, color: GOLD, fontWeight: 700 }}>{fi.l}</span>
+                            <span style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: GOLD, fontWeight: 700 }}>{fi.l}</span>
                             <span style={{ fontSize: 11, color: MUT }}>{fmtDataHora(e.quando)}{i === 0 && <> <AjudaCampo chave="projetos.linha_tempo.eventos" rota={ROTA} /></>}</span>
                           </div>
                           <div style={{ fontSize: 13, color: ESP, marginTop: 3 }}>{e.descricao || e.tipo}</div>
@@ -162,7 +162,7 @@ function Mini({ label, valor, cor, ajuda }: { label: string; valor: string; cor:
   return (
     <div style={{ background: BG, border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '8px 10px' }}>
       <div style={{ fontSize: 14, fontWeight: 700, color: cor }}>{valor}</div>
-      <div style={{ fontSize: 10, color: MUT, marginTop: 1, textTransform: 'uppercase', letterSpacing: 0.4 }}>{label} <AjudaCampo chave={ajuda} rota={ROTA} /></div>
+      <div style={{ fontSize: 11, color: MUT, marginTop: 1, textTransform: 'uppercase', letterSpacing: 0.4 }}>{label} <AjudaCampo chave={ajuda} rota={ROTA} /></div>
     </div>
   )
 }

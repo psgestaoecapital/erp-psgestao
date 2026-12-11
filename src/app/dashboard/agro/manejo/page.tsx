@@ -289,23 +289,38 @@ function Pesagem({ companyId, propriedadeId, onDone }: { companyId: string; prop
       setMsg({ tipo: 'erro', texto: 'Preencha o peso de ao menos 1 animal.' })
       setBusy(false); return
     }
-    let criados = 0; const erros: string[] = []
-    for (const a of pendentes) {
-      const { error } = await supabase.rpc('fn_pec_pesagem_registrar', {
-        p_company_id: companyId, p_propriedade_id: propriedadeId, p_animal_id: a.id,
-        p_data: data, p_peso_kg: Number(pesos[a.id]), p_metodo: metodo, p_observacao: null, p_id: null,
-      })
-      if (error) erros.push(`${a.identificacao || 'sem id'}: ${erroAmigavel(error)}`)
-      else criados++
-    }
+    // Uma chamada só, idempotente: o backend grava o lote e devolve o GMD de cada animal.
+    const idPorAnimal = new Map(pendentes.map((a) => [a.id, a.identificacao]))
+    const payload = pendentes.map((a) => ({ animal_id: a.id, peso_kg: Number(pesos[a.id]) }))
+    const { data: res, error } = await supabase.rpc('fn_pec_pesagem_lote_registrar', {
+      p_company_id: companyId, p_propriedade_id: propriedadeId,
+      p_pesagens: payload, p_data: data, p_metodo: metodo,
+    })
     setBusy(false)
+    const r = (res ?? null) as {
+      ok?: boolean; erro?: string; registradas?: number
+      resultados?: Array<{ animal_id: string; gmd_kg_dia: number | null }>
+      erros?: Array<{ animal_id: string; erro: string }>
+    } | null
+    if (error || !r?.ok) {
+      setMsg({ tipo: 'erro', texto: error ? erroAmigavel(error) : erroAmigavel(r?.erro ?? 'Nenhuma pesagem registrada.') })
+      return
+    }
+    const criados = Number(r.registradas ?? 0)
+    const errosN = (r.erros ?? []).length
+    const comGmd = (r.resultados ?? []).filter((x) => x.gmd_kg_dia != null)
     if (criados > 0) {
-      setMsg({ tipo: 'ok', texto: `CRIOU ${criados} pesage${criados === 1 ? 'm' : 'ns'}${erros.length ? ` · ${erros.length} com erro` : ''}` })
+      const gmdTxt = comGmd.length > 0
+        ? ` · GMD calculado em ${comGmd.length}${comGmd.length === 1 ? ' animal' : ' animais'}`
+        : ''
+      setMsg({ tipo: 'ok', texto: `CRIOU ${criados} pesage${criados === 1 ? 'm' : 'ns'}${gmdTxt}${errosN ? ` · ${errosN} com erro` : ''}` })
       setPesos({})
       await Promise.all([carregarAnimais(), carregarRecentes()])
       onDone()
     } else {
-      setMsg({ tipo: 'erro', texto: erros[0] ?? 'Nenhuma pesagem criada.' })
+      const primeiro = (r.erros ?? [])[0]
+      const quem = primeiro ? (idPorAnimal.get(primeiro.animal_id) || 'animal') : null
+      setMsg({ tipo: 'erro', texto: primeiro ? `${quem}: ${erroAmigavel(primeiro.erro)}` : 'Nenhuma pesagem registrada.' })
     }
   }
 
