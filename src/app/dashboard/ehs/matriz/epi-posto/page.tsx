@@ -199,8 +199,8 @@ export default function MatrizEpiPostoPage() {
                               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                                 <span style={{ fontWeight: 600, color: C.espresso, fontSize: 14 }}>{epi?.nome || 'EPI'}</span>
                                 {pe.obrigatorio
-                                  ? <span style={{ fontSize: 10, fontWeight: 700, color: C.red, backgroundColor: C.redBg, padding: '2px 8px', borderRadius: 4 }}>OBRIGATÓRIO</span>
-                                  : <span style={{ fontSize: 10, fontWeight: 700, color: C.muted, backgroundColor: C.beigeLt, padding: '2px 8px', borderRadius: 4 }}>recomendado</span>}
+                                  ? <span style={{ fontSize: 11, fontWeight: 700, color: C.red, backgroundColor: C.redBg, padding: '2px 8px', borderRadius: 4 }}>OBRIGATÓRIO</span>
+                                  : <span style={{ fontSize: 11, fontWeight: 700, color: C.muted, backgroundColor: C.beigeLt, padding: '2px 8px', borderRadius: 4 }}>recomendado</span>}
                               </div>
                               <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>
                                 {epi ? caLabel(epi) : '—'}{epi?.vida_util_meses != null ? ` · troca a cada ${vidaUtilLabel(epi.vida_util_meses)}` : ''}
@@ -208,9 +208,9 @@ export default function MatrizEpiPostoPage() {
                               {/* Gancho S1.4: riscos que o EPI protege */}
                               {epi?.riscos_protege && epi.riscos_protege.length > 0 && (
                                 <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginTop: 6 }}>
-                                  <span style={{ fontSize: 10, color: C.muted, alignSelf: 'center' }}>protege de:</span>
+                                  <span style={{ fontSize: 11, color: C.muted, alignSelf: 'center' }}>protege de:</span>
                                   {epi.riscos_protege.map((r) => (
-                                    <span key={r} style={{ fontSize: 10, fontWeight: 700, color: C.blue, backgroundColor: '#e8f0fe', padding: '2px 8px', borderRadius: 999 }}>{r}</span>
+                                    <span key={r} style={{ fontSize: 11, fontWeight: 700, color: C.blue, backgroundColor: '#e8f0fe', padding: '2px 8px', borderRadius: 999 }}>{r}</span>
                                   ))}
                                 </div>
                               )}

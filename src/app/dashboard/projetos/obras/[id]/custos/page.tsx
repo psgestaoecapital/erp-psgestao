@@ -171,7 +171,7 @@ export default function CustosObraPage({ params }: { params: Promise<{ id: strin
                 <div style={valS} data-testid="custos-resumo-orcado">{temOrcamento ? brl(resumo.custo_previsto) : '—'}</div></div>
               <div style={{ ...cardS, flex: '1 1 240px' }}><div style={rotS}>Custo realizado (fontes consolidadas) <AjudaCampo chave="projetos.obra_custos.realizado" rota={ROTA} /></div>
                 <div style={valS} data-testid="custos-resumo-realizado">{brl(resumo.realizado)}</div>
-                <div data-testid="custos-resumo-composicao" style={{ fontSize: 10, color: MUT, marginTop: 3, lineHeight: 1.5 }}>
+                <div data-testid="custos-resumo-composicao" style={{ fontSize: 11, color: MUT, marginTop: 3, lineHeight: 1.5 }}>
                   {comp.length > 0
                     ? <>{comp.map((c, i) => <span key={c.k}>{i > 0 ? ' · ' : ''}{c.k} {brl(c.v)}</span>)}</>
                     : <>Material, mão de obra, viagens, rateio e contas a pagar.</>}

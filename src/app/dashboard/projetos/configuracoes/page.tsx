@@ -738,7 +738,7 @@ export default function ConfiguracoesPage() {
                   </div>
                   <p className="mt-0.5 text-xs text-[#3D2314]/50">{r.hint}</p>
                 </div>
-                <span className="shrink-0 rounded-full bg-[#3D2314]/8 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-[#3D2314]/50">
+                <span className="shrink-0 rounded-full bg-[#3D2314]/8 px-2 py-0.5 text-[11px] font-medium uppercase tracking-wider text-[#3D2314]/50">
                   Em breve
                 </span>
               </li>
@@ -934,7 +934,7 @@ function Toggle({
             </span>
           )}
           {badge && (
-            <span className="ml-2 rounded-full bg-[#3D2314]/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#3D2314]/60">{badge}</span>
+            <span className="ml-2 rounded-full bg-[#3D2314]/10 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-[#3D2314]/60">{badge}</span>
           )}
         </div>
         <div className="text-xs text-[#3D2314]/60">{hint}</div>
