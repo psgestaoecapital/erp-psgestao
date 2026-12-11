@@ -185,10 +185,10 @@ export default function CustoPage() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8, flexWrap: 'wrap', gap: 8 }}>
         <div>
           <h1 style={{ fontSize: 22, fontWeight: 800, color: C.gold, margin: 0 }}>Custos por Absorcao</h1>
-          <div style={{ fontSize: 10, color: C.muted, marginTop: 2 }}>Lei 6.404/76 | CPC 16 (IAS 2) | Metodo integral aceito pela Receita Federal</div>
+          <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>Lei 6.404/76 | CPC 16 (IAS 2) | Metodo integral aceito pela Receita Federal</div>
         </div>
         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-          <span style={{ fontSize: 9, padding: '4px 10px', borderRadius: 12, fontWeight: 700,
+          <span style={{ fontSize: 12, padding: '4px 10px', borderRadius: 12, fontWeight: 700,
             background: fonteUsada === 'industrial' ? C.teal + '20' : fonteUsada === 'simulado' ? C.yellow + '20' : C.blue + '20',
             color: fonteUsada === 'industrial' ? C.teal : fonteUsada === 'simulado' ? C.yellow : C.blue }}>
             {fonteUsada === 'industrial' ? 'Dados: Modulo Industrial' : fonteUsada === 'simulado' ? 'Dados Simulados' : 'Dados: Lancamentos'}
@@ -222,7 +222,7 @@ export default function CustoPage() {
           { label: 'Margem Oper.', value: fmtPct(margemOper), color: margemOper > 10 ? C.green : margemOper > 5 ? C.yellow : C.red },
         ].map((s, i) => (
           <div key={i} style={{ background: C.card, borderRadius: 8, padding: 12, borderTop: '3px solid ' + s.color, textAlign: 'center' }}>
-            <div style={{ fontSize: 9, color: C.muted }}>{s.label}</div>
+            <div style={{ fontSize: 12, color: C.muted }}>{s.label}</div>
             <div style={{ fontSize: 18, fontWeight: 800, color: s.color, marginTop: 2 }}>{s.value}</div>
           </div>
         ))}
@@ -289,7 +289,7 @@ export default function CustoPage() {
                     <td style={{ padding: '6px 10px', textAlign: 'right', fontWeight: 600, color: semCor(Math.abs(varPct) > 5 ? varPct : 0) }}>
                       {line.realizado !== 0 ? fmtPct(varPct) : '-'}
                     </td>
-                    <td style={{ padding: '6px 10px', textAlign: 'right', color: C.muted, fontSize: 10 }}>
+                    <td style={{ padding: '6px 10px', textAlign: 'right', color: C.muted, fontSize: 12 }}>
                       {line.realizado !== 0 && !isHeader ? fmtPct(avPct) : line.pct !== undefined ? fmtPct(line.pct) : '-'}
                     </td>
                   </tr>
@@ -297,7 +297,7 @@ export default function CustoPage() {
               })}
             </tbody>
           </table>
-          <div style={{ marginTop: 12, padding: 10, background: C.bg, borderRadius: 6, fontSize: 9, color: C.muted, borderLeft: '3px solid ' + C.gold }}>
+          <div style={{ marginTop: 12, padding: 10, background: C.bg, borderRadius: 6, fontSize: 12, color: C.muted, borderLeft: '3px solid ' + C.gold }}>
             <b style={{ color: C.gold }}>Base legal:</b> Custeio por Absorcao conforme Lei 6.404/76, CPC 16 (R2)/IAS 2, RIR/2018.
             Todos os custos de producao (diretos e indiretos, fixos e variaveis) sao alocados ao CPV.
             AV% = Analise Vertical sobre Receita Liquida.
@@ -376,14 +376,14 @@ export default function CustoPage() {
             <div>
               <div style={{ fontWeight: 700, color: C.gold, marginBottom: 10, fontSize: 12 }}>Composicao Visual</div>
               <div style={{ marginBottom: 16 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, marginBottom: 4, fontWeight: 700 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4, fontWeight: 700 }}>
                   <span style={{ color: C.teal }}>Custos Diretos</span>
                   <span style={{ color: C.teal }}>{cpv > 0 ? fmtPct((custoDireto / cpv) * 100) : '-'}</span>
                 </div>
                 <div style={{ height: 20, background: C.border, borderRadius: 4, overflow: 'hidden', marginBottom: 4 }}>
                   <div style={{ height: '100%', width: (cpv > 0 ? (custoDireto / cpv) * 100 : 0) + '%', background: C.teal, borderRadius: 4 }} />
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, marginBottom: 4, fontWeight: 700 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4, fontWeight: 700 }}>
                   <span style={{ color: C.orange }}>CIF (Indiretos)</span>
                   <span style={{ color: C.orange }}>{cpv > 0 ? fmtPct((cif / cpv) * 100) : '-'}</span>
                 </div>
@@ -398,7 +398,7 @@ export default function CustoPage() {
                 const pct = cpv > 0 ? (val / cpv) * 100 : 0
                 return (
                   <div key={g.id} style={{ marginBottom: 5 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9, marginBottom: 1 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 1 }}>
                       <span>{g.label}</span>
                       <span style={{ color: C.gold }}>{fmtPct(pct)}</span>
                     </div>
@@ -409,7 +409,7 @@ export default function CustoPage() {
                 )
               })}
 
-              <div style={{ marginTop: 14, padding: 10, background: C.bg, borderRadius: 6, fontSize: 9, color: C.muted, borderLeft: '3px solid ' + C.teal }}>
+              <div style={{ marginTop: 14, padding: 10, background: C.bg, borderRadius: 6, fontSize: 12, color: C.muted, borderLeft: '3px solid ' + C.teal }}>
                 <b style={{ color: C.teal }}>Criterio de rateio CIF:</b> Proporcional ao volume de producao.
                 Para rateio por centro de custo, use o Modulo Rateio.
                 Dados alimentados pelo Modulo Industrial ou entrada manual.
@@ -469,7 +469,7 @@ export default function CustoPage() {
               </tr>
             </tbody>
           </table>
-          <div style={{ marginTop: 12, padding: 10, background: C.bg, borderRadius: 6, fontSize: 9, color: C.muted, borderLeft: '3px solid ' + C.blue }}>
+          <div style={{ marginTop: 12, padding: 10, background: C.bg, borderRadius: 6, fontSize: 12, color: C.muted, borderLeft: '3px solid ' + C.blue }}>
             <b style={{ color: C.blue }}>Metodologia:</b> Custos diretos alocados proporcionalmente ao consumo de MP por linha.
             CIF rateado por volume de producao. Para rateio por ABC (Activity Based Costing), configure no Modulo Rateio.
           </div>
@@ -482,17 +482,17 @@ export default function CustoPage() {
           <div style={{ fontSize: 13, fontWeight: 700, color: C.gold, marginBottom: 4 }}>
             Entrada Manual de Custos
           </div>
-          <div style={{ fontSize: 10, color: C.muted, marginBottom: 12 }}>
+          <div style={{ fontSize: 12, color: C.muted, marginBottom: 12 }}>
             Para empresas sem integracao com o Modulo Industrial. Os dados serao salvos e usados em todos os relatorios.
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 12 }}>
             <div>
-              <div style={{ fontSize: 10, color: C.muted, marginBottom: 2 }}>Volume Producao (ton)</div>
+              <div style={{ fontSize: 12, color: C.muted, marginBottom: 2 }}>Volume Producao (ton)</div>
               <CampoPercent value={volumeTon} onChange={n => setVolumeTon(n ?? 0)} style={{ ...inputSt, width: '100%' }} />
             </div>
             <div>
-              <div style={{ fontSize: 10, color: C.muted, marginBottom: 2 }}>Receita Bruta (R$)</div>
+              <div style={{ fontSize: 12, color: C.muted, marginBottom: 2 }}>Receita Bruta (R$)</div>
               {/* #6874 — campo de dinheiro com máscara em R$ enquanto digita (valor gravado continua numérico) */}
               <CampoMoeda value={numeroParaMoeda(receitaBruta)} onChange={v => setReceitaBruta(moedaParaNumero(v) ?? 0)} style={{ ...inputSt, width: '100%' }} />
             </div>
