@@ -1,0 +1,102 @@
+name: Vigia de versão de migration repetida
+
+# Eng. Chefe 11/12 (aprovado pelo CEO 09:01): depois de cada deploy-migrations da main, procura versão de migration
+# repetida nos arquivos (merge pelo botão do GitHub, fora da fila, que não renumera). Achou → renumera sozinho o arquivo
+# que NÃO rodou em produção (pelo ledger), abre a PR `conserto-main` com prioridade e avisa o CEO (alerta do briefing) e
+# o Code esteira (caixa), que acompanha a PR até publicar. Não decide no escuro: recusa e alerta quando o ledger não
+# bate, quando outro arquivo cita o nome ou quando não cabe versão nova. Gate: scripts/gates/check-vigia-versao-duplicada.ts
+
+on:
+  workflow_run:
+    workflows: ["Deploy Migrations (Production)"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vigia-versao-migration
+  cancel-in-progress: false
+
+jobs:
+  vigiar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      GH_TOKEN: ${{ secrets.FILA_MERGE_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          token: ${{ secrets.FILA_MERGE_TOKEN }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Procurar versão repetida
+        id: plano
+        run: |
+          set -o pipefail
+          npx --yes tsx scripts/merge/vigia-versao-duplicada.ts > /tmp/plano.json || { echo "::warning::vigia não conseguiu ler o ledger — nada decidido"; exit 0; }
+          cat /tmp/plano.json
+          echo "acoes=$(jq '.acoes | length' /tmp/plano.json)" >> "$GITHUB_OUTPUT"
+          echo "recusas=$(jq '.recusas | length' /tmp/plano.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Abrir a PR de conserto
+        id: pr
+        if: steps.plano.outputs.acoes != '0' && steps.plano.outputs.acoes != ''
+        run: |
+          set -euo pipefail
+          versoes=$(jq -r '[.acoes[].versao] | unique | join("-")' /tmp/plano.json)
+          ramo="conserto-main/vigia-versao-$versoes"
+          # Já há PR aberta para esta versão? Não duplica (o deploy seguinte roda o vigia de novo).
+          if gh pr list --state open --head "$ramo" --json number --jq '.[0].number' | grep -q .; then
+            echo "PR de conserto já aberta para $ramo"; echo "numero=" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          git config user.name "vigia-versao-migration"; git config user.email "vigia@psgestao.invalid"
+          git checkout -b "$ramo"
+          linhas=""
+          while IFS=$'\t' read -r versao manter de para; do
+            git mv "supabase/migrations/$de" "supabase/migrations/$para"
+            linhas="$linhas"$'\n'"- \`$de\` → \`$para\` (fica \`$manter\`, que é o que o ledger registra para $versao)"
+          done < <(jq -r '.acoes[] | [.versao, .manter, .de, .para] | @tsv' /tmp/plano.json)
+          git commit -m "conserto-main: renumera versão de migration repetida na main ($versoes) — vigia" >/dev/null
+          git push origin "$ramo"
+          corpo="Vigia de versão repetida (Eng. Chefe 11/12): a main ficou com versão de migration repetida e o \`db push\` aplica só um dos arquivos — o outro nunca roda e o \`check_migrations\` de toda PR aberta fica vermelho.
+          Este PR só troca o NOME do arquivo que não rodou em produção (conteúdo idêntico); o próximo deploy aplica a migration.
+          $linhas
+
+          Code: gilberto-esteira"
+          url=$(gh pr create --base main --head "$ramo" --title "conserto-main: versão de migration repetida ($versoes) — vigia" --body "$corpo")
+          gh pr edit "$url" --add-label conserto-main --add-label prioridade
+          echo "numero=${url##*/}" >> "$GITHUB_OUTPUT"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+      - name: Avisar CEO e esteira
+        if: steps.pr.outputs.numero != '' || (steps.plano.outputs.recusas != '0' && steps.plano.outputs.recusas != '')
+        run: |
+          set -uo pipefail
+          url="${{ steps.pr.outputs.url }}"
+          recusas=$(jq -r '.recusas | join(" | ")' /tmp/plano.json)
+          acoes=$(jq -r '[.acoes[] | "\(.de) → \(.para)"] | join(" | ")' /tmp/plano.json)
+          if [ -n "$url" ]; then
+            msg="Versão de migration repetida na main. O vigia renumerou sozinho ($acoes) e abriu $url (conserto-main, prioridade)."
+          else
+            msg="Versão de migration repetida na main que o vigia NÃO consertou sozinho: $recusas. Conserto manual (ver $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."
+          fi
+          [ -n "$recusas" ] && [ -n "$url" ] && msg="$msg Recusas: $recusas"
+          H=(-H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" -H 'Content-Type: application/json')
+          # CEO e Eng. Chefe: alerta do briefing (alertas_pendentes_para_ceo).
+          curl -fsS -X POST "$SUPABASE_URL/rest/v1/erp_truth_alerts" "${H[@]}" -H 'Prefer: return=minimal' \
+            -d "$(jq -nc --arg m "$msg" --arg run "$GITHUB_RUN_ID" '{rule_id:"vigia-versao-migration", severity:"high", area:"esteira", tipo_divergencia:"versao_migration_repetida", mensagem:$m, recomendacao:"Acompanhar a PR conserto-main até publicar; o deploy seguinte aplica a migration que não rodou.", evidencia:{run:$run}}')" \
+            >/dev/null || echo "::warning::alerta ao CEO não gravou"
+          # Code esteira: acompanha a PR (CI vermelho, conflito) até publicar.
+          curl -fsS -X POST "$SUPABASE_URL/rest/v1/rpc/fn_agente_mensagem_enviar" "${H[@]}" \
+            -d "$(jq -nc --arg c "$msg Acompanhe até publicar e confira no ledger que a migration renumerada rodou." \
+                  '{p_para:"gilberto-esteira", p_de:"eng_chefe", p_tipo:"tarefa", p_assunto:"P0 vigia: versão de migration repetida na main", p_corpo:$c, p_requer_ok_ceo:false, p_enviado_por:"vigia-versao-migration"}')" \
+            >/dev/null || echo "::warning::não consegui avisar o Code esteira"
+          echo "$msg"
