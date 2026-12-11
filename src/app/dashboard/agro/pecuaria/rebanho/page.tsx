@@ -88,9 +88,12 @@ export default function Rebanho() {
         </div>
       ) : (
         <>
-          <select className={inp} value={prop} onChange={(e) => setProp(e.target.value)}>
-            {props.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
-          </select>
+          <label className="block">
+            <span className={lbl}>Propriedade <AjudaCampo chave="agro.pecuaria.rebanho.filtro_propriedade" rota={ROTA} /></span>
+            <select className={inp} value={prop} onChange={(e) => setProp(e.target.value)}>
+              {props.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
+            </select>
+          </label>
 
           <div className="flex gap-2">
             <button onClick={() => setTab('animais')} className={`flex-1 rounded-xl p-2 text-sm font-semibold ${tab === 'animais' ? 'bg-[#3D2314] text-white' : 'bg-white text-[#3D2314] border border-[#E7DECF]'}`}>Animais</button>
