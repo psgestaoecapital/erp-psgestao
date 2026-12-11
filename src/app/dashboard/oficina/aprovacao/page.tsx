@@ -173,7 +173,14 @@ export default function AprovacaoPage() {
             </label>
           </div>
         )}
-        {lista.length === 0 && <div style={{ color: ESP60, fontSize: 14, padding: '20px 0' }}>Nenhuma OS com laudo ainda. Faça o Diagnóstico primeiro.</div>}
+        {lista.length === 0 && (
+          <div style={{ background: '#fff', border: `1px dashed ${LINE}`, borderRadius: 12, padding: 24, textAlign: 'center', color: ESP60, fontSize: 14, lineHeight: 1.6 }}>
+            <ClipboardCheck size={28} style={{ color: GOLD, marginBottom: 8 }} />
+            <div style={{ fontWeight: 700, color: ESP, fontSize: 15, marginBottom: 4 }}>Nenhum laudo para orçar ainda</div>
+            <div style={{ marginBottom: 14 }}>Aqui você orça os itens do laudo e registra a aprovação do cliente. Os laudos chegam do <b>Diagnóstico</b>: comece por ele para abrir o primeiro orçamento.</div>
+            <button onClick={() => router.push('/dashboard/oficina/diagnostico')} style={{ minHeight: 44, padding: '0 18px', borderRadius: 8, background: GOLD, color: '#fff', border: 'none', fontWeight: 700, fontSize: 14, cursor: 'pointer' }}>Ir para o Diagnóstico</button>
+          </div>
+        )}
         {lista.length > 0 && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: ESP60, fontWeight: 700, margin: '2px 0 8px' }}>
             Laudos para orçar<AjudaCampo chave="oficina.aprovacao.lista" rota="/dashboard/oficina/aprovacao" />
