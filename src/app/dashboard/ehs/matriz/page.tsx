@@ -309,7 +309,7 @@ export default function MatrizPage() {
             <table style={{ borderCollapse: 'separate', borderSpacing: 0, fontSize: 12, width: '100%' }}>
               <thead>
                 <tr>
-                  <th style={{ ...headerStyle(), left: 0, position: 'sticky', zIndex: 3, background: C.beigeLt, minWidth: isCelular ? 130 : 200, padding: isCelular ? '6px 8px' : '8px 12px' }}>Funcionário</th>
+                  <th style={{ ...headerStyle(), left: 0, position: 'sticky', zIndex: 3, background: C.beigeLt, minWidth: isCelular ? 130 : 200, padding: isCelular ? '6px 8px' : '8px 12px' }}>Funcionário<AjudaCampo chave="ehs.matriz.coluna_funcionario" /></th>
                   {tiposFiltrados.map((t: Tipo) => isCelular ? (
                     <th key={t.id} style={{ ...headerStyle(), padding: '6px 2px', minWidth: 38, textAlign: 'center', opacity: t.obrigatorio ? 1 : 0.6 }}>
                       <button onClick={() => showToast(`${siglaDoc(t)} — ${t.nome}${t.obrigatorio ? ' (obrigatório)' : ' (opcional)'}`)}
@@ -497,7 +497,7 @@ function CelulaModal({
         {mostrandoMotivo && (
           <div style={{ marginTop: 16, padding: 12, background: C.beigeLt, borderRadius: 8 }}>
             <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }}>
-              Motivo (opcional)
+              Motivo (opcional)<AjudaCampo chave="ehs.matriz.dispensa_motivo" />
             </label>
             <textarea
               value={motivo}
