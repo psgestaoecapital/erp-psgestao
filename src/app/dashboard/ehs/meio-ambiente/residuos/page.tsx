@@ -398,8 +398,10 @@ function ExcluirModal({ residuo, onClose, onConfirmar }: { residuo: Residuo; onC
       <div onClick={(e) => e.stopPropagation()} style={{ background: 'white', borderRadius: 12, padding: 24, width: 'min(460px, 94vw)' }}>
         <h2 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 20, fontWeight: 400, margin: '0 0 8px' }}>Remover resíduo</h2>
         <p style={{ fontSize: 13, color: C.muted, margin: '0 0 12px' }}>{residuo.nome}{residuo.referencia ? ` · ${residuo.referencia}` : ''}. O registro é removido com motivo e fica no histórico.</p>
-        <label style={labelStyle}>Motivo<AjudaCampo chave="ehs.meio_ambiente.residuo.excluir" rota={ROTA_AJUDA} /></label>
-        <textarea value={motivo} onChange={(e) => setMotivo(e.target.value)} rows={2} placeholder="Ex: cadastrado em duplicidade" style={{ ...inputStyle, resize: 'vertical', fontFamily: 'inherit' }} />
+        <div data-ajuda="ehs.meio_ambiente.residuo.excluir">
+          <label style={labelStyle}>Motivo<AjudaCampo chave="ehs.meio_ambiente.residuo.excluir" rota={ROTA_AJUDA} /></label>
+          <textarea value={motivo} onChange={(e) => setMotivo(e.target.value)} rows={2} placeholder="Ex: cadastrado em duplicidade" style={{ ...inputStyle, resize: 'vertical', fontFamily: 'inherit' }} />
+        </div>
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 16 }}>
           <button onClick={onClose} style={btnSec}>Cancelar</button>
           <button onClick={() => onConfirmar(motivo)} disabled={!motivo.trim()} style={{ ...btnPrim, backgroundColor: C.red, opacity: motivo.trim() ? 1 : 0.5 }}>Remover</button>
