@@ -43,7 +43,10 @@ type Item = {
   quantidade_compra: number | null; quantidade_sobra: number | null
 }
 // Embalagem de compra do produto (erp_produtos.unidade_compra / fator_conversao), editada direto na linha.
-type Embalagem = { item: Item; unidade: string; fator: string; erroUn: string | null; erroFator: string | null; salvando: boolean }
+type Embalagem = { item: Item; unidade: string; fator: string; erroUn: string | null; erroFator: string | null; salvando: boolean
+  /** menor fração da embalagem que sai para a obra (CEO 11/12): '1' inteira, '0.5' meia, '0.25', '0.1' ou 'outra' */
+  fracao: string; fracaoOutra: string; erroFracao: string | null }
+const FRACOES = [{ v: '1', l: 'Inteira (não abre a embalagem)' }, { v: '0.5', l: 'Meia (1/2)' }, { v: '0.25', l: 'Um quarto (1/4)' }, { v: '0.1', l: 'Um décimo (1/10)' }, { v: 'outra', l: 'Outra fração…' }]
 type GerarResp = { ok?: boolean; erro?: string; numero?: string; versao?: number; custo_total?: number; linhas_insumo?: number; linhas_mao_obra?: number }
 
 // Por que não gerou → linguagem do usuário (RD-95 'e', nunca erro cru do banco).
@@ -190,13 +193,16 @@ export default function QuantitativoPage() {
     if (!empresa || !item.produto_id) return
     const { data } = await supabase
       .from('erp_produtos')
-      .select('unidade_compra, fator_conversao')
+      .select('unidade_compra, fator_conversao, fracao_entrega')
       .eq('id', item.produto_id)
       .eq('company_id', empresa)
       .maybeSingle()
-    const p = (data ?? {}) as { unidade_compra?: string | null; fator_conversao?: number | null }
+    const p = (data ?? {}) as { unidade_compra?: string | null; fator_conversao?: number | null; fracao_entrega?: number | null }
     const fatorAtual = p.unidade_compra && Number(p.fator_conversao) > 0 ? String(p.fator_conversao).replace('.', ',') : ''
-    setEmb({ item, unidade: p.unidade_compra ?? '', fator: fatorAtual, erroUn: null, erroFator: null, salvando: false })
+    const fr = Number(p.fracao_entrega)
+    const fracao = !(fr > 0 && fr < 1) ? '1' : FRACOES.some((f) => f.v === String(fr)) ? String(fr) : 'outra'
+    setEmb({ item, unidade: p.unidade_compra ?? '', fator: fatorAtual, erroUn: null, erroFator: null, salvando: false,
+      fracao, fracaoOutra: fracao === 'outra' ? String(fr).replace('.', ',') : '', erroFracao: null })
   }
   const salvarEmbalagem = async () => {
     if (!emb || !empresa || !emb.item.produto_id) return
@@ -206,11 +212,13 @@ export default function QuantitativoPage() {
     const fator = Number(bruto.includes(',') ? bruto.replace(/\./g, '').replace(',', '.') : bruto)
     const erroUn = un ? (un.length > 12 ? 'Use um nome curto, até 12 letras (ex.: PLACA, BARRA, CX).' : null) : 'Informe a embalagem (ex.: PLACA, BARRA, CX).'
     const erroFator = Number.isFinite(fator) && fator > 0 ? null : 'Informe quanto vem em uma embalagem: um número maior que zero (ex.: 2,16).'
-    if (erroUn || erroFator) { setEmb({ ...emb, erroUn, erroFator }); return }
-    setEmb({ ...emb, erroUn: null, erroFator: null, salvando: true })
+    const fracao = emb.fracao === 'outra' ? Number(emb.fracaoOutra.trim().replace(',', '.')) : Number(emb.fracao)
+    const erroFracao = Number.isFinite(fracao) && fracao > 0 && fracao <= 1 ? null : 'Informe a fração como número entre 0 e 1 (ex.: 0,5 = meia; 0,01 = um centésimo).'
+    if (erroUn || erroFator || erroFracao) { setEmb({ ...emb, erroUn, erroFator, erroFracao }); return }
+    setEmb({ ...emb, erroUn: null, erroFator: null, erroFracao: null, salvando: true })
     const { data, error } = await supabase
       .from('erp_produtos')
-      .update({ unidade_compra: un, fator_conversao: fator })
+      .update({ unidade_compra: un, fator_conversao: fator, fracao_entrega: fracao >= 1 ? null : fracao })
       .eq('id', emb.item.produto_id)
       .eq('company_id', empresa)
       .select('id')
@@ -239,6 +247,22 @@ export default function QuantitativoPage() {
     { chave: 'descricao', titulo: 'Item', ajudaChave: 'projetos.quantitativo.col_descricao', render: (i) => i.descricao, larguraMin: 220 },
     { chave: 'unidade', titulo: 'Un.', ajudaChave: 'projetos.quantitativo.col_unidade', render: (i) => i.unidade || '—' },
     { chave: 'quantidade_bruta', titulo: 'Quantidade', ajudaChave: 'projetos.quantitativo.col_quantidade', alinhar: 'fim', render: (i) => qtd(i.quantidade_bruta) },
+    {
+      // CEO 11/12: o que sai para a obra, igual na via interna e na do cliente — para cima só até a próxima fração da
+      // embalagem (meia, um quarto…); a sobra do pacote aberto volta ao estoque.
+      chave: 'entregar', titulo: 'Entregar', ajudaChave: 'projetos.quantitativo.col_entregar', alinhar: 'fim', larguraMin: 130,
+      render: (i) => {
+        if (i.grupo !== 'insumo') return '—'
+        if (i.quantidade_compra == null || !i.unidade_compra) return `${qtd(i.quantidade_bruta)} ${i.unidade || ''}`
+        const sobra = Number(i.quantidade_sobra) || 0
+        return (
+          <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2 }} data-testid="quantitativo-entregar">
+            <strong style={{ color: TEXTO }}>{qtd(Number(i.quantidade_compra))} {i.unidade_compra}</strong>
+            {sobra > 0.0001 ? <span style={{ color: TEXTM, fontSize: 'var(--ps-fs-sm)' }}>volta ao estoque {qtd(sobra)} {i.unidade || ''}</span> : null}
+          </span>
+        )
+      },
+    },
     {
       chave: 'estoque', titulo: 'Em estoque', ajudaChave: 'projetos.quantitativo.col_estoque', alinhar: 'fim',
       render: (i) => (i.grupo !== 'insumo' || !i.produto_id) ? '—' : `${qtd(estoque[i.produto_id] ?? 0)} ${i.unidade || ''}`,
@@ -455,6 +479,21 @@ export default function QuantitativoPage() {
             <CampoFormulario rotulo={`Quantos ${emb.item.unidade || 'unidades'} vêm em 1 embalagem`} ajudaChave="projetos.quantitativo.embalagem_fator" obrigatorio erro={emb.erroFator ?? undefined}>
               <div data-ajuda="projetos.quantitativo.embalagem_fator"><input value={emb.fator} onChange={(e) => setEmb({ ...emb, fator: e.target.value })} inputMode="decimal" placeholder="ex.: 2,16" style={inp} data-testid="quantitativo-embalagem-fator" /></div>
             </CampoFormulario>
+            <CampoFormulario rotulo="Menor fração que sai para a obra" ajudaChave="projetos.quantitativo.embalagem_fracao" obrigatorio erro={emb.erroFracao ?? undefined}>
+              <div data-ajuda="projetos.quantitativo.embalagem_fracao" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <select value={emb.fracao} onChange={(e) => setEmb({ ...emb, fracao: e.target.value })} style={inp} data-testid="quantitativo-embalagem-fracao">
+                  {FRACOES.map((f) => <option key={f.v} value={f.v}>{f.l}</option>)}
+                </select>
+                {emb.fracao === 'outra' ? <input value={emb.fracaoOutra} onChange={(e) => setEmb({ ...emb, fracaoOutra: e.target.value })} inputMode="decimal" placeholder="ex.: 0,01 (1 m de um rolo de 100 m)" style={inp} /> : null}
+              </div>
+            </CampoFormulario>
+            {(() => {
+              const bf = emb.fator.trim(); const fator = Number(bf.includes(',') ? bf.replace(/\./g, '').replace(',', '.') : bf)
+              const fr = emb.fracao === 'outra' ? Number(emb.fracaoOutra.trim().replace(',', '.')) : Number(emb.fracao)
+              return fator > 0 && fr > 0 && fr < 1
+                ? <div style={{ color: TEXTO, fontSize: 'var(--ps-fs-sm)' }}>Entrega em passos de <strong>{qtd(fr)} {emb.unidade.trim().toUpperCase() || 'embalagem'}</strong> = {qtd(fr * fator)} {emb.item.unidade || 'unidades'}. Ex.: precisa de 0,45 → entrega 0,5; precisa de 0,72 → entrega 1. A sobra volta ao estoque.</div>
+                : null
+            })()}
             <div style={{ color: TEXTM, fontSize: 'var(--ps-fs-sm)' }}>
               Fica salvo no cadastro do produto e vale para os próximos quantitativos. Depois de salvar, toque em “Gerar quantitativo” para recalcular.
             </div>
