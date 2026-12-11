@@ -1192,7 +1192,12 @@ fila=$(while read -r linha; do
 # (crítica-solo, patch-id, versão única); NÃO libera via rápida nem lote aditivo. "Regra de prioridade sem código na fila
 # = regra que não existe" (lição da esteira). Desligar: FILA_RD107=0.
 FILA_RD107=${FILA_RD107:-1}
-_rd107=''; [ "$FILA_RD107" = 1 ] && for rn in $fila; do jq -e --argjson rn "$rn" 'select(.number==$rn) | ((.title // "") + " " + (.body // "")) | test("RD-?107|RADAR"; "i")' "$TMPF/lista" >/dev/null 2>&1 && _rd107="$_rd107 $rn"; done
+# CEO 11/12 18:56 ("a prioridade máxima é atender às legislações vigentes; termine a parte de legislação primeiro"):
+# além de RD-107/RADAR no título/corpo, conta como legislação o TÍTULO com norma/obrigação legal (a mesma família do
+# "nunca sai cedo": NR-, eSocial, NF-e/NFS-e/NFC-e, SPED, Reforma, RTC/IBS/CBS, NT 20xx, Decreto, Portaria, SINIEF,
+# Ajuste, RENAVE, PGDAS, CONTRAN, LGPD, EC nnn). PR de legislação parada há horas atrás de PR comum foi o que travou
+# as NR-1 #8584/#8593 (autorizadas às 10:36, ainda na fila às 18:56).
+_rd107=''; [ "$FILA_RD107" = 1 ] && for rn in $fila; do jq -e --argjson rn "$rn" 'select(.number==$rn) | (((.title // "") + " " + (.body // "")) | test("RD-?107|RADAR"; "i")) or ((.title // "") | test("\\bNR-?[0-9]|e-?Social|NF-?e|NFS-?e|NFC-?e|SPED|Reforma|\\bRTC\\b|\\bIBS\\b|\\bCBS\\b|\\bNT 20[0-9][0-9]|Decreto|Portaria|SINIEF|\\bAjuste\\b|RENAVE|PGDAS|CONTRAN|LGPD|\\bEC [0-9]"; "i"))' "$TMPF/lista" >/dev/null 2>&1 && _rd107="$_rd107 $rn"; done
 # CHAMADOS DA AGÊNCIA PILOTO P&M NA FRENTE (CEO 10/12 06:47): #8280 (#14617), #8284 (#14616/#14618), #8286 (#14613), #8281 (#14622).
 FILA_FRENTE=${FILA_FRENTE:-'8280 8284 8286 8281 6453 7421 7497 7535 7537 7538 7542'}
 _frente=''; for f in $FILA_FRENTE; do grep -qw "$f" <<< "$fila" && ! grep -qw "$f" <<< "$_rd107" && _frente="$_frente $f"; done
