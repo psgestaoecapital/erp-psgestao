@@ -19,7 +19,7 @@
 // o cliente da OS + textos legais do Simples e da Lei 12.741), editável, com o contador do limite do campo.
 
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { FileText } from 'lucide-react'
+import { FileText, AlertTriangle } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { authFetch } from '@/lib/authFetch'
 import { carregarProducaoDisponivel } from '@/lib/fiscal/producaoDisponivel'
@@ -73,7 +73,7 @@ export default function EmitirNFeOSButton({
   // Informações Complementares: prévia (texto composto pelo servidor para as peças marcadas) + texto editado na tela
   // #11424 (revisão) · avisoCreditoSN: faixa amarela visível quando a empresa optou pelo crédito de ICMS do Simples
   // e o mês da nota não está lançado (sai com o último valor conhecido). Não bloqueia.
-  const [previa, setPrevia] = useState<{ original: string; limite: number; avisoCreditoSN?: string | null } | null>(null)
+  const [previa, setPrevia] = useState<{ original: string; limite: number; avisoCreditoSN?: string | null; avisoStRet?: string | null } | null>(null)
   const [textoInfCpl, setTextoInfCpl] = useState('')
   const editouInfCpl = useRef(false)
   const [previaErro, setPreviaErro] = useState<string | null>(null)
@@ -196,7 +196,7 @@ export default function EmitirNFeOSButton({
         if (!vivo) return
         if (!res.ok || json?.ok === false || !json?.previa) { setPreviaErro(json?.mensagem ?? json?.message ?? `HTTP ${res.status}`); setNotaMontada(null); return }
         const texto = String(json.previa.informacoesComplementares ?? '')
-        setPrevia({ original: texto, limite: Number(json.previa.limite) || 5000, avisoCreditoSN: json.previa.avisoCreditoSN ?? null })
+        setPrevia({ original: texto, limite: Number(json.previa.limite) || 5000, avisoCreditoSN: json.previa.avisoCreditoSN ?? null, avisoStRet: json.previa.avisoStRet ?? null })
         setTextoInfCpl((atual) => (editouInfCpl.current ? atual : texto))
         setNotaMontada((json.previa.nota ?? null) as EspelhoNota | null)
       } catch (e) {
@@ -459,6 +459,16 @@ export default function EmitirNFeOSButton({
                       <div data-testid="os-nfe-aviso-credito-sn"
                         style={{ fontSize: 12, color: '#8A5A08', background: '#FDF6E3', border: '1px solid rgba(200,148,26,0.4)', padding: '8px 10px', borderRadius: 6 }}>
                         ⚠️ {previa.avisoCreditoSN}
+                      </div>
+                    )}
+                    {/* ST retido a consumidor final (NT 2018.005): aviso suave, não bloqueia. A nota sai sem os
+                        campos de ST retido do produto; se a UF rejeitar, preenche no cadastro. */}
+                    {previa?.avisoStRet && (
+                      <div data-testid="os-nfe-aviso-st-retido"
+                        style={{ display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: 12, color: '#8A5A08', background: '#FDF6E3', border: '1px solid rgba(200,148,26,0.4)', padding: '8px 10px', borderRadius: 6 }}>
+                        <AlertTriangle size={14} strokeWidth={1.5} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden />
+                        <span style={{ flex: 1 }}>{previa.avisoStRet}</span>
+                        <AjudaCampo chave="oficina.os.nfe_st_retido_consumidor_final" rota="/dashboard/os" />
                       </div>
                     )}
                     {previa && (
