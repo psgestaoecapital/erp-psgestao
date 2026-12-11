@@ -64,9 +64,10 @@ type Linha = {
   observacao: string
   sexo: 'M' | 'F'
   peso_entrada: string
+  valor_entrada: string
 }
 
-const LINHA_VAZIA: Linha = { identificacao: '', ano_nasc: '', raca: '', estado: '', observacao: '', sexo: 'F', peso_entrada: '' }
+const LINHA_VAZIA: Linha = { identificacao: '', ano_nasc: '', raca: '', estado: '', observacao: '', sexo: 'F', peso_entrada: '', valor_entrada: '' }
 
 export default function CadastrarRebanho() {
   const router = useRouter()
@@ -238,6 +239,7 @@ export default function CadastrarRebanho() {
           p_origem: cab.origem,
           p_data_entrada: cab.data_entrada,
           p_peso_entrada_kg: it.peso_entrada.trim() === '' ? null : (parseNumBR(it.peso_entrada) ?? null),
+          p_valor_entrada: cab.origem === 'comprado' && it.valor_entrada.trim() !== '' ? (parseNumBR(it.valor_entrada) ?? null) : null,
           p_lote_id: cab.lote_id || null,
           p_area_atual_id: cab.area_atual_id || null,
           p_sisbov: null,
@@ -573,6 +575,15 @@ export default function CadastrarRebanho() {
                   value={linha.peso_entrada} onChange={(e) => setLinha({ ...linha, peso_entrada: e.target.value.replace(/[^\d.,]/g, '') })} />
               </label>
             </div>
+            {cab.origem === 'comprado' && (
+              <div>
+                <label className={lbl} style={{ color: ESP60 }}>
+                  Valor de entrada (R$) <AjudaCampo chave="agro.rebanho.valor_entrada" rota={ROTA_CADASTRAR} />
+                  <input className={inp} inputMode="decimal" placeholder="valor da compra por cabeça"
+                    value={linha.valor_entrada} onChange={(e) => setLinha({ ...linha, valor_entrada: e.target.value.replace(/[^\d.,]/g, '') })} />
+                </label>
+              </div>
+            )}
             <div className="col-span-2 sm:col-span-1">
               <label className={lbl} style={{ color: ESP60 }}>Obs.</label>
               <input className={inp} value={linha.observacao} onChange={(e) => setLinha({ ...linha, observacao: e.target.value })} />
@@ -603,7 +614,7 @@ export default function CadastrarRebanho() {
                     {l.identificacao || '(sem brinco)'} · {l.sexo === 'M' ? 'macho' : 'fêmea'}
                   </div>
                   <div className="text-xs" style={{ color: ESP60 }}>
-                    {l.ano_nasc || '—'} · {l.raca || '—'}{l.peso_entrada ? ` · ${l.peso_entrada} kg` : ''}{l.estado ? ` · ${l.estado}` : ''}{l.observacao ? ` · ${l.observacao}` : ''}
+                    {l.ano_nasc || '—'} · {l.raca || '—'}{l.peso_entrada ? ` · ${l.peso_entrada} kg` : ''}{cab.origem === 'comprado' && l.valor_entrada ? ` · R$ ${l.valor_entrada}` : ''}{l.estado ? ` · ${l.estado}` : ''}{l.observacao ? ` · ${l.observacao}` : ''}
                   </div>
                 </div>
                 <button onClick={() => removerLinha(ix)} style={{ color: RED }} title="Remover linha">
