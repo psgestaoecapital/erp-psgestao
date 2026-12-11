@@ -188,7 +188,7 @@ export default function DdsPage() {
                     <Td><span style={{ fontWeight: 600, color: C.espresso }}>{formatarData(d.data)}</span></Td>
                     <Td>
                       <span style={{ fontWeight: 600, color: C.espresso }}>{d.tema}</span>
-                      <span style={{ marginLeft: 8, padding: '2px 8px', borderRadius: 4, fontSize: 10, fontWeight: 700, backgroundColor: C.gold + '22', color: C.gold }}>{d.duracao_min} min</span>
+                      <span style={{ marginLeft: 8, padding: '2px 8px', borderRadius: 4, fontSize: 11, fontWeight: 700, backgroundColor: C.gold + '22', color: C.gold }}>{d.duracao_min} min</span>
                       {d.conteudo && <div style={{ fontSize: 12, color: C.muted, marginTop: 2, maxWidth: 420 }}>{d.conteudo.length > 120 ? d.conteudo.slice(0, 120) + '…' : d.conteudo}</div>}
                     </Td>
                     <Td>{d.setor || <span style={{ color: C.muted }}>—</span>}</Td>
@@ -367,7 +367,7 @@ function DdsFormModal({ companyId, dds, onClose, onSaved }: { companyId: string;
 const thLabel: React.CSSProperties = { display: 'inline-flex', alignItems: 'center' }
 const labelInline: React.CSSProperties = { display: 'flex', alignItems: 'center', fontSize: 11, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5 }
 const labelStyle: React.CSSProperties = { display: 'flex', alignItems: 'center', fontSize: 11, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }
-const labelMini: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', fontSize: 10.5, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 2 }
+const labelMini: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', fontSize: 11, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 2 }
 const btnMini: React.CSSProperties = { padding: '4px 10px', borderRadius: 6, border: `1px solid ${C.borderLt}`, backgroundColor: 'white', color: C.espresso, fontSize: 11, fontWeight: 600, cursor: 'pointer' }
 
 function inputStyle() {
