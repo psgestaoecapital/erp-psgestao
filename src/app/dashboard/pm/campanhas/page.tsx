@@ -42,6 +42,8 @@ type Campanha = {
   inicio: string | null; fim: string | null; status: string; objetivo: string | null; orcamento: number
   contato: string | null; responsavel_id: string | null; responsavel_nome: string | null
   n_jobs: number; n_pis: number; n_planejamentos: number; pi_comissao: number; receita: number; custo: number; resultado: number
+  // req c454ac85 fatia 2c: fees (contratos recorrentes) ligados à campanha — informativo, não entra no resultado aqui.
+  n_contratos: number; fee_mensal_vinculado: number
 }
 type Cliente = { id: string; nome: string }
 type Pessoa = { id: string; nome: string }
@@ -52,6 +54,8 @@ type PlanCampanha = {
   dias_total: number | null; dias_restantes: number | null; leads_janela: number; custo_por_lead: number | null
 }
 type Job = { id: string; titulo: string; valor_job: number | null; campanha_id: string | null }
+// req c454ac85 fatia 2c: contrato (fee recorrente) para ligar/desligar na campanha, no modal "Ligar".
+type Contrato = { id: string; cliente_nome: string | null; tipo: string | null; fee_mensal: number | null; campanha_id: string | null }
 type FormState = { id: string | null; nome: string; cliente_id: string; inicio: string; fim: string; status: string; orcamento: string; objetivo: string; contato: string; responsavel_id: string }
 
 const FORM_VAZIO: FormState = { id: null, nome: '', cliente_id: '', inicio: '', fim: '', status: 'ativa', orcamento: '', objetivo: '', contato: '', responsavel_id: '' }
@@ -67,6 +71,8 @@ export default function CampanhasPage() {
   const [form, setForm] = useState<FormState | null>(null)
   const [excluirAlvo, setExcluirAlvo] = useState<Campanha | null>(null); const [motivoExcluir, setMotivoExcluir] = useState('')
   const [ligarAlvo, setLigarAlvo] = useState<Campanha | null>(null); const [jobsCampanha, setJobsCampanha] = useState<Job[]>([]); const [jobsLivres, setJobsLivres] = useState<Job[]>([])
+  // req c454ac85 fatia 2c: fees (contratos) ligados à campanha e contratos sem campanha, no mesmo modal "Ligar".
+  const [contratosCampanha, setContratosCampanha] = useState<Contrato[]>([]); const [contratosLivres, setContratosLivres] = useState<Contrato[]>([])
 
   const carregar = async () => {
     if (!empresa) { setLoading(false); return }
@@ -142,13 +148,26 @@ export default function CampanhasPage() {
 
   async function abrirLigar(c: Campanha) {
     if (!empresa) return
-    setLigarAlvo(c); setJobsCampanha([]); setJobsLivres([])
+    setLigarAlvo(c); setJobsCampanha([]); setJobsLivres([]); setContratosCampanha([]); setContratosLivres([])
     const { data } = await supabase.from('agency_jobs').select('id, titulo, valor_job, campanha_id')
       .eq('company_id', empresa).is('excluido_em', null)
       .or(`campanha_id.eq.${c.id},campanha_id.is.null`).order('titulo')
     const todos = (data ?? []) as Job[]
     setJobsCampanha(todos.filter((j) => j.campanha_id === c.id))
     setJobsLivres(todos.filter((j) => j.campanha_id === null))
+    await carregarContratosLigar(c)
+  }
+  // req c454ac85 fatia 2c: carrega os fees (contratos) ligados a esta campanha e os que estão sem campanha.
+  async function carregarContratosLigar(c: Campanha) {
+    if (!empresa) return
+    const { data } = await supabase.from('agency_contratos').select('id, cliente_id, tipo, fee_mensal, campanha_id')
+      .eq('company_id', empresa)
+      .or(`campanha_id.eq.${c.id},campanha_id.is.null`)
+    const nomeDe = new Map(clientes.map((cl) => [cl.id, cl.nome]))
+    const todos = ((data ?? []) as Array<{ id: string; cliente_id: string | null; tipo: string | null; fee_mensal: number | null; campanha_id: string | null }>)
+      .map((k) => ({ id: k.id, cliente_nome: k.cliente_id ? (nomeDe.get(k.cliente_id) ?? null) : null, tipo: k.tipo, fee_mensal: k.fee_mensal, campanha_id: k.campanha_id })) as Contrato[]
+    setContratosCampanha(todos.filter((k) => k.campanha_id === c.id))
+    setContratosLivres(todos.filter((k) => k.campanha_id === null))
   }
   async function vincular(jobId: string) {
     if (!ligarAlvo) return
@@ -166,6 +185,25 @@ export default function CampanhasPage() {
     setBusy(false)
     const j = data as { ok?: boolean; erro?: string } | null
     if (error || !j?.ok) { setToast(j?.erro ? codigoAmigavel(j.erro, 'Não foi possível desligar o job.') : erroAmigavel(error, 'Não foi possível desligar o job.')); return }
+    await abrirLigar(ligarAlvo); void carregar()
+  }
+  // req c454ac85 fatia 2c: liga/desliga o fee (contrato) na campanha — mesmo padrão das RPCs de job.
+  async function vincularContrato(contratoId: string) {
+    if (!ligarAlvo) return
+    setBusy(true)
+    const { data, error } = await supabase.rpc('fn_agency_campanha_vincular_contrato', { p_campanha_id: ligarAlvo.id, p_contrato_id: contratoId })
+    setBusy(false)
+    const j = data as { ok?: boolean; erro?: string } | null
+    if (error || !j?.ok) { setToast(j?.erro ? codigoAmigavel(j.erro, 'Não foi possível ligar o fee.') : erroAmigavel(error, 'Não foi possível ligar o fee.')); return }
+    await abrirLigar(ligarAlvo); void carregar()
+  }
+  async function desvincularContrato(contratoId: string) {
+    if (!ligarAlvo) return
+    setBusy(true)
+    const { data, error } = await supabase.rpc('fn_agency_campanha_desvincular_contrato', { p_contrato_id: contratoId })
+    setBusy(false)
+    const j = data as { ok?: boolean; erro?: string } | null
+    if (error || !j?.ok) { setToast(j?.erro ? codigoAmigavel(j.erro, 'Não foi possível desligar o fee.') : erroAmigavel(error, 'Não foi possível desligar o fee.')); return }
     await abrirLigar(ligarAlvo); void carregar()
   }
 
@@ -273,6 +311,11 @@ export default function CampanhasPage() {
                         {Number(c.n_planejamentos ?? 0) > 0 && (
                           <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginLeft: 6 }}>
                             · {c.n_planejamentos} planejamento{Number(c.n_planejamentos) > 1 ? 's' : ''}<AjudaCampo chave="pm.campanhas.col_planejamentos" rota={ROTA} />
+                          </span>
+                        )}
+                        {Number(c.n_contratos ?? 0) > 0 && (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginLeft: 6 }} data-testid={`campanha-contratos-${c.id}`}>
+                            · {c.n_contratos} contrato{Number(c.n_contratos) > 1 ? 's' : ''}{Number(c.fee_mensal_vinculado ?? 0) > 0 ? ` (${brl(Number(c.fee_mensal_vinculado))}/mês)` : ''}<AjudaCampo chave="pm.campanhas.col_contratos" rota={ROTA} />
                           </span>
                         )}
                       </Td>
@@ -383,7 +426,7 @@ export default function CampanhasPage() {
         <div role="dialog" aria-modal="true" aria-label="Ligar jobs à campanha" style={modalWrap} onClick={() => !busy && setLigarAlvo(null)}>
           <div style={modalBox} onClick={(e) => e.stopPropagation()} data-testid="campanha-ligar-modal">
             <h2 style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, margin: '0 0 4px', color: TEXTO }}>Ligar jobs · {ligarAlvo.nome}</h2>
-            <p style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, margin: '0 0 12px' }}>Inclua jobs sem campanha ou remova os que já estão nesta.</p>
+            <p style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, margin: '0 0 12px' }}>Inclua jobs e fees (contratos) sem campanha, ou remova os que já estão nesta.</p>
             <div style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: TEXTM, textTransform: 'uppercase', marginBottom: 6 }}>Nesta campanha ({jobsCampanha.length})</div>
             {jobsCampanha.length === 0 ? <div style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, marginBottom: 12 }}>Nenhum job ligado ainda.</div>
               : <div style={{ marginBottom: 12 }}>{jobsCampanha.map((j) => (
@@ -394,6 +437,20 @@ export default function CampanhasPage() {
               : <div>{jobsLivres.map((j) => (
                   <div key={j.id} style={linhaJob}><span>{j.titulo} · {brl(Number(j.valor_job ?? 0))}</span><button disabled={busy} onClick={() => void vincular(j.id)} style={btnOk} data-testid={`campanha-vincular-${j.id}`}>Ligar</button></div>
                 ))}</div>}
+
+            {/* req c454ac85 fatia 2c: fees (contratos recorrentes) ligados à campanha. O fee mensal é informativo
+                aqui — não entra no resultado da campanha nesta fatia (ver o "?" da coluna Fees). */}
+            <div style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: TEXTM, textTransform: 'uppercase', margin: '16px 0 6px' }}>Fees (contratos) nesta campanha ({contratosCampanha.length})<AjudaCampo chave="pm.campanhas.col_contratos" rota={ROTA} /></div>
+            {contratosCampanha.length === 0 ? <div style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, marginBottom: 12 }}>Nenhum fee ligado ainda.</div>
+              : <div style={{ marginBottom: 12 }}>{contratosCampanha.map((k) => (
+                  <div key={k.id} style={linhaJob}><span>{k.cliente_nome || 'Contrato'} · {brl(Number(k.fee_mensal ?? 0))}/mês</span><button disabled={busy} onClick={() => void desvincularContrato(k.id)} style={btnDel} data-testid={`campanha-fee-desligar-${k.id}`}>Remover</button></div>
+                ))}</div>}
+            <div style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: TEXTM, textTransform: 'uppercase', marginBottom: 6 }}>Fees sem campanha ({contratosLivres.length})</div>
+            {contratosLivres.length === 0 ? <div style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM }}>Não há fees livres para ligar.</div>
+              : <div>{contratosLivres.map((k) => (
+                  <div key={k.id} style={linhaJob}><span>{k.cliente_nome || 'Contrato'} · {brl(Number(k.fee_mensal ?? 0))}/mês</span><button disabled={busy} onClick={() => void vincularContrato(k.id)} style={btnOk} data-testid={`campanha-fee-vincular-${k.id}`}>Ligar</button></div>
+                ))}</div>}
+
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 'var(--ps-space-4)' }}>
               <button disabled={busy} onClick={() => setLigarAlvo(null)} style={btnGhost} data-testid="campanha-ligar-fechar">Fechar</button>
             </div>
