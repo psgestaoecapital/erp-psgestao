@@ -270,7 +270,7 @@ export default function BrigadaPage() {
                       <Td>
                         <span style={{ fontWeight: 600, color: C.espresso }}>{b.nome}</span>
                         {b.matricula && <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>Matrícula {b.matricula}</div>}
-                        {!b.apto && <div style={{ fontSize: 10, color: C.red, marginTop: 2, fontWeight: 700 }}>NÃO APTO</div>}
+                        {!b.apto && <div style={{ fontSize: 12, color: C.red, marginTop: 2, fontWeight: 700 }}>NÃO APTO</div>}
                       </Td>
                       <Td>
                         <span style={{ fontWeight: 600 }}>{rotuloFuncao(b.funcao_brigada)}</span>
@@ -280,7 +280,7 @@ export default function BrigadaPage() {
                         {b.turno && <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>{rotuloTurno(b.turno)}</div>}
                       </Td>
                       <Td>
-                        <span style={{ display: 'inline-block', padding: '2px 8px', borderRadius: 4, fontSize: 10, fontWeight: 700, backgroundColor: cor + '22', color: cor }}>{rotuloSit}</span>
+                        <span style={{ display: 'inline-block', padding: '2px 8px', borderRadius: 4, fontSize: 12, fontWeight: 700, backgroundColor: cor + '22', color: cor }}>{rotuloSit}</span>
                         {b.validade_treinamento && <div style={{ fontSize: 11, color: C.muted, marginTop: 3 }}>Vence {formatarData(b.validade_treinamento)}</div>}
                       </Td>
                       <Td>
