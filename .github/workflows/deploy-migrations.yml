@@ -9,6 +9,16 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# Eng. Chefe 11/12 (incidente 10:01–10:18Z): o lote de críticas publicou 6 PRs com migration em 1 minuto e o push na main
+# abriu 6 deploys AO MESMO TEMPO, cada um num commit diferente. Os mais antigos abortaram com "Remote migration versions not
+# found in local migrations directory" (o mais novo já tinha aplicado a versão que eles ainda não tinham), três deles rodaram a
+# MESMA migration em paralelo, e a fila de travas derrubou a API (956 respostas 503 PGRST002 entre 10:03 e 10:05Z).
+# Agora o deploy é SERIAL: um por vez, sem cancelar o que está aplicando. O GitHub guarda só o pendente mais novo — e ele tem
+# todos os arquivos (`--include-all`), então nada se perde. Gate: scripts/gates/check-deploy-migrations-serial.ts.
+concurrency:
+  group: deploy-migrations-producao
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
