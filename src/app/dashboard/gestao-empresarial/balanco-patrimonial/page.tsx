@@ -232,7 +232,17 @@ export default function BalancoPage() {
     )
   }
 
-  if (!empresaUnica) return <div style={{ padding: 24, color: ESP60 }}>Selecione UMA empresa específica.</div>
+  if (!empresaUnica) return (
+    // Estado vazio com título principal (h1) — a tela sempre tem um h1, inclusive sem empresa
+    // selecionada (RD-106). RD-98/critério d: diz o que fazer para seguir.
+    <div style={{ padding: 24, background: BG, minHeight: '100vh', color: ESP }}>
+      <h1 style={{ fontSize: 22, fontWeight: 800, margin: '0 0 2px' }}>Balanço Patrimonial</h1>
+      <div style={{ fontSize: 13, color: ESP60, marginTop: 10, maxWidth: 520, lineHeight: 1.6 }}>
+        O balanço é apurado por empresa. Selecione <strong>uma empresa específica</strong> no seletor acima
+        para montar o Ativo, o Passivo e o Patrimônio Líquido da competência.
+      </div>
+    </div>
+  )
 
   return (
     <div style={{ padding: 24, background: BG, minHeight: '100vh', color: ESP }}>
