@@ -58,6 +58,7 @@ BEGIN
   END IF;
 
   -- Converte reusando o núcleo (toda a guarda de empresa/usuário/status/duplicidade vive lá).
+  -- ci-sem-guarda: fn_converter_orcamento_em_pedido — overload delega TODA a guarda de empresa/usuário/status à fn_converter_orcamento_em_pedido(uuid), que faz RAISE 42501 (sem acesso) ANTES de qualquer escrita; a conversão aborta a transação inteira e o UPDATE/INSERT nunca chega a rodar sem acesso.
   v_pedido_id := public.fn_converter_orcamento_em_pedido(p_orcamento_id);
 
   -- Conversão OK: registra COMO e QUANDO o cliente aprovou (só quando a forma foi informada).
