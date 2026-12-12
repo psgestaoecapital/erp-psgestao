@@ -168,7 +168,17 @@ export default function CartoesPage() {
     await carregar()
   }
 
-  if (!empresaUnica) return <div style={{ padding: 24, color: ESP60, background: BG, minHeight: '100vh' }}>Selecione UMA empresa específica para gerir cartões/adquirentes.</div>
+  if (!empresaUnica) return (
+    // Estado vazio com título principal (h1) — a tela sempre tem um h1, inclusive sem empresa
+    // selecionada (RD-106). RD-98/critério d: diz o que fazer para seguir.
+    <div style={{ padding: 24, color: ESP, background: BG, minHeight: '100vh' }}>
+      <h1 style={{ fontSize: 22, fontWeight: 800, margin: 0 }}>Cartões / Adquirentes</h1>
+      <div style={{ fontSize: 13, color: ESP60, marginTop: 10, maxWidth: 520, lineHeight: 1.6 }}>
+        O cadastro de adquirentes e taxas de cartão é por empresa. Selecione <strong>uma empresa específica</strong> no
+        seletor acima para gerir cartões, adquirentes e taxas.
+      </div>
+    </div>
+  )
 
   const inp: React.CSSProperties = { width: '100%', boxSizing: 'border-box', padding: '7px 9px', border: `1px solid ${LINE}`, borderRadius: 6, fontSize: 13, background: '#fff', color: ESP }
   const lbl: React.CSSProperties = { fontSize: 11, color: ESP60, display: 'block', marginBottom: 3 }
