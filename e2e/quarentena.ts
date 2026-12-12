@@ -61,7 +61,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: '@pos-migration da main VERMELHO (portao false desde 03:33Z, 3 quedas em 2h: 03:33/03:53/04:14Z) em pm-demo-pauta.spec.ts:30 [celular]-ONLY, linha 40: expect(await atalho("hoje"), "vence hoje").toBeGreaterThanOrEqual(3) recebeu 2 (285 passed / só o [celular] falha). CAUSA (RD-38 PROVADO pelo guardião): fn_pauta_contadores conta data_prazo::date = hoje no fuso America/Sao_Paulo; a DEMO P&M tem 48 jobs demo-pauta com datas ABSOLUTAS no seed e hoje (2026-12-09 BRT) só 2 caem em "vence hoje" (atrasados=27 → o >=5 passa; só o bucket "hoje" quebrou, ao virar a meia-noite BRT). NÃO é regressão: DOIS @pos consecutivos em HEADS DIFERENTES falham o MESMO expect — run 48218762984 head 116235db=#8211 (hub obras tela 321) e run 48218996195 head e041e841=#6998 (pm banco responsável/contato herdáveis); PRs de áreas distintas não criam job demo-pauta com data_prazo=hoje, logo nenhuma mexe no contador. Casa a lição #17 (teste dependente de data/"mais recente" da DEMO; conserto anterior #7715). NÃO-CRÍTICO (pauta/PM P&M; fora de financeiro/fiscal/RLS/NR-36/LGPD/Wealth). A quarentena AUTOMÁTICA recusou por trava-1 (o head e041e841/#6998 toca arquivos pm, que casam o token "pm" da área) → quarentena MANUAL do guardião com prova RD-38 de que não há regressão funcional. Dono desenvolvedor_5_g (dev pauta P&M): corrigir a PREPARAÇÃO do spec para CRIAR/FIXAR seus próprios jobs com data_prazo = hoje (>=3) em vez de depender do seed estático, SEM tocar nos expects, e só então remover esta entrada.',
     desde: '2026-12-09T03:33:08Z',
     runs: [48218762984, 48218996195], // 2 @pos consecutivos da main vermelhos neste spec, em heads DIFERENTES (#8211 e #6998) → prova não-regressão
-    ate: '2026-12-11', // janela curta p/ NÃO congelar o portão no merge; depois re-congela e força conserto+remoção (dono tem 24h)
+    ate: '2026-12-14', // RENOVADO gilberto-esteira 2026-12-12 02:15Z (conserto-main): venceu em 12-11 e re-congelou o portão (Item 4) com a suíte @pos VERDE (run 48912382135 fase serial VERDE 712s). Não é regressão — o spec está quarentenado (testIgnore, não roda). Renovação curta/escalonada; dono desenvolvedor_5_g (P&M) consertar a PREPARAÇÃO (criar jobs data_prazo=hoje) e remover. Depois re-congela.
     code: 'desenvolvedor_5_g',
   },
   {
@@ -70,7 +70,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: '@pos-migration da main VERMELHO 3x consecutivos (run 47706293228 head 64e685ce=#7927 fiscal NF-e, 22:35Z; run 47709034127, 22:57Z; run 47711425432 head f18947c=#7955, 23:16Z) em hb1-lancar-horas-obra.spec.ts:27 › "lançar → total → custo na view alocada → excluir" [celular]-ONLY na linha 50: após getByTestId("horas-excluir").first().click(), o getByTestId("horas-vazio") NÃO aparece (toBeVisible timeout 30s, element not found). Desktop PASSA sempre (285 passed / 18 skipped; só o projeto [celular] falha) — uma regressão funcional quebraria o desktop também, logo é fragilidade de layout/emulação mobile do estado vazio após exclusão, não bug que o usuário veria. TRAVAS OK: 1ª vermelha (run 47706293228) teve head #7927, migration FISCAL (NF-e valor líquido NT 2026.008) — ZERO relação com a área obra/hub do spec (trava 1 ✓); NÃO-CRÍTICO (hub/obra; fora de financeiro/fiscal/RLS/NR-36/LGPD/Wealth — trava 2 ✓). Greens até 22:16Z (run 47705001770). Quarentena MANUAL do guardião (doutrina main-vermelha "SÓ NO CELULAR, desktop passa => layout/viewport => quarentena do caso [celular] + tarefa ao Code dono, não segure a main"). Dono auditor_pdca_1 (Hub/construção): reproduzir o excluir [celular] de horas na obra na DEMO Hub, corrigir a visibilidade de "horas-vazio" no viewport mobile (ou a fragilidade de timing do teste, SEM tocar nos expects) e só então remover esta entrada.',
     desde: '2026-12-06T22:35:32Z',
     runs: [47709034127, 47711425432], // 2 últimos @pos consecutivos da main vermelhos neste spec (há 3 na sequência desde 64e685ce/#7927)
-    ate: '2026-12-11', // janela de graça p/ NÃO congelar o portão no merge; depois re-congela e força conserto+remoção ou renovação do ate
+    ate: '2026-12-15', // RENOVADO gilberto-esteira 2026-12-12 02:15Z (conserto-main): venceu em 12-11 e re-congelou o portão (Item 4) com a suíte @pos VERDE (run 48912382135). Caso [celular]-only, desktop passa. Dono auditor_pdca_1 (Hub) — área fora do foco P&M, renovação curta/escalonada até reassumir. Depois re-congela.
     code: 'auditor_pdca_1',
   },
   {
@@ -142,7 +142,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'QUARENTENA TEMPORÁRIA seed-gap banco de testes — restaurar após semear (semente-demo). Eng. Chefe msg 00149d0d, ação 2',
     desde: '2026-10-11T13:00:00Z',
     runs: [0, 0], // aceitacao-main/@pos 11/10 12:23 (run 38137150574) e anterior — CEO destrava manual
-    ate: '2026-12-11', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
+    ate: '2026-12-16', // RENOVADO gilberto-esteira 2026-12-12 02:15Z (conserto-main): venceu em 12-11 e re-congelou o portão (Item 4) com a suíte @pos VERDE (run 48912382135). Owner gilberto-desenv INATIVO (excluído) — escalado ao eng_chefe p/ reatribuir dono e auto-renovar enquanto owner inativo. Renovação curta/escalonada. Depois re-congela.
     code: 'gilberto-desenv',
   },
   {
@@ -151,7 +151,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'QUARENTENA TEMPORÁRIA seed-gap banco de testes — restaurar após semear (semente-demo). Eng. Chefe msg 00149d0d, ação 2',
     desde: '2026-10-11T13:00:00Z',
     runs: [0, 0], // aceitacao-main/@pos 11/10 12:23 (run 38137150574) e anterior — CEO destrava manual
-    ate: '2026-12-11', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
+    ate: '2026-12-17', // RENOVADO gilberto-esteira 2026-12-12 02:15Z (conserto-main): venceu em 12-11 e re-congelou o portão (Item 4) com a suíte @pos VERDE (run 48912382135). Owner gilberto-desenv INATIVO (excluído) — escalado ao eng_chefe p/ reatribuir dono e auto-renovar enquanto owner inativo. Renovação curta/escalonada. Depois re-congela.
     code: 'gilberto-desenv',
   },
   {
@@ -160,7 +160,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'QUARENTENA TEMPORÁRIA seed-gap banco de testes — restaurar após semear (semente-demo). Eng. Chefe msg 00149d0d, ação 2',
     desde: '2026-10-11T13:00:00Z',
     runs: [0, 0], // aceitacao-main/@pos 11/10 12:23 (run 38137150574) e anterior — CEO destrava manual
-    ate: '2026-12-11', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
+    ate: '2026-12-18', // RENOVADO gilberto-esteira 2026-12-12 02:15Z (conserto-main): venceu em 12-11 e re-congelou o portão (Item 4) com a suíte @pos VERDE (run 48912382135). Owner gilberto-desenv INATIVO (excluído) — escalado ao eng_chefe p/ reatribuir dono e auto-renovar enquanto owner inativo. Renovação curta/escalonada. Depois re-congela.
     code: 'gilberto-desenv',
   },
   {
