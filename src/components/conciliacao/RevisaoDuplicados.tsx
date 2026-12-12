@@ -19,6 +19,7 @@ interface MovRevisar {
   natureza: string
   descricao: string | null
   status: string
+  motivo_status: string | null
 }
 interface DobroRow {
   grupo_chave: string
@@ -37,6 +38,11 @@ interface DobroRow {
   conciliado_por: string | null
 }
 
+interface Evidencia {
+  codigo?: string
+  ocorrencias?: { data?: string; valor?: number }[]
+}
+
 const brl = (v: number) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const ddmm = (s?: string | null) => (s ? s.split('T')[0].split('-').reverse().slice(0, 2).join('/') : '—')
 
@@ -50,12 +56,13 @@ export default function RevisaoDuplicados({
   const [abrirDobro, setAbrirDobro] = useState(false)
   const [dobro, setDobro] = useState<DobroRow[] | null>(null)
   const [carregandoDobro, setCarregandoDobro] = useState(false)
+  const [instaveis, setInstaveis] = useState<{ conta: string; desde: string; evidencia: Evidencia | null }[]>([])
 
   const carregar = useCallback(async () => {
     if (!companyId) return
     let q = supabase
       .from('conciliacao_movimento')
-      .select('id,data_transacao,valor,natureza,descricao,status,lote_id')
+      .select('id,data_transacao,valor,natureza,descricao,status,motivo_status,lote_id')
       .eq('company_id', companyId)
       .in('status', ['possivel_duplicado', 'agendado'])
       .order('data_transacao', { ascending: true })
@@ -66,6 +73,24 @@ export default function RevisaoDuplicados({
     const rows = (data ?? []) as (MovRevisar & { lote_id: string })[]
     setPossiveis(rows.filter((r) => r.status === 'possivel_duplicado'))
     setAgendados(rows.filter((r) => r.status === 'agendado'))
+
+    // Contas cujo banco reaproveita o código do lançamento: a repetição é decidida pelo conteúdo (P0 duplicidade zero).
+    const { data: marcas } = await supabase
+      .from('conciliacao_conta_codigo_instavel')
+      .select('conta_bancaria_id,detectado_em,evidencia')
+      .eq('company_id', companyId)
+    const lista = (marcas ?? []) as { conta_bancaria_id: string | null; detectado_em: string; evidencia: Evidencia | null }[]
+    if (lista.length === 0) { setInstaveis([]); return }
+    const ids = lista.map((m) => m.conta_bancaria_id).filter((x): x is string => !!x)
+    const { data: contas } = ids.length
+      ? await supabase.from('erp_banco_contas').select('id,nome').in('id', ids)
+      : { data: [] as { id: string; nome: string }[] }
+    const nomes = new Map(((contas ?? []) as { id: string; nome: string }[]).map((c) => [c.id, c.nome]))
+    setInstaveis(lista.map((m) => ({
+      conta: (m.conta_bancaria_id && nomes.get(m.conta_bancaria_id)) || 'Cartão',
+      desde: m.detectado_em,
+      evidencia: m.evidencia,
+    })))
   }, [companyId, loteId])
 
   useEffect(() => { void carregar() }, [carregar])
@@ -115,6 +140,21 @@ export default function RevisaoDuplicados({
         <div style={{ background: '#FBEAEA', border: '1px solid #E0A3A3', color: '#A32D2D', borderRadius: 8, padding: '8px 12px', fontSize: 13, marginBottom: 8 }}>{erro}</div>
       )}
 
+      {instaveis.map((c) => {
+        const oc = c.evidencia?.ocorrencias ?? []
+        const exemplo = c.evidencia?.codigo && oc.length >= 2
+          ? ` (o código ${c.evidencia.codigo} veio em ${ddmm(oc[0]?.data)} · ${brl(Number(oc[0]?.valor ?? 0))} e em ${ddmm(oc[1]?.data)} · ${brl(Number(oc[1]?.valor ?? 0))})`
+          : ''
+        return (
+          <div key={c.conta + c.desde} style={{ background: 'var(--ps-superficie, #FAF7F2)', border: '1px solid var(--ps-borda, rgba(61,35,20,0.15))', borderRadius: 10, padding: '10px 14px', marginBottom: 10, fontSize: 13, color: 'var(--ps-texto, #3D2314)', display: 'flex', alignItems: 'flex-start', gap: 6 }}>
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <strong>{c.conta}</strong>: o banco reaproveita o código dos lançamentos{exemplo}. Desde {ddmm(c.desde)}, nesta conta, o que for igual ao que já existe (data, valor, entrada/saída e descrição) vai direto para Ignorados.
+            </span>
+            <AjudaCampo chave="conciliacao.conta_codigo_instavel" />
+          </div>
+        )
+      })}
+
       {possiveis.length > 0 && (
         <div style={{ background: '#FFF8E7', border: '1px solid #E6C66A', borderRadius: 10, padding: 14, marginBottom: 10 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, color: '#8A6400', fontSize: 14, marginBottom: 8 }}>
@@ -127,6 +167,18 @@ export default function RevisaoDuplicados({
               <span style={{ fontSize: 13, color: '#3D2314', flex: '1 1 220px', minWidth: 0 }}>
                 <strong>{ddmm(m.data_transacao)}</strong> · {brl(Number(m.valor))} · {m.natureza === 'credito' ? 'entrada' : 'saída'}
                 <br /><span style={{ color: 'rgba(61,35,20,0.7)', wordBreak: 'break-word' }}>{m.descricao ?? '(sem descrição)'}</span>
+                {m.motivo_status === 'natureza_divergente' && (
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 4, color: 'var(--ps-amarelo, #8A6400)', fontSize: 'var(--ps-fs-xs, 12px)', marginTop: 2 }}>
+                    Mesmo texto, mas entrada e saída trocadas
+                    <AjudaCampo chave="conciliacao.possivel_duplicado_natureza" />
+                  </span>
+                )}
+                {m.motivo_status === 'codigo_banco_diferente' && (
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 4, color: 'var(--ps-amarelo, #8A6400)', fontSize: 'var(--ps-fs-xs, 12px)', marginTop: 2 }}>
+                    Igual a outro lançamento, mas com código do banco diferente
+                    <AjudaCampo chave="conciliacao.possivel_duplicado_codigo" />
+                  </span>
+                )}
               </span>
               <button type="button" disabled={busyId === m.id} onClick={() => resolver(m.id, 'mesmo')}
                 style={{ background: '#8A6400', color: '#fff', border: 0, borderRadius: 6, padding: '7px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer', minHeight: 36 }}>

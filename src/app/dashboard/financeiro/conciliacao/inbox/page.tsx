@@ -65,6 +65,16 @@ const MOTIVO_IGNORADO: Record<string, string> = {
   saldo_informativo: 'Saldo informativo (ignorado automaticamente)',
   lancamento_futuro: 'Lançamento futuro',
   manual: 'Ignorado manualmente',
+  // P0 duplicidade zero (CEO 09/12): repetidos separados na entrada do extrato — nunca somem, voltam com "Reincluir".
+  duplicado_fitid: 'Repetido pelo código do banco',
+  duplicado_exato: 'Repetido (já estava no extrato)',
+  confirmado_duplicado: 'Confirmado como repetido',
+  liquidou_no_extrato: 'Agendado que já saiu no extrato',
+}
+// Chave do "?" (RD-95) de cada motivo de repetido.
+const AJUDA_MOTIVO_IGNORADO: Record<string, string> = {
+  duplicado_fitid: 'conciliacao.motivo_repetido_codigo_banco',
+  duplicado_exato: 'conciliacao.motivo_repetido_exato',
 }
 const motivoIgnoradoLabel = (m: string | null) =>
   MOTIVO_IGNORADO[m ?? ''] ?? (m ? `Ignorado · ${m}` : 'Ignorado')
@@ -1519,6 +1529,9 @@ export default function InboxPage() {
                           <span style={{ fontSize: 11, fontWeight: 600, padding: '2px 8px', borderRadius: 999, background: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 7%, transparent)', color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 70%, transparent)' }}>
                             {motivoIgnoradoLabel(ig.motivo_status)}
                           </span>
+                          {ig.motivo_status && AJUDA_MOTIVO_IGNORADO[ig.motivo_status] && (
+                            <AjudaCampo chave={AJUDA_MOTIVO_IGNORADO[ig.motivo_status]} />
+                          )}
                         </div>
                       </div>
                       <button onClick={() => void reincluir(ig.id)} style={secondaryBtn(false)}>↩ Reincluir</button>

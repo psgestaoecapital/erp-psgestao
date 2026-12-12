@@ -11,13 +11,13 @@
 // - Janelas > 1 mes: quebramos mes-a-mes; combinamos os movimentos.
 // - id_externo: se o Sicoob retornar sequencial/id da transacao, usamos.
 //   Senao, hash deterministico (data|valor|natureza|descricao|documento|
-//   sequencial_no_dia) — garante idempotencia mesmo com response variavel.
+//   ordem entre lancamentos IDENTICOS do dia) — ver sicoobId.ts.
 
 import https from 'node:https'
-import { createHash } from 'node:crypto'
 import { obterToken } from '@/lib/banco/sicoob'
 import { pfxParaMtls } from '@/lib/banco/pfxMtls'
 import type { ExtratoAdapter, ExtratoAdapterOpts, ExtratoCredencial, ExtratoJanela, MovimentoExtrato } from './types'
+import { atribuirIdsSicoob, type CamposSicoob } from './sicoobId'
 
 const SICOOB_SCOPE_CONSULTA = 'cco_consulta'
 
@@ -53,10 +53,6 @@ function request(opts: {
 function pick<T = unknown>(obj: Record<string, unknown>, ...keys: string[]): T | undefined {
   for (const k of keys) if (obj[k] !== undefined && obj[k] !== null) return obj[k] as T
   return undefined
-}
-
-function hashIdExterno(inputs: string[]): string {
-  return createHash('sha1').update(inputs.join('|')).digest('hex').slice(0, 32)
 }
 
 function toISO(v: unknown): string {
@@ -104,20 +100,17 @@ function extrairLista(payload: unknown): Record<string, unknown>[] {
   return []
 }
 
-function normalizar(row: Record<string, unknown>, contaConta: string, ordemNoDia: number): MovimentoExtrato {
+// Campos do lançamento (sem o id). O id sai de atribuirIdsSicoob (sicoobId.ts), com a ordem contada só entre
+// lançamentos IDÊNTICOS do dia — reordenar o dia não muda mais o id (P0 duplicidade zero, follow-up 09/12).
+function camposDaLinha(row: Record<string, unknown>): CamposSicoob {
   const data = toISO(pick(row, 'dataMovimento', 'data', 'dataLancamento', 'data_transacao', 'dataOcorrencia'))
   const valor = numeroAbs(pick(row, 'valor', 'valorMovimento'))
   const natureza = naturezaFrom(row)
   const descricao = String(pick<string>(row, 'descricao', 'historico', 'descricaoHistorico', 'observacao') ?? '').trim()
   const documento = String(pick<string>(row, 'documento', 'numeroDocumento', 'nsu') ?? '').trim() || null
-
   // se a API devolve id da transacao, usa; senao hash deterministico.
   const idFornecido = pick<string>(row, 'idTransacao', 'nrLancamento', 'numeroLancamento', 'idExterno', 'id')
-  const id_externo = idFornecido && String(idFornecido).length > 0
-    ? `sicoob:${contaConta}:${idFornecido}`
-    : `sicoob:${contaConta}:${hashIdExterno([data, valor.toFixed(2), natureza, descricao, documento ?? '', String(ordemNoDia)])}`
-
-  return { data_transacao: data, valor, natureza, descricao, id_externo, documento }
+  return { data, valor, natureza, descricao, documento, idFornecido: idFornecido ? String(idFornecido) : null }
 }
 
 // Quebra a janela em blocos mensais (Sicoob V4 opera por mes/ano).
@@ -205,8 +198,7 @@ export const sicoobExtratoAdapter: ExtratoAdapter = {
 
     const host = SICOOB_HOSTS[cred.ambiente]
     const numeroContaCorrente = cred.conta.replace(/\D/g, '')
-    const todos: MovimentoExtrato[] = []
-    let ordemNoDiaByDia = new Map<string, number>()
+    const campos: CamposSicoob[] = []
 
     for (const b of blocosMensais(janela)) {
       const qs = new URLSearchParams({
@@ -239,13 +231,13 @@ export const sicoobExtratoAdapter: ExtratoAdapter = {
             res.body, `/conta-corrente/v4/extrato/${b.mes}/${b.ano}`, linhas.length))
         } catch { /* a sonda nunca derruba a importação */ }
       }
-      for (const linha of linhas) {
-        const dataProvisoria = toISO(pick(linha, 'dataMovimento', 'data', 'dataLancamento'))
-        const ordem = (ordemNoDiaByDia.get(dataProvisoria) ?? 0) + 1
-        ordemNoDiaByDia.set(dataProvisoria, ordem)
-        todos.push(normalizar(linha, numeroContaCorrente, ordem))
-      }
+      for (const linha of linhas) campos.push(camposDaLinha(linha))
     }
+    const ids = atribuirIdsSicoob(numeroContaCorrente, campos)
+    const todos: MovimentoExtrato[] = campos.map((c, i) => ({
+      data_transacao: c.data, valor: c.valor, natureza: c.natureza, descricao: c.descricao,
+      id_externo: ids[i], documento: c.documento,
+    }))
     return todos
   },
 }
