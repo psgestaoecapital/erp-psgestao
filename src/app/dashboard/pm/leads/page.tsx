@@ -1064,9 +1064,10 @@ function ConfigFunil({ empresa, etapas, leads, onClose, onChange, setToast }: {
 
   return (
     <div style={overlay} onClick={onClose}>
-      <div style={{ ...modal, maxWidth: 640 }} onClick={(e) => e.stopPropagation()}>
+      {/* RD-95: um "?" no título cobre os campos do editor (cor, rótulo, tipo da etapa); data-ajuda marca o grupo para a régua. */}
+      <div data-ajuda="pm.leads.config_etapas" style={{ ...modal, maxWidth: 640 }} onClick={(e) => e.stopPropagation()}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-          <h2 style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, margin: 0 }}>Configurar funil</h2>
+          <h2 style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, margin: 0, display: 'inline-flex', alignItems: 'center', gap: 4 }}>Configurar funil<AjudaCampo chave="pm.leads.config_etapas" /></h2>
           <button onClick={onClose} style={btnSec}>Fechar</button>
         </div>
         <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, margin: '0 0 12px' }}>Arraste para reordenar. Etapas “Ganho”/“Perda” fecham o lead. Não dá para excluir etapa com leads.</p>
@@ -1189,9 +1190,10 @@ function ConfigOrigens({ empresa, origens, leads, onClose, onChange, setToast }:
 
   return (
     <div style={overlay} onClick={onClose}>
-      <div style={{ ...modal, maxWidth: 560 }} onClick={(e) => e.stopPropagation()}>
+      {/* RD-95: um "?" no título cobre os campos do editor (nome da origem); data-ajuda marca o grupo para a régua. */}
+      <div data-ajuda="pm.leads.config_origens" style={{ ...modal, maxWidth: 560 }} onClick={(e) => e.stopPropagation()}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-          <h2 style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, margin: 0 }}>Origens do lead</h2>
+          <h2 style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, margin: 0, display: 'inline-flex', alignItems: 'center', gap: 4 }}>Origens do lead<AjudaCampo chave="pm.leads.config_origens" /></h2>
           <button onClick={onClose} style={btnSec}>Fechar</button>
         </div>
         <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, margin: '0 0 12px' }}>De onde os leads chegam. Desative uma origem para escondê-la sem apagar histórico. Origem em uso não pode ser excluída.</p>
