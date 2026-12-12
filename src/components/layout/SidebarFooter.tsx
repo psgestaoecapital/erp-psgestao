@@ -10,9 +10,10 @@ interface Props {
   expandedModule: string | null
   onToggle: (moduleId: string) => void
   onNavigate?: () => void
+  ativoId?: string | null
 }
 
-export default function SidebarFooter({ modulos, pathname, currentTab, expandedModule, onToggle, onNavigate }: Props) {
+export default function SidebarFooter({ modulos, pathname, currentTab, expandedModule, onToggle, onNavigate, ativoId }: Props) {
   if (modulos.length === 0) return null
   return (
     <div className="border-t border-[color-mix(in_srgb,var(--ps-estrutura-texto)_15%,transparent)] py-2">
@@ -25,6 +26,7 @@ export default function SidebarFooter({ modulos, pathname, currentTab, expandedM
           isExpanded={expandedModule === modulo.id}
           onToggle={() => onToggle(modulo.id)}
           onNavigate={onNavigate}
+          ativoId={ativoId}
         />
       ))}
     </div>

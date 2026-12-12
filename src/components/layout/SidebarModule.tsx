@@ -4,6 +4,8 @@ import Link from 'next/link'
 import { ChevronRight, ChevronDown } from 'lucide-react'
 import type { SidebarModuleNode } from '@/lib/menu/sidebar-config'
 import SidebarSubItem from './SidebarSubItem'
+import { itemMatches, itemAtivoId } from '@/lib/menu/modulo-ativo'
+export { moduloAtivoId, itemAtivoId, pontuacao } from '@/lib/menu/modulo-ativo'
 
 interface Props {
   modulo: SidebarModuleNode
@@ -14,36 +16,21 @@ interface Props {
   isExpanded: boolean
   onToggle: () => void
   onNavigate?: () => void
+  /** Módulo dono da tela atual, calculado UMA vez para o menu inteiro (moduloAtivoId). Sem ele, cai na regra antiga. */
+  ativoId?: string | null
 }
 
-function itemMatches(pathname: string, currentTab: string | null, href: string, matchPaths?: string[], exact?: boolean): boolean {
-  // Extrai pathname + tab do href configurado
-  const [hrefPath, hrefQs = ''] = href.split('?')
-  let hrefTab: string | null = null
-  try { hrefTab = new URLSearchParams(hrefQs).get('tab') } catch { /* noop */ }
-
-  // exact (landing id===area): só a rota-raiz casa — não os descendentes. Sem isto,
-  // '/dashboard/wealth' casaria '/dashboard/wealth/suitability' etc. e sequestraria o
-  // realce/auto-expand pra a seção do landing (a 1), afundando as demais seções.
-  const pathHit = exact
-    ? (matchPaths?.some((p) => pathname === p) ?? false)
-    : (matchPaths?.some((p) => pathname === p || pathname.startsWith(p + '/')) ?? false)
-  const hrefPathHit = exact ? pathname === hrefPath : (pathname === hrefPath || pathname.startsWith(hrefPath + '/'))
-
-  if (!pathHit && !hrefPathHit) return false
-  // Se href especifica tab, exige que a tab atual da URL bata.
-  if (hrefTab) return currentTab === hrefTab
-  // Caso href sem tab, qualquer tab (ou sem) ainda casa pelo pathname.
-  // Pra evitar sub-itens "sem tab" pegarem fogo quando ha sub-itens com tab,
-  // so mata se tem outro sub-item com tab vazio (proximo SOC).
-  return true
-}
-
-export default function SidebarModule({ modulo, pathname, currentTab, isExpanded, onToggle, onNavigate }: Props) {
+export default function SidebarModule({ modulo, pathname, currentTab, isExpanded, onToggle, onNavigate, ativoId }: Props) {
   const hasItems = !!modulo.items?.length
-  const isActiveSelf = modulo.href ? itemMatches(pathname, currentTab, modulo.href, modulo.matchPaths, modulo.exact) : false
-  const hasActiveChild = modulo.items?.some((item) => itemMatches(pathname, currentTab, item.href, item.matchPaths, item.exact)) ?? false
+  const unico = ativoId !== undefined
+  const isActiveSelf = unico
+    ? modulo.id === ativoId && !hasItems
+    : (modulo.href ? itemMatches(pathname, currentTab, modulo.href, modulo.matchPaths, modulo.exact) : false)
+  const hasActiveChild = unico
+    ? modulo.id === ativoId && hasItems
+    : (modulo.items?.some((item) => itemMatches(pathname, currentTab, item.href, item.matchPaths, item.exact)) ?? false)
   const isActive = isActiveSelf || hasActiveChild
+  const subAtivo = unico ? (hasActiveChild ? itemAtivoId(modulo, pathname, currentTab) : null) : undefined
 
   if (!hasItems && modulo.href) {
     return (
@@ -107,7 +94,7 @@ export default function SidebarModule({ modulo, pathname, currentTab, isExpanded
             <SidebarSubItem
               key={item.id}
               item={item}
-              isActive={itemMatches(pathname, currentTab, item.href, item.matchPaths, item.exact)}
+              isActive={subAtivo !== undefined ? item.id === subAtivo : itemMatches(pathname, currentTab, item.href, item.matchPaths, item.exact)}
               onNavigate={onNavigate}
             />
           ))}

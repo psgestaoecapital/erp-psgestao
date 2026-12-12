@@ -145,7 +145,7 @@ export default function SidebarHeader() {
           Commerce/Industrial/Agro tambem cai na landing certa dela. */}
       <Link href="/dashboard" className="block px-4 pt-4 pb-3 hover:opacity-90 transition-opacity">
         <div className="text-[16px] font-medium text-[#FAF7F2] leading-tight">PS Gestão</div>
-        <div className="text-[10px] text-[#FAF7F2]/60 uppercase tracking-[1px] mt-0.5">Capital · ERP</div>
+        <div className="text-[11px] text-[#FAF7F2]/70 uppercase tracking-[1px] mt-0.5">Capital · ERP</div>
       </Link>
 
       <div className="px-3 pb-3 space-y-2">
@@ -163,7 +163,7 @@ export default function SidebarHeader() {
                 <span className="w-[7px] h-[7px] bg-[#C8941A] rounded-full flex-shrink-0" />
                 <span className="truncate">{empresaAtual.nome}</span>
                 {ambienteBadge(empresaAtual.ambiente) && (
-                  <span className="flex-shrink-0 text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-[#FAF7F2]/20 text-[#FAF7F2]">{ambienteBadge(empresaAtual.ambiente)}</span>
+                  <span className="flex-shrink-0 text-[11px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-[#FAF7F2]/20 text-[#FAF7F2]">{ambienteBadge(empresaAtual.ambiente)}</span>
                 )}
               </span>
               <ChevronDown size={12} className="opacity-70 flex-shrink-0" />
@@ -182,7 +182,7 @@ export default function SidebarHeader() {
                     <span className={`w-2 h-2 rounded-full flex-shrink-0 ${e.id === empresaAtual.id ? 'bg-[#C8941A]' : 'border border-[#3D2314]/20'}`} />
                     <span className="truncate">{e.nome}</span>
                     {ambienteBadge(e.ambiente) && (
-                      <span className="flex-shrink-0 ml-auto text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-[#3D2314]/10 text-[#3D2314]/70">{ambienteBadge(e.ambiente)}</span>
+                      <span className="flex-shrink-0 ml-auto text-[11px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-[#3D2314]/10 text-[#3D2314]/70">{ambienteBadge(e.ambiente)}</span>
                     )}
                   </button>
                 ))}

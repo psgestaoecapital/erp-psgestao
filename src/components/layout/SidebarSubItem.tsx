@@ -34,12 +34,12 @@ export default function SidebarSubItem({ item, isActive, onNavigate }: Props) {
         <span aria-hidden className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${isActive ? 'bg-[var(--ps-ouro,#C8941A)]' : 'bg-transparent'}`} />
         <span className="truncate">{item.label}</span>
         {item.badge && (
-          <span className="text-[9px] px-1.5 py-0.5 bg-[var(--ps-ouro,#C8941A)]/30 text-[var(--ps-estrutura-texto)] rounded uppercase tracking-wider flex-shrink-0" data-testid="menu-selo">
+          <span className="text-[11px] px-1.5 py-0.5 bg-[var(--ps-ouro,#C8941A)]/30 text-[var(--ps-estrutura-texto)] rounded uppercase tracking-wider flex-shrink-0" data-testid="menu-selo">
             {item.badge}
           </span>
         )}
         {ps && emBreve && (
-          <span className="text-[9px] text-[var(--ps-estrutura-texto)]/40 italic flex-shrink-0">em breve</span>
+          <span className="text-[11px] text-[var(--ps-estrutura-texto)]/60 italic flex-shrink-0">em breve</span>
         )}
       </span>
     </Link>
