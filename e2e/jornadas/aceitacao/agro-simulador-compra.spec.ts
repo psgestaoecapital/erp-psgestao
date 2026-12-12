@@ -6,6 +6,7 @@
 import { test, expect } from '../../support/fixtures'
 import { rpc, registrarJornada } from '../../support/api'
 import { calcular, referenciaVenda, arrobaParaKg, CENARIO_ACEITACAO } from '@/lib/agro/simuladorCompra'
+import { calcularCria, CENARIO_CRIA } from '@/lib/agro/simuladorCria'
 
 const DEMO_AGRO = 'b0700000-0000-4000-a000-000000000009'
 type Base = {
@@ -68,5 +69,29 @@ test.describe('Agro · simulador de compra de gado', () => {
       body: JSON.stringify({ p_company_id: DEMO_AGRO }),
     })
     expect(resp.ok, 'anon não lê a base').toBe(false)
+  })
+
+  test('modelo Cria: base com custo por UA e indicadores, salvar com objetivo cria', { tag: '@pos-migration' }, async () => {
+    const b = await rpc<{ ok: boolean; custo: { ua_media: number; custo_ua_dia_direto: number | null }; cria: { ua_categorias: { matriz: { ua: number } }; taxa_prenhez: number | null; taxa_prenhez_motivo: string | null } }>(
+      'fn_agro_simulador_base', { p_company_id: DEMO_AGRO, p_meses: 12 })
+    expect(b.ok).toBe(true)
+    expect(b.custo.ua_media).toBeGreaterThanOrEqual(0)
+    expect(b.cria.ua_categorias.matriz.ua).toBeGreaterThan(0)
+    if (b.cria.taxa_prenhez == null) expect(b.cria.taxa_prenhez_motivo).toBeTruthy()
+
+    const r = calcularCria(CENARIO_CRIA)
+    expect(Math.round(r.preco_max_cabeca * 100) / 100).toBe(11325.55)
+    const salva = await rpc<{ ok: boolean; id: string; objetivo: string }>('fn_agro_simulacao_salvar', {
+      p_company_id: DEMO_AGRO, p_entradas: { ...CENARIO_CRIA, objetivo: 'cria' }, p_resultado: { preco_max_kg: r.preco_max_kg, vpl: r.vpl }, p_fornecedor: 'Teste e2e cria', p_observacao: 'aceitação',
+    })
+    try {
+      expect(salva.objetivo).toBe('cria')
+      const l = await rpc<{ itens: { id: string; objetivo: string; categoria: string }[] }>('fn_agro_simulacao_listar', { p_company_id: DEMO_AGRO, p_limite: 5, p_offset: 0 })
+      const item = l.itens.find((i) => i.id === salva.id)
+      expect(item?.objetivo).toBe('cria')
+      expect(item?.categoria).toBe('novilha_prenha')
+    } finally {
+      await rpc('fn_agro_simulacao_excluir', { p_company_id: DEMO_AGRO, p_id: salva.id })
+    }
   })
 })
