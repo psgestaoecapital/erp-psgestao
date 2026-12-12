@@ -280,6 +280,12 @@ export default function FuncionariosPage() {
               <AjudaCampo chave="compliance.funcionarios.acao_importar_ponto" rota={ROTA} />
               </span>
             )}
+            <Link
+              href="/dashboard/ehs/funcionarios/importar"
+              style={{ padding: '10px 14px', borderRadius: 8, border: `1px solid ${C.borderLt}`, backgroundColor: 'white', color: C.espresso, fontSize: 13, fontWeight: 600, textDecoration: 'none' }}
+            >
+              Importar relação de ativos
+            </Link>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
             <button
               onClick={() => setModalAberto(true)}
