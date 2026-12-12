@@ -250,7 +250,7 @@ export function MaoObraTela({ contexto = "hub" }: { contexto?: "hub" | "industri
         </div>
       )}
       {pode && dados && (
-        <div className="text-[11.5px] text-[#3D2314]/60 flex items-center gap-1.5" data-testid="mao-obra-lgpd-log">
+        <div className="text-[12px] text-[#3D2314]/60 flex items-center gap-1.5" data-testid="mao-obra-lgpd-log">
           <Lock size={12} /> Você vê salário e custo de cada pessoa desta empresa. Cada abertura fica registrada (quem, quando, qual ficha).
         </div>
       )}
@@ -283,9 +283,9 @@ export function MaoObraTela({ contexto = "hub" }: { contexto?: "hub" | "industri
               {dados.equipe.length === 0 && <tr><td colSpan={9} className="py-6 text-center text-[#3D2314]/60">Ninguém cadastrado ainda. Use “Novo funcionário” ou “Novo perfil padrão”{dados.funcoes.length === 0 ? " (antes, cadastre as funções na aba Funções)" : ""}.</td></tr>}
               {dados.equipe.map((i) => (
                 <tr key={i.id} className="border-b border-[#3D2314]/5" data-testid={`mao-obra-linha-${i.grupo_id}`}>
-                  <td className="py-2 pr-2">{i.nome}{i.tipo === "perfil" && <span className="ml-1 text-[11px] text-[#3D2314]/60">· perfil × {i.quantidade_pessoas}</span>}{i.observacao && <span className="ml-1 cursor-help" title={`Observação do RH: ${i.observacao}`} data-testid="mao-obra-obs-icone" aria-label="Observação do RH">💬</span>}</td>
+                  <td className="py-2 pr-2">{i.nome}{i.tipo === "perfil" && <span className="ml-1 text-[12px] text-[#3D2314]/60">· perfil × {i.quantidade_pessoas}</span>}{i.observacao && <span className="ml-1 cursor-help" title={`Observação do RH: ${i.observacao}`} data-testid="mao-obra-obs-icone" aria-label="Observação do RH">💬</span>}</td>
                   <td className="pr-2">{i.funcao}</td>
-                  <td className="pr-2 text-[11.5px]">{rotVinculo(i.vinculo)}{i.custo?.alertas?.includes("diarista_mais_8_dias") && <span className="ml-1 text-[#791F1F]" title="Diarista com mais de 8 dias no mês: risco trabalhista" data-testid="mao-obra-alerta-diarista"><AlertTriangle size={12} className="inline -mt-0.5" aria-hidden /></span>}</td>
+                  <td className="pr-2 text-[12px]">{rotVinculo(i.vinculo)}{i.custo?.alertas?.includes("diarista_mais_8_dias") && <span className="ml-1 text-[#791F1F]" title="Diarista com mais de 8 dias no mês: risco trabalhista" data-testid="mao-obra-alerta-diarista"><AlertTriangle size={12} className="inline -mt-0.5" aria-hidden /></span>}</td>
                   <td className="pr-2 text-right tabular-nums">{i.horas_produtivas_mes}</td>
                   <td className="pr-2 text-right tabular-nums" data-testid="mao-obra-custo-mensal">{pode ? (i.custo?.custo_mensal != null ? brl(i.custo.custo_mensal) : semCusto(i.custo?.custo_unidade != null)) : <Lock size={12} className="inline" />}</td>
                   <td className="pr-2 text-right tabular-nums" data-testid="mao-obra-custo-hora">{pode ? (i.custo?.custo_hora != null ? brl(i.custo.custo_hora) : semCusto(i.custo?.custo_unidade != null)) : <Lock size={12} className="inline" />}</td>
@@ -309,7 +309,7 @@ export function MaoObraTela({ contexto = "hub" }: { contexto?: "hub" | "industri
               ))}
             </tbody>
           </table>
-          <p className="mt-2 text-[11.5px] text-[#3D2314]/60" data-testid="mao-obra-equipe-legenda">“—” em <b>Custo mensal</b> e <b>Custo da hora</b> quer dizer <b>não se aplica</b>: MEI, PJ ou empreiteiro pago por unidade — o custo dessa pessoa aparece em <b>Por unidade</b> (R$/m², R$/metro…), não por mês ou por hora.</p>
+          <p className="mt-2 text-[12px] text-[#3D2314]/60" data-testid="mao-obra-equipe-legenda">“—” em <b>Custo mensal</b> e <b>Custo da hora</b> quer dizer <b>não se aplica</b>: MEI, PJ ou empreiteiro pago por unidade — o custo dessa pessoa aparece em <b>Por unidade</b> (R$/m², R$/metro…), não por mês ou por hora.</p>
           {pode && dados.encerradas.length > 0 && (
             <section className="mt-4 border-t border-[#3D2314]/10 pt-3" data-testid="mao-obra-encerradas">
               <button className="text-[12.5px] underline text-[#3D2314]/70" onClick={() => setVerEnc((x) => !x)} data-testid="mao-obra-ver-encerradas" aria-expanded={verEnc}>
@@ -325,11 +325,11 @@ export function MaoObraTela({ contexto = "hub" }: { contexto?: "hub" | "industri
                     <tbody>
                       {dados.encerradas.map((e) => (
                         <tr key={e.id} className="border-b border-[#3D2314]/5 text-[#3D2314]/70" data-testid={`mao-obra-encerrada-${e.grupo_id}`}>
-                          <td className="py-2 pr-2">{e.nome}{e.tipo === "perfil" && <span className="ml-1 text-[11px]">· perfil × {e.quantidade_pessoas}</span>}</td>
+                          <td className="py-2 pr-2">{e.nome}{e.tipo === "perfil" && <span className="ml-1 text-[12px]">· perfil × {e.quantidade_pessoas}</span>}</td>
                           <td className="pr-2">{e.funcao}</td>
-                          <td className="pr-2 text-[11.5px]">{rotVinculo(e.vinculo)}</td>
+                          <td className="pr-2 text-[12px]">{rotVinculo(e.vinculo)}</td>
                           <td className="pr-2 tabular-nums">{e.vigencia_fim}</td>
-                          <td className="pr-2 text-[11.5px]">{e.motivo ?? "—"}{e.ajuste_por_nome ? <span className="block text-[10.5px] text-[#3D2314]/50">por {e.ajuste_por_nome}</span> : null}</td>
+                          <td className="pr-2 text-[12px]">{e.motivo ?? "—"}{e.ajuste_por_nome ? <span className="block text-[12px] text-[#3D2314]/50">por {e.ajuste_por_nome}</span> : null}</td>
                           <td className="text-right whitespace-nowrap">
                             <button className="text-[12px] underline text-[#2F5A1F]" data-testid="mao-obra-restaurar" onClick={() => setModal({ tipo: "restaurar", item: e })}>Restaurar</button><AjudaCampo chave="projetos.mao_obra.acao.restaurar" />
                           </td>
@@ -363,15 +363,15 @@ export function MaoObraTela({ contexto = "hub" }: { contexto?: "hub" | "industri
               )}
               {dados.funcoes.map((f) => (
                 <tr key={f.id} className={`border-b border-[#3D2314]/5 ${f.ativo ? "" : "opacity-50"}`} data-testid={`mao-obra-funcao-${f.id}`}>
-                  <td className="py-2 pr-2">{f.nome}{f.unida_a_nome && <span className="ml-1 text-[11px] text-[#3D2314]/60">· unida a {f.unida_a_nome}</span>}</td>
+                  <td className="py-2 pr-2">{f.nome}{f.unida_a_nome && <span className="ml-1 text-[12px] text-[#3D2314]/60">· unida a {f.unida_a_nome}</span>}</td>
                   <td className="pr-2">{f.cbo ?? "—"}</td>
                   <td className="pr-2">{rotForma(f.forma_pagamento, f.unidade_producao)}</td>
-                  <td className="pr-2 text-right tabular-nums" data-testid="mao-obra-funcao-custo">{f.custo?.origem === "sem_dado" ? <span className="text-[#3D2314]/40 font-normal" data-testid="mao-obra-funcao-sem-pessoas">sem pessoas</span> : <>{brl(f.custo?.custo_hora)}{f.custo?.custo_hora_com_he != null && f.custo.custo_hora_sem_he != null && f.custo.custo_hora_com_he !== f.custo.custo_hora_sem_he && <div className="text-[10.5px] text-[#3D2314]/60 font-normal" data-testid="mao-obra-funcao-custo-he">sem HE {brl(f.custo.custo_hora_sem_he)} · com HE {brl(f.custo.custo_hora_com_he)} · obra usa {f.custo.usa_he === "com" ? "com" : "sem"} HE</div>}</>}</td>
+                  <td className="pr-2 text-right tabular-nums" data-testid="mao-obra-funcao-custo">{f.custo?.origem === "sem_dado" ? <span className="text-[#3D2314]/40 font-normal" data-testid="mao-obra-funcao-sem-pessoas">sem pessoas</span> : <>{brl(f.custo?.custo_hora)}{f.custo?.custo_hora_com_he != null && f.custo.custo_hora_sem_he != null && f.custo.custo_hora_com_he !== f.custo.custo_hora_sem_he && <div className="text-[12px] text-[#3D2314]/60 font-normal" data-testid="mao-obra-funcao-custo-he">sem HE {brl(f.custo.custo_hora_sem_he)} · com HE {brl(f.custo.custo_hora_com_he)} · obra usa {f.custo.usa_he === "com" ? "com" : "sem"} HE</div>}</>}</td>
                   <td className="pr-2 text-right tabular-nums" data-testid="mao-obra-funcao-custo-unidade">{f.custo?.custo_unidade != null ? `${brl(f.custo.custo_unidade)}/${f.custo.unidade === "m2" ? "m²" : f.custo.unidade ?? "un."}` : semUnidade}</td>
                   <td className="pr-2 text-right tabular-nums" data-testid="mao-obra-funcao-salario">{f.salario_sugerido?.valor != null
-                    ? <>{brl(f.salario_sugerido.valor)}<div className="text-[10.5px] text-[#3D2314]/60 font-normal">{f.salario_sugerido.origem === "media_conferida" ? `média de ${f.salario_sugerido.pessoas} conferida${f.salario_sugerido.pessoas === 1 ? "" : "s"}` : "estimado do custo/hora"}</div></>
+                    ? <>{brl(f.salario_sugerido.valor)}<div className="text-[12px] text-[#3D2314]/60 font-normal">{f.salario_sugerido.origem === "media_conferida" ? `média de ${f.salario_sugerido.pessoas} conferida${f.salario_sugerido.pessoas === 1 ? "" : "s"}` : "estimado do custo/hora"}</div></>
                     : <span className="text-[#3D2314]/40" title="Aparece quando há fichas conferidas nesta função: é a média do salário-base das pessoas, para sugerir quanto oferecer numa nova contratação.">—</span>}</td>
-                  <td className="pr-2 text-[11.5px]">{f.custo?.origem === "media_grupo" ? `média do grupo (${f.custo.empresas} empresa${f.custo.empresas === 1 ? "" : "s"})` : f.custo?.origem === "manual" ? "manual · ninguém conferido" : "sem dado"}</td>
+                  <td className="pr-2 text-[12px]">{f.custo?.origem === "media_grupo" ? `média do grupo (${f.custo.empresas} empresa${f.custo.empresas === 1 ? "" : "s"})` : f.custo?.origem === "manual" ? "manual · ninguém conferido" : "sem dado"}</td>
                   <td className="pr-2 text-right tabular-nums">{f.custo?.pessoas_conferidas ?? 0}</td>
                   <td className="pr-2 text-right tabular-nums">{f.custo?.nao_conferidas ?? 0}</td>
                   <td className="text-right whitespace-nowrap">
@@ -393,7 +393,7 @@ export function MaoObraTela({ contexto = "hub" }: { contexto?: "hub" | "industri
               ))}
             </tbody>
           </table>
-          <p className="mt-2 text-[11.5px] text-[#3D2314]/60">O custo da função é a média de todas as fichas conferidas das empresas do grupo, pesada pelas horas produtivas (e pela quantidade de pessoas no perfil padrão). Funções do grupo casam pelo CBO, quando houver, ou pelo nome; “Unir” junta nomes parecidos.</p>
+          <p className="mt-2 text-[12px] text-[#3D2314]/60">O custo da função é a média de todas as fichas conferidas das empresas do grupo, pesada pelas horas produtivas (e pela quantidade de pessoas no perfil padrão). Funções do grupo casam pelo CBO, quando houver, ou pelo nome; “Unir” junta nomes parecidos.</p>
         </div>
       )}
 
@@ -419,14 +419,14 @@ export function MaoObraTela({ contexto = "hub" }: { contexto?: "hub" | "industri
                 {equipes !== null && equipes.length === 0 && <tr><td colSpan={7} className="py-6 text-center text-[#3D2314]/60" data-testid="mao-obra-equipes-vazia">Nenhuma equipe ainda. Use “Nova equipe” para montar a primeira (ex.: “Equipe Lapa”).</td></tr>}
                 {(equipes ?? []).map((eq) => (
                   <tr key={eq.id} className={`border-b border-[#3D2314]/5 ${eq.ativo ? "" : "opacity-50"}`} data-testid={`mao-obra-equipe-${eq.id}`}>
-                    <td className="py-2 pr-2">{eq.nome}{eq.descricao && <span className="block text-[11px] text-[#3D2314]/55">{eq.descricao}</span>}{!eq.ativo && <span className="ml-1 text-[11px] text-[#791F1F]">· arquivada</span>}</td>
+                    <td className="py-2 pr-2">{eq.nome}{eq.descricao && <span className="block text-[12px] text-[#3D2314]/55">{eq.descricao}</span>}{!eq.ativo && <span className="ml-1 text-[12px] text-[#791F1F]">· arquivada</span>}</td>
                     <td className="pr-2 text-right tabular-nums">{eq.qtd_pessoas}</td>
                     <td className="pr-2 text-right tabular-nums" data-testid="mao-obra-equipe-medio">{brl(eq.custo_medio_hora)}</td>
                     <td className="pr-2 text-right tabular-nums" data-testid="mao-obra-equipe-total-h" title={`Soma do custo/h das ${eq.qtd_pessoas} pessoa(s) da equipe`}>{brl(totalHoraEquipe(eq))}</td>
-                    <td className="pr-2 text-right tabular-nums" data-testid="mao-obra-equipe-efetivo">{brl(eq.custo_hora_efetivo)}{eq.ajustado && <span className="ml-1 text-[10.5px] text-[#8A5A00] bg-[#FAEEDA] rounded px-1 py-0.5" data-testid="mao-obra-equipe-ajustado" title="Custo efetivo ajustado pela empresa (não acompanha mais o médio)">ajustado</span>}</td>
+                    <td className="pr-2 text-right tabular-nums" data-testid="mao-obra-equipe-efetivo">{brl(eq.custo_hora_efetivo)}{eq.ajustado && <span className="ml-1 text-[12px] text-[#8A5A00] bg-[#FAEEDA] rounded px-1 py-0.5" data-testid="mao-obra-equipe-ajustado" title="Custo efetivo ajustado pela empresa (não acompanha mais o médio)">ajustado</span>}</td>
                     <td className="pr-2 text-right tabular-nums" data-testid="mao-obra-equipe-custo-dia" title={`Base: jornada padrão de ${JORNADA_PADRAO_H}h/dia (não há escala cadastrada para a equipe)`}>
                       {brl(totalHoraEquipe(eq) * JORNADA_PADRAO_H)}
-                      {eq.custo_medio_hora != null && <span className="block text-[10.5px] text-[#3D2314]/55">{brl(eq.custo_medio_hora * JORNADA_PADRAO_H)}/pessoa · {JORNADA_PADRAO_H}h</span>}
+                      {eq.custo_medio_hora != null && <span className="block text-[12px] text-[#3D2314]/55">{brl(eq.custo_medio_hora * JORNADA_PADRAO_H)}/pessoa · {JORNADA_PADRAO_H}h</span>}
                     </td>
                     <td className="text-right whitespace-nowrap">
                       <button className="text-[12px] underline mr-2" data-testid="mao-obra-equipe-editar" onClick={() => setModal({ tipo: "equipe", eq })}>Editar</button><AjudaCampo chave="projetos.mao_obra.equipes.acao.editar" />
@@ -840,27 +840,27 @@ function ModalFicha({ companyId, modo, item, pessoaExistente, funcoes, encargos,
           <CheckCircle2 size={13} /> Conferido{item.conferido_por_nome ? ` por ${item.conferido_por_nome}` : ""} em {new Date(String(item.conferido_em)).toLocaleString("pt-BR")}.
         </div>
       )}
-      <p className="text-[11.5px] text-[#3D2314]/60"><Obrig /> obrigatório. O resto pode completar depois.</p>
+      <p className="text-[12px] text-[#3D2314]/60"><Obrig /> obrigatório. O resto pode completar depois.</p>
       {modo === "pessoa" && pessoaExistente && (
         <fieldset className="space-y-1" data-testid="ficha-pessoa-existente">
-          <legend className="text-[11px] uppercase tracking-wide text-[#3D2314]/60">Pessoa do ponto (já cadastrada)</legend>
+          <legend className="text-[12px] uppercase tracking-wide text-[#3D2314]/60">Pessoa do ponto (já cadastrada)</legend>
           <div className="rounded-md border border-[#3D2314]/15 bg-white px-3 py-2 text-[12.5px] flex flex-wrap gap-x-4 gap-y-1">
             <span data-testid="ficha-pessoa-nome"><b>{pessoaExistente.nome}</b></span>
             {pessoaExistente.cpf && <span>CPF {pessoaExistente.cpf}</span>}
             {pessoaExistente.data_admissao && <span>Admissão {new Date(pessoaExistente.data_admissao + "T00:00:00").toLocaleDateString("pt-BR")}</span>}
             {pessoaExistente.setor && <span>Setor {pessoaExistente.setor}</span>}
           </div>
-          <p className="text-[11.5px] text-[#8A5A00] flex items-center gap-1" data-testid="ficha-selo-folha"><AlertTriangle size={12} /> {pessoaExistente.selo}</p>
+          <p className="text-[12px] text-[#8A5A00] flex items-center gap-1" data-testid="ficha-selo-folha"><AlertTriangle size={12} /> {pessoaExistente.selo}</p>
         </fieldset>
       )}
       {modo === "pessoa" && !pessoaExistente && (
         <fieldset className="space-y-2">
-          <legend className="text-[11px] uppercase tracking-wide text-[#3D2314]/60">Dados pessoais e de vínculo (cadastro compartilhado — o mesmo do SST)</legend>
+          <legend className="text-[12px] uppercase tracking-wide text-[#3D2314]/60">Dados pessoais e de vínculo (cadastro compartilhado — o mesmo do SST)</legend>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <Campo ajuda="projetos.mao_obra.pessoa.nome" rotulo={<>Nome completo <Obrig /></>}><input className={inp + marcaErro((p.nome_completo ?? "").trim().length < 3)} onChange={setPes("nome_completo")} data-testid="pessoa-nome" /></Campo>
             <Campo ajuda="projetos.mao_obra.pessoa.cpf" rotulo={<>CPF <Obrig /></>}>
               <input className={inp + marcaErro(!cpfValido(p.cpf))} value={p.cpf ?? ""} onChange={setPes("cpf")} inputMode="numeric" placeholder="000.000.000-00" data-testid="pessoa-cpf" />
-              {(p.cpf ?? "").replace(/\D/g, "").length === 11 && !cpfValido(p.cpf) && <span className="text-[11px] text-[#791F1F]" data-testid="pessoa-cpf-invalido">CPF inválido — confira os números</span>}
+              {(p.cpf ?? "").replace(/\D/g, "").length === 11 && !cpfValido(p.cpf) && <span className="text-[12px] text-[#791F1F]" data-testid="pessoa-cpf-invalido">CPF inválido — confira os números</span>}
             </Campo>
             <Campo ajuda="projetos.mao_obra.pessoa.admissao" rotulo={<>Data de admissão <Obrig /></>}><input type="date" className={inp + marcaErro(!p.data_admissao)} onChange={setPes("data_admissao")} data-testid="pessoa-admissao" /></Campo>
             <Campo ajuda="projetos.mao_obra.pessoa.documentos" rotulo="RG"><input className={inp} onChange={setPes("rg")} /></Campo>
@@ -878,11 +878,11 @@ function ModalFicha({ companyId, modo, item, pessoaExistente, funcoes, encargos,
             <Campo ajuda="projetos.mao_obra.pessoa.cargo_setor" rotulo="Setor"><input className={inp} onChange={setPes("setor")} /></Campo>
             <Campo ajuda="projetos.mao_obra.pessoa.obra" rotulo="Obra atual"><input className={inp} onChange={setPes("obra_nome")} /></Campo>
           </div>
-          <p className="text-[11px] text-[#3D2314]/60">Dados de saúde não entram aqui: ficam no SST.</p>
+          <p className="text-[12px] text-[#3D2314]/60">Dados de saúde não entram aqui: ficam no SST.</p>
         </fieldset>
       )}
       <fieldset className="space-y-2">
-        <legend className="text-[11px] uppercase tracking-wide text-[#3D2314]/60">Ficha de custo</legend>
+        <legend className="text-[12px] uppercase tracking-wide text-[#3D2314]/60">Ficha de custo</legend>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <Campo ajuda="projetos.mao_obra.ficha.funcao" rotulo={<>Função <Obrig /></>}>
             <select className={inp + marcaErro(!v.funcao_id)} value={v.funcao_id} onChange={(e) => escolherFuncao(e.target.value)} data-testid="ficha-funcao">
@@ -918,12 +918,12 @@ function ModalFicha({ companyId, modo, item, pessoaExistente, funcoes, encargos,
             <span>MEI em serviço de obra<AjudaCampo chave="projetos.mao_obra.ficha.mei_obra" /> (hidráulica, elétrica, pintura, alvenaria, carpintaria): o contratante paga 20% de INSS patronal sobre o valor (LC 123). <span className="text-[#8A5A00]">A confirmar com o contador.</span></span>
           </label>
         )}
-        {v.vinculo === "diarista" && <p className="text-[11.5px] text-[#3D2314]/60">Diarista é calculado como autônomo (INSS do RPA sobre o valor).</p>}
+        {v.vinculo === "diarista" && <p className="text-[12px] text-[#3D2314]/60">Diarista é calculado como autônomo (INSS do RPA sobre o valor).</p>}
       </fieldset>
 
       <fieldset className="space-y-2" data-testid="ficha-componentes">
-        <legend className="text-[11px] uppercase tracking-wide text-[#3D2314]/60">Remuneração por componentes <Obrig /> <span className="normal-case tracking-normal">— pelo menos um com valor</span></legend>
-        {clt && <p className="text-[11px] text-[#8A5A00]">Chaves de incidência pré-preenchidas pelo tipo e pelo vínculo — <b>a confirmar com o contador</b>.</p>}
+        <legend className="text-[12px] uppercase tracking-wide text-[#3D2314]/60">Remuneração por componentes <Obrig /> <span className="normal-case tracking-normal">— pelo menos um com valor</span></legend>
+        {clt && <p className="text-[12px] text-[#8A5A00]">Chaves de incidência pré-preenchidas pelo tipo e pelo vínculo — <b>a confirmar com o contador</b>.</p>}
         {linhas.map((l, idx) => {
           const c = comps[idx];
           const valorMes = valorMesComponente(c, ctx);
@@ -947,9 +947,9 @@ function ModalFicha({ companyId, modo, item, pessoaExistente, funcoes, encargos,
                 <div className="text-[12px] text-right sm:col-span-1">Valor do mês<br />{l.tipo === "adicional" && l.subtipo === "insalubridade" && ctx.salarioMinimo === null
                   ? <b className="text-[#8A5A00]" data-testid="componente-valor-mes">a confirmar</b>
                   : <b data-testid="componente-valor-mes">{brl(Math.round(valorMes * 100) / 100)}</b>}
-                  {l.tipo === "adicional" && l.subtipo === "insalubridade" && <span className="block text-[11px] text-[#3D2314]/60" data-testid="componente-insalubridade-base">{baseInsalubridade(c, ctx.salarioMinimo, encargos)}</span>}</div>
+                  {l.tipo === "adicional" && l.subtipo === "insalubridade" && <span className="block text-[12px] text-[#3D2314]/60" data-testid="componente-insalubridade-base">{baseInsalubridade(c, ctx.salarioMinimo, encargos)}</span>}</div>
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
                 <span className="flex items-center"><input className={inp + " max-w-[260px]"} value={l.descricao} onChange={(e) => mudarLinha(l.key, { descricao: e.target.value })} placeholder="descrição (opcional)" /><AjudaCampo chave="projetos.mao_obra.comp.descricao" /></span>
                 {clt && (
                   <span className="flex flex-wrap items-center gap-3" data-testid="componente-chaves">
@@ -970,7 +970,7 @@ function ModalFicha({ companyId, modo, item, pessoaExistente, funcoes, encargos,
             {TIPOS_COMPONENTE.filter((t) => t.tipo !== "hora_extra").map((t) => <option key={t.tipo} value={t.tipo}>{t.rotulo} — {t.ajuda}</option>)}
           </select><AjudaCampo chave="projetos.mao_obra.comp.tipo" /></span>
           {salarioSugerido && funcaoSel?.salario_sugerido && linhas.some((l) => l.tipo === "fixo" && l.valor === salarioSugerido) && (
-            <span className="text-[11px] text-[#3D2314]/60" data-testid="ficha-salario-sugerido">
+            <span className="text-[12px] text-[#3D2314]/60" data-testid="ficha-salario-sugerido">
               Fixo sugerido: {funcaoSel.salario_sugerido.origem === "media_conferida" ? `média conferida da função (${funcaoSel.salario_sugerido.pessoas} pessoa(s))` : "estimado pelo custo/hora atual da função"} — ajuste se precisar
             </span>
           )}
@@ -981,17 +981,17 @@ function ModalFicha({ companyId, modo, item, pessoaExistente, funcoes, encargos,
       </fieldset>
 
       <fieldset className="space-y-2" data-testid="ficha-horas-extras">
-        <legend className="text-[11px] uppercase tracking-wide text-[#3D2314]/60">Horas extras (média por mês)</legend>
+        <legend className="text-[12px] uppercase tracking-wide text-[#3D2314]/60">Horas extras (média por mês)</legend>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
           <Campo ajuda="projetos.mao_obra.ficha.he50" rotulo="Horas extras a 50%"><input className={inp} value={heHoras(50)} onChange={(e) => mudarHe(50, e.target.value)} inputMode="decimal" placeholder="0" data-testid="ficha-he50" /></Campo>
           <Campo ajuda="projetos.mao_obra.ficha.he100" rotulo="Horas extras a 100%"><input className={inp} value={heHoras(100)} onChange={(e) => mudarHe(100, e.target.value)} inputMode="decimal" placeholder="0" data-testid="ficha-he100" /></Campo>
           <div className="text-[12px]">Custo das horas extras no mês<AjudaCampo chave="projetos.mao_obra.ficha.he_custo" /><br /><b data-testid="ficha-he-custo">{brl(calc.custo_he ?? 0)}</b></div>
         </div>
-        <p className="text-[11px] text-[#3D2314]/60">Hora extra = salário ÷ 220 × (1 + adicional), com reflexo no DSR, 13º, férias, encargos e rescisão pelos mesmos % de “Configurar padrões”.{funcaoSel && (Number(funcaoSel.he50_horas_padrao ?? 0) > 0 || Number(funcaoSel.he100_horas_padrao ?? 0) > 0) ? ` Padrão da função: ${txt(Number(funcaoSel.he50_horas_padrao ?? 0))} h a 50% e ${txt(Number(funcaoSel.he100_horas_padrao ?? 0))} h a 100%.` : ""}</p>
+        <p className="text-[12px] text-[#3D2314]/60">Hora extra = salário ÷ 220 × (1 + adicional), com reflexo no DSR, 13º, férias, encargos e rescisão pelos mesmos % de “Configurar padrões”.{funcaoSel && (Number(funcaoSel.he50_horas_padrao ?? 0) > 0 || Number(funcaoSel.he100_horas_padrao ?? 0) > 0) ? ` Padrão da função: ${txt(Number(funcaoSel.he50_horas_padrao ?? 0))} h a 50% e ${txt(Number(funcaoSel.he100_horas_padrao ?? 0))} h a 100%.` : ""}</p>
       </fieldset>
 
       <fieldset className="space-y-2">
-        <legend className="text-[11px] uppercase tracking-wide text-[#3D2314]/60">Benefícios e vigência</legend>
+        <legend className="text-[12px] uppercase tracking-wide text-[#3D2314]/60">Benefícios e vigência</legend>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           {BENEFICIOS.map(([k, l, aj]) => (
             <Campo key={k} rotulo={l} ajuda={aj}><input className={inp} value={v[k]} onChange={set(k)} inputMode="decimal" data-testid={`ficha-${k}`} /></Campo>
@@ -1002,7 +1002,7 @@ function ModalFicha({ companyId, modo, item, pessoaExistente, funcoes, encargos,
         <Campo ajuda="projetos.mao_obra.ficha.observacao" rotulo="Observação do RH (opcional)">
           <textarea className={inp + " min-h-[64px] resize-y"} value={obs} maxLength={2000} onChange={(e) => setObs(e.target.value)} data-testid="ficha-observacao" placeholder="Anotação livre do RH (contexto, pendência, combinado)… — diferente do Motivo do reajuste." />
         </Campo>
-        <div className="text-[10.5px] text-[#3D2314]/50 text-right -mt-1" data-testid="ficha-observacao-contador">{obs.length}/2000</div>
+        <div className="text-[12px] text-[#3D2314]/50 text-right -mt-1" data-testid="ficha-observacao-contador">{obs.length}/2000</div>
       </fieldset>
       {clt && (
         <div className="rounded-md border border-[#3D2314]/15 bg-white px-3 py-2 space-y-2" data-testid="ficha-ajustes">
@@ -1010,7 +1010,7 @@ function ModalFicha({ companyId, modo, item, pessoaExistente, funcoes, encargos,
             <span className="text-[#3D2314]/70">Percentuais do cálculo — vêm do padrão da empresa{encargos.provisorio ? " (provisórios)" : ""}; altere só se esta ficha for diferente.</span>
             {temAjuste && (
               <span className="flex items-center gap-2">
-                <span className="rounded bg-[#FAEEDA] px-2 py-0.5 text-[11.5px] text-[#8A5A00]" data-testid="ficha-ajustada">
+                <span className="rounded bg-[#FAEEDA] px-2 py-0.5 text-[12px] text-[#8A5A00]" data-testid="ficha-ajustada">
                   Ajustado nesta ficha{item?.ajuste_por_nome && f0.ajuste_em ? ` por ${item.ajuste_por_nome} em ${new Date(String(f0.ajuste_em)).toLocaleString("pt-BR")}` : ""}
                 </span>
                 <button type="button" className="text-[12px] underline" data-testid="ficha-voltar-padrao" onClick={() => setV((o) => ({ ...o, ...Object.fromEntries(AJUSTES.map((a) => [a.k, ""])) }))}>Voltar ao padrão</button>
@@ -1050,7 +1050,7 @@ function ModalFicha({ companyId, modo, item, pessoaExistente, funcoes, encargos,
       {calc.alertas.includes("volume_estimado") && (
         <div className="rounded-md bg-[#FAEEDA] text-[#8A5A00] px-3 py-2 text-[12px]" data-testid="ficha-alerta-estimado">Volume estimado — o custo por unidade e o custo mensal são estimativa até haver produção medida.</div>
       )}
-      <p className="text-[11px] text-[#3D2314]/60">Valores-padrão (DSR 1/6, INSS do RPA, MEI em obra, chaves de incidência) são a confirmar com o contador. Depois de salvar, a ficha fica “não conferida” e não entra no custo da função até alguém conferir.</p>
+      <p className="text-[12px] text-[#3D2314]/60">Valores-padrão (DSR 1/6, INSS do RPA, MEI em obra, chaves de incidência) são a confirmar com o contador. Depois de salvar, a ficha fica “não conferida” e não entra no custo da função até alguém conferir.</p>
       {confirmarFechar && (
         <div className="rounded-md border border-[#791F1F]/40 bg-[#F7E1E1] px-3 py-2 text-[12.5px] flex flex-wrap items-center gap-2" data-testid="ficha-confirmar-fechar">
           <span className="text-[#791F1F]">Você tem alterações não salvas nesta ficha.</span>
@@ -1084,7 +1084,7 @@ function CamposComponente({ l, onChange }: { l: LinhaComp; onChange: (patch: Par
         {campo("valor", `R$ por ${rotUnidade(l.unidade)}`, "componente-valor", "projetos.mao_obra.comp.producao_valor")}
         <Campo ajuda="projetos.mao_obra.comp.producao_unidade" rotulo="Unidade"><select className={inp} value={l.unidade || "m2"} onChange={(e) => onChange({ unidade: e.target.value })} data-testid="componente-unidade">{UNIDADES.map((u) => <option key={u.v} value={u.v}>{u.l}</option>)}</select></Campo>
         {campo("quantidade", "Volume médio no mês", "componente-quantidade", "projetos.mao_obra.comp.producao_volume")}
-        <label className="flex items-center gap-1 text-[11.5px] pb-2"><input type="checkbox" checked={l.estimado} onChange={(e) => onChange({ estimado: e.target.checked })} data-testid="componente-estimado" /> volume estimado<AjudaCampo chave="projetos.mao_obra.comp.producao_estimado" /></label>
+        <label className="flex items-center gap-1 text-[12px] pb-2"><input type="checkbox" checked={l.estimado} onChange={(e) => onChange({ estimado: e.target.checked })} data-testid="componente-estimado" /> volume estimado<AjudaCampo chave="projetos.mao_obra.comp.producao_estimado" /></label>
       </>;
     case "empreitada":
       return <>{campo("valor", "Valor da obra (R$)", "componente-valor", "projetos.mao_obra.comp.empreitada")}{campo("quantidade", "Dias da obra", "componente-quantidade", "projetos.mao_obra.comp.empreitada")}</>;
@@ -1203,7 +1203,7 @@ function ModalEncargos({ companyId, enc, onClose, onSalvar }: { companyId: strin
       )}
       <div className="text-[12.5px]">Encargos da folha: <b>{pct(total)}</b></div>
       <fieldset className="space-y-2 border-t border-[#3D2314]/10 pt-2" data-testid="padroes-ficha">
-        <legend className="text-[11px] uppercase tracking-wide text-[#3D2314]/60">Padrões da ficha nova (dá para mudar em cada ficha)</legend>
+        <legend className="text-[12px] uppercase tracking-wide text-[#3D2314]/60">Padrões da ficha nova (dá para mudar em cada ficha)</legend>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           <Campo ajuda="projetos.mao_obra.padrao.horas" rotulo="Horas produtivas/mês"><input className={inp} value={v.horas_produtivas_padrao} onChange={set("horas_produtivas_padrao")} inputMode="decimal" data-testid="padrao-horas" /></Campo>
           <Campo ajuda="projetos.mao_obra.padrao.vinculo_forma" rotulo="Vínculo"><select className={inp} value={v.vinculo_padrao} onChange={set("vinculo_padrao")}>{VINCULOS.map((x) => <option key={x.v} value={x.v}>{x.rotulo}</option>)}</select></Campo>
@@ -1214,7 +1214,7 @@ function ModalEncargos({ companyId, enc, onClose, onSalvar }: { companyId: strin
         </div>
       </fieldset>
       <fieldset className="space-y-2 border-t border-[#3D2314]/10 pt-2" data-testid="padroes-calculo">
-        <legend className="text-[11px] uppercase tracking-wide text-[#3D2314]/60">Regras do cálculo (a confirmar com o contador)</legend>
+        <legend className="text-[12px] uppercase tracking-wide text-[#3D2314]/60">Regras do cálculo (a confirmar com o contador)</legend>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <Campo ajuda="projetos.mao_obra.padrao.dsr" rotulo="DSR (fração do mês; 1/6 = 0,16667)"><input className={inp} value={v.dsr_fator} onChange={set("dsr_fator")} inputMode="decimal" data-testid="padrao-dsr" /></Campo>
           <Campo ajuda="projetos.mao_obra.padrao.rpa" rotulo={`INSS do autônomo (RPA) % — regra do regime: ${rpaInssPadrao(v.regime, v.simples_anexo)}%`}><input className={inp} value={v.rpa_inss_pct} onChange={set("rpa_inss_pct")} inputMode="decimal" data-testid="padrao-rpa" /></Campo>
@@ -1222,7 +1222,7 @@ function ModalEncargos({ companyId, enc, onClose, onSalvar }: { companyId: strin
         <div className="rounded-md border border-[#3D2314]/15 bg-white px-2 py-2 space-y-1.5" data-testid="padrao-base-insalubridade">
           <div className="text-[12px] text-[#3D2314]/70">Base da insalubridade (CLT art. 192)<AjudaCampo chave="projetos.mao_obra.padrao.base_insalubridade" /></div>
           <label className="flex items-start gap-2 text-[12.5px]"><input type="radio" name="base-insalubridade" className="mt-0.5" checked={!outraBase} onChange={() => { setOutraBase(false); setErroBase(null); }} data-testid="padrao-base-automatico" />
-            <span>Salário mínimo nacional (automático)<AjudaCampo chave="projetos.mao_obra.padrao.base_insalubridade" testid="base-automatico" /><span className="block text-[11.5px] text-[#3D2314]/60" data-testid="padrao-base-nacional-texto">{textoMinimoNacional(enc)}</span></span></label>
+            <span>Salário mínimo nacional (automático)<AjudaCampo chave="projetos.mao_obra.padrao.base_insalubridade" testid="base-automatico" /><span className="block text-[12px] text-[#3D2314]/60" data-testid="padrao-base-nacional-texto">{textoMinimoNacional(enc)}</span></span></label>
           <label className="flex items-start gap-2 text-[12.5px]"><input type="radio" name="base-insalubridade" className="mt-0.5" checked={outraBase} onChange={() => setOutraBase(true)} data-testid="padrao-base-outra" />
             <span>Outra base (convenção coletiva)<AjudaCampo chave="projetos.mao_obra.padrao.base_insalubridade" testid="base-outra" /></span></label>
           {outraBase && (
@@ -1231,9 +1231,9 @@ function ModalEncargos({ companyId, enc, onClose, onSalvar }: { companyId: strin
               <div className="sm:col-span-2"><Campo ajuda="projetos.mao_obra.padrao.base_insalubridade" rotulo={<>Motivo <Obrig /></>}><input className={inp} value={v.salario_minimo_motivo} onChange={set("salario_minimo_motivo")} placeholder="ex.: convenção coletiva X / piso da categoria" data-testid="padrao-salario-minimo-motivo" /></Campo></div>
             </div>
           )}
-          {erroBase && <p className="text-[11.5px] text-[#791F1F]" data-testid="padrao-base-erro">{erroBase}</p>}
+          {erroBase && <p className="text-[12px] text-[#791F1F]" data-testid="padrao-base-erro">{erroBase}</p>}
         </div>
-        <p className="text-[11px] text-[#3D2314]/60">RPA: 0% no Simples Anexo III ou V (o INSS já está no DAS); 20% no Anexo IV, Lucro Real e Presumido. MEI em serviço de obra: 20% (LC 123). Diarista é calculado como autônomo.</p>
+        <p className="text-[12px] text-[#3D2314]/60">RPA: 0% no Simples Anexo III ou V (o INSS já está no DAS); 20% no Anexo IV, Lucro Real e Presumido. MEI em serviço de obra: 20% (LC 123). Diarista é calculado como autônomo.</p>
         <div className="overflow-x-auto">
           <table className="w-full text-[12px]" data-testid="padroes-incidencia">
             <thead><tr className="text-left text-[#3D2314]/60"><th className="py-1 pr-2">Componente (CLT)<AjudaCampo chave="projetos.mao_obra.padrao.chaves" /></th>{CHAVES.map((c) => <th key={c.k} className="pr-2 text-center">{c.l}</th>)}</tr></thead>
@@ -1277,7 +1277,7 @@ function ModalHistorico({ item, onClose }: { item: ItemEquipe; onClose: () => vo
       <div className="overflow-x-auto" data-testid="mao-obra-historico-rolagem">
       <table className="w-full min-w-[520px] text-[12.5px]"><thead><tr className="text-left text-[#3D2314]/60"><th>Vigência<AjudaCampo chave="projetos.mao_obra.hist.vigencia" /></th><th className="text-right">Salário/valor<AjudaCampo chave="projetos.mao_obra.hist.valor" /></th><th className="text-right">Custo mensal<AjudaCampo chave="projetos.mao_obra.hist.mensal" /></th><th className="text-right">Hora<AjudaCampo chave="projetos.mao_obra.hist.hora" /></th><th>Motivo<AjudaCampo chave="projetos.mao_obra.hist.motivo" /></th></tr></thead>
         <tbody>{(linhas ?? []).map((l, i) => (
-          <tr key={i} className="border-t border-[#3D2314]/5"><td>{l.vigencia_inicio}{l.vigencia_fim ? ` → ${l.vigencia_fim}` : " → hoje"}</td><td className="text-right">{brl(l.salario)}</td><td className="text-right">{brl(l.custo?.custo_mensal)}</td><td className="text-right">{brl(l.custo?.custo_hora)}</td><td>{l.motivo}{l.conferido ? " · conferido" : ""}{l.observacao ? <span className="block text-[11px] text-[#3D2314]/60" data-testid="historico-observacao">💬 {l.observacao}</span> : null}</td></tr>
+          <tr key={i} className="border-t border-[#3D2314]/5"><td>{l.vigencia_inicio}{l.vigencia_fim ? ` → ${l.vigencia_fim}` : " → hoje"}</td><td className="text-right">{brl(l.salario)}</td><td className="text-right">{brl(l.custo?.custo_mensal)}</td><td className="text-right">{brl(l.custo?.custo_hora)}</td><td>{l.motivo}{l.conferido ? " · conferido" : ""}{l.observacao ? <span className="block text-[12px] text-[#3D2314]/60" data-testid="historico-observacao">💬 {l.observacao}</span> : null}</td></tr>
         ))}</tbody></table>
       </div>
     </Janela>
@@ -1377,7 +1377,7 @@ function ModalEquipe({ companyId, eq, funcoes, pessoas, podeVerIndividual, onClo
           <button className={btnSec} data-testid="equipe-add-membro" onClick={addMembro}><UserPlus size={14} /> Adicionar pessoa</button>
         </div>
         {membros.length === 0 && <p className="text-[12px] text-[#3D2314]/55">Escolha a pessoa do cadastro (traz a função e o custo/hora dela) ou use “Digitar manual” para alguém fora do cadastro.</p>}
-        {!podeVerIndividual && membros.length > 0 && <p className="text-[11.5px] text-[#3D2314]/60 flex items-center gap-1"><Lock size={11} /> Você não vê o custo individual das pessoas (LGPD): o custo vem da função ou você digita.</p>}
+        {!podeVerIndividual && membros.length > 0 && <p className="text-[12px] text-[#3D2314]/60 flex items-center gap-1"><Lock size={11} /> Você não vê o custo individual das pessoas (LGPD): o custo vem da função ou você digita.</p>}
         <div className="space-y-2" data-testid="equipe-membros">
           {membros.map((m, i) => (
             <div key={i} className="grid grid-cols-1 sm:grid-cols-[1.2fr_1fr_120px_auto] gap-2 items-end border border-[#3D2314]/10 rounded-md p-2" data-testid="equipe-membro-linha">
@@ -1405,7 +1405,7 @@ function ModalEquipe({ companyId, eq, funcoes, pessoas, podeVerIndividual, onClo
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-[#3D2314]/10 pt-3 items-end">
-        <div className="text-[12.5px]"><span className="flex items-center text-[#3D2314]/70">Custo médio/h (calculado)<AjudaCampo chave="projetos.mao_obra.equipes.custo_medio" /></span><b data-testid="equipe-medio-calc">{medio != null ? brl(medio) : "—"}</b><span className="text-[11px] text-[#3D2314]/55"> · {custos.length} pessoa{custos.length === 1 ? "" : "s"} com custo</span></div>
+        <div className="text-[12.5px]"><span className="flex items-center text-[#3D2314]/70">Custo médio/h (calculado)<AjudaCampo chave="projetos.mao_obra.equipes.custo_medio" /></span><b data-testid="equipe-medio-calc">{medio != null ? brl(medio) : "—"}</b><span className="text-[12px] text-[#3D2314]/55"> · {custos.length} pessoa{custos.length === 1 ? "" : "s"} com custo</span></div>
         <Campo ajuda="projetos.mao_obra.equipes.custo_efetivo" rotulo="Custo efetivo/h (em branco = acompanha o médio)"><input className={inp} value={efetivo} onChange={(e) => setEfetivo(e.target.value)} inputMode="decimal" data-testid="equipe-efetivo" placeholder={medio != null ? txt(Number(medio.toFixed(2))) : "ex.: 35,00"} /></Campo>
       </div>
 
@@ -1474,22 +1474,22 @@ function PessoasDoPonto({ pessoas, pode, setorFiltro, setSetorFiltro, sel2, setS
             {visiveis.map((p) => (
               <tr key={p.funcionario_id} className="border-b border-[#3D2314]/5" data-testid={`mao-obra-ponto-linha-${p.funcionario_id}`}>
                 {pode && <td className="px-2">{p.alerta_folha ? <span title={p.alerta_folha} className="text-[#8A5A00]" data-testid="mao-obra-ponto-sem-lote"><AlertTriangle size={12} className="inline -mt-0.5" aria-hidden /></span> : <input type="checkbox" checked={sel2.has(p.funcionario_id)} onChange={() => toggle(p.funcionario_id)} data-testid="mao-obra-ponto-sel" aria-label={`Selecionar ${p.nome}`} />}</td>}
-                <td className="py-2 pr-2">{p.nome}{p.cpf && <span className="block text-[10.5px] text-[#3D2314]/50">CPF {p.cpf}</span>}</td>
+                <td className="py-2 pr-2">{p.nome}{p.cpf && <span className="block text-[12px] text-[#3D2314]/50">CPF {p.cpf}</span>}</td>
                 <td className="pr-2 tabular-nums">{p.matricula ?? "—"}</td>
                 <td className="pr-2">{p.funcao_ponto ?? "—"}</td>
                 <td className="pr-2">{p.funcao_sugerida ?? <span className="text-[#8A5A00]" title="Nenhuma função casou pelo nome — traga as funções do ponto ou escolha na ficha.">a escolher</span>}</td>
                 <td className="pr-2">{p.setor ?? "—"}</td>
                 <td className="pr-2 tabular-nums">{p.admissao ? new Date(p.admissao + "T00:00:00").toLocaleDateString("pt-BR") : "—"}</td>
                 <td className="pr-2 text-right tabular-nums">{Number(p.jornada_horas_mes) > 0 ? Number(p.jornada_horas_mes).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) : "—"}</td>
-                <td className="pr-2 text-right tabular-nums">{pode ? (p.alerta_folha ? <span className="text-[11px] text-[#8A5A00] font-normal" data-testid="mao-obra-ponto-alerta-folha">{p.alerta_folha}</span> : Number(p.remuneracao) > 0 ? <>{brl(Number(p.remuneracao))}{p.folha_competencia && <span className="block text-[10.5px] text-[#3D2314]/50">folha {compMMAAAA(p.folha_competencia)}</span>}</> : "—") : <Lock size={12} className="inline" />}</td>
-                <td className="pr-2 text-[11.5px] max-w-[220px]">{pode ? (verbasTxt(p) || "—") : <Lock size={12} className="inline" />}</td>
+                <td className="pr-2 text-right tabular-nums">{pode ? (p.alerta_folha ? <span className="text-[12px] text-[#8A5A00] font-normal" data-testid="mao-obra-ponto-alerta-folha">{p.alerta_folha}</span> : Number(p.remuneracao) > 0 ? <>{brl(Number(p.remuneracao))}{p.folha_competencia && <span className="block text-[12px] text-[#3D2314]/50">folha {compMMAAAA(p.folha_competencia)}</span>}</> : "—") : <Lock size={12} className="inline" />}</td>
+                <td className="pr-2 text-[12px] max-w-[220px]">{pode ? (verbasTxt(p) || "—") : <Lock size={12} className="inline" />}</td>
                 <td className="text-right whitespace-nowrap">{pode && <><button className="text-[12px] underline text-[#C8941A]" data-testid="mao-obra-ponto-criar-ficha" onClick={() => onCriarFicha(p)}><UserPlus size={12} className="inline" /> Criar ficha</button><AjudaCampo chave="projetos.mao_obra.ponto.acao.criar_ficha" /></>}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <p className="text-[11.5px] text-[#3D2314]/60">A sugestão vem da última folha de cada pessoa (remuneração + adicionais) e da escala do ponto (jornada). Toda ficha nasce <b>não conferida</b> — confira antes de entrar no custo. “Criar ficha” abre a ficha completa já preenchida; “Criar fichas em lote” salva as selecionadas de uma vez. Quem aparece com <span className="text-[#8A5A00] inline-flex items-center gap-1"><AlertTriangle size={11} aria-hidden /> “matrícula da folha com outro nome”</span> fica fora do lote — só ficha manual, para você conferir o salário.</p>
+      <p className="text-[12px] text-[#3D2314]/60">A sugestão vem da última folha de cada pessoa (remuneração + adicionais) e da escala do ponto (jornada). Toda ficha nasce <b>não conferida</b> — confira antes de entrar no custo. “Criar ficha” abre a ficha completa já preenchida; “Criar fichas em lote” salva as selecionadas de uma vez. Quem aparece com <span className="text-[#8A5A00] inline-flex items-center gap-1"><AlertTriangle size={11} aria-hidden /> “matrícula da folha com outro nome”</span> fica fora do lote — só ficha manual, para você conferir o salário.</p>
     </div>
   );
 }
@@ -1516,7 +1516,7 @@ function ModalLote({ companyId, pessoas, onClose, onConcluido }: { companyId: st
       <p className="text-[12.5px] text-[#3D2314]/70">Cada pessoa ganha uma ficha com vínculo CLT, a jornada do ponto e a sugestão da folha (remuneração + adicionais). Todas nascem <b>não conferidas</b>: confira depois, uma a uma, antes de entrar no custo.</p>
       <ul className="max-h-[40vh] overflow-auto text-[12.5px] rounded-md border border-[#3D2314]/10 divide-y divide-[#3D2314]/5" data-testid="mao-obra-lote-lista">
         {pessoas.map((p) => (
-          <li key={p.funcionario_id} className="px-3 py-1.5 flex items-center justify-between"><span>{p.nome}{p.setor ? <span className="text-[#3D2314]/55"> · {p.setor}</span> : null}</span><span className="text-[11.5px] text-[#3D2314]/60">{Number(p.remuneracao) > 0 ? brl(Number(p.remuneracao)) : "sem folha"}</span></li>
+          <li key={p.funcionario_id} className="px-3 py-1.5 flex items-center justify-between"><span>{p.nome}{p.setor ? <span className="text-[#3D2314]/55"> · {p.setor}</span> : null}</span><span className="text-[12px] text-[#3D2314]/60">{Number(p.remuneracao) > 0 ? brl(Number(p.remuneracao)) : "sem folha"}</span></li>
         ))}
       </ul>
       {rodando && <div className="text-[12.5px] text-[#3D2314]/70" role="status" data-testid="mao-obra-lote-progresso">Criando… {feitos}/{pessoas.length}</div>}
