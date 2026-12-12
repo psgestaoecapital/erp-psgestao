@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { Layers, RefreshCw, Download, AlertTriangle, CheckCircle2, Calculator, ChevronRight } from 'lucide-react'
 import LtcatFuncoes from '@/components/compliance/LtcatFuncoes'
 
@@ -100,7 +101,7 @@ export default function ComplianceSstPage() {
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
             <thead><tr style={{ textAlign: 'left', color: C.gray, borderBottom: `1px solid ${C.borderLt}` }}>
-              <th style={th()} /><th style={th()}>Setor (do ponto)</th><th style={th()}>Dias no ponto</th><th style={th()}>Situação</th>
+              <th style={th()}><AjudaCampo chave="ehs.sst.importar_selecionar" rota="/dashboard/ehs/sst" /></th><th style={th()}>Setor (do ponto)</th><th style={th()}>Dias no ponto</th><th style={th()}>Situação</th>
             </tr></thead>
             <tbody>
               {cands.map((c) => (

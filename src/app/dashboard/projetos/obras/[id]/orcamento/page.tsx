@@ -115,6 +115,18 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
   const [bdiSalvando, setBdiSalvando] = useState(false)
   const [bdiErro, setBdiErro] = useState<string | null>(null)
   const [bdiMsg, setBdiMsg] = useState<string | null>(null)
+  // §315 BDI detalhado (composição · TCU 2622/2013): administração central, seguro+garantia, risco,
+  // despesas financeiras, lucro e tributos; o bdi_pct passa a ser CALCULADO por eles. Leitura por RLS, escrita por RPC.
+  const [bdiComposicaoAberta, setBdiComposicaoAberta] = useState(false)
+  const [bdiAc, setBdiAc] = useState('')
+  const [bdiSg, setBdiSg] = useState('')
+  const [bdiRisco, setBdiRisco] = useState('')
+  const [bdiDf, setBdiDf] = useState('')
+  const [bdiLucro, setBdiLucro] = useState('')
+  const [bdiTrib, setBdiTrib] = useState('')
+  const [bdiCompSalvando, setBdiCompSalvando] = useState(false)
+  const [bdiCompErro, setBdiCompErro] = useState<string | null>(null)
+  const [bdiCompMsg, setBdiCompMsg] = useState<string | null>(null)
   // §315 (essencial, req ecd5fc8b): CUB de referência do mês (R$/m²) para comparar com o custo/m² da obra.
   const [cubM2, setCubM2] = useState('')
   const [cubComp, setCubComp] = useState('')
@@ -163,10 +175,21 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
     setReservaPos(r?.pos_obra_pct != null && r.pos_obra_pct > 0 ? String(r.pos_obra_pct) : '')
     setReservaMsg(null); setReservaErro(null)
     // §315 BDI do orçamento — leitura por RLS (escrita por RPC), mesmo padrão da reserva.
-    const { data: bd } = await supabase.from('projetos_orcamento_bdi').select('bdi_pct').eq('orcamento_id', info.orcamento_id).maybeSingle()
-    const b = bd as { bdi_pct?: number } | null
+    const { data: bd } = await supabase.from('projetos_orcamento_bdi')
+      .select('bdi_pct,adm_central_pct,seguro_garantia_pct,risco_pct,desp_financeira_pct,lucro_pct,tributos_pct,composicao_ativa')
+      .eq('orcamento_id', info.orcamento_id).maybeSingle()
+    const b = bd as {
+      bdi_pct?: number; adm_central_pct?: number; seguro_garantia_pct?: number; risco_pct?: number
+      desp_financeira_pct?: number; lucro_pct?: number; tributos_pct?: number; composicao_ativa?: boolean
+    } | null
     setBdiPct(b?.bdi_pct != null && b.bdi_pct > 0 ? String(b.bdi_pct) : '')
     setBdiMsg(null); setBdiErro(null)
+    // §315 composição do BDI: pré-preenche os campos e abre o detalhamento quando já está ativo.
+    const comp = (v: number | undefined) => (v != null && v > 0 ? String(v) : '')
+    setBdiAc(comp(b?.adm_central_pct)); setBdiSg(comp(b?.seguro_garantia_pct)); setBdiRisco(comp(b?.risco_pct))
+    setBdiDf(comp(b?.desp_financeira_pct)); setBdiLucro(comp(b?.lucro_pct)); setBdiTrib(comp(b?.tributos_pct))
+    setBdiComposicaoAberta(!!b?.composicao_ativa)
+    setBdiCompMsg(null); setBdiCompErro(null)
     // §315 CUB de referência do orçamento — leitura por RLS (escrita por RPC), mesmo padrão do BDI.
     const { data: cb } = await supabase.from('projetos_orcamento_cub').select('cub_m2,competencia').eq('orcamento_id', info.orcamento_id).maybeSingle()
     const c = cb as { cub_m2?: number; competencia?: string | null } | null
@@ -275,6 +298,25 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
     const j = data as { ok?: boolean } | null
     if (error || !j?.ok) { setBdiErro(erroAmigavel(error, 'Não foi possível salvar o BDI.')); return }
     setBdiMsg('BDI salvo.')
+  }
+
+  // §315: salva a composição do BDI (TCU 2622/2013) — o banco calcula o bdi_pct; a tela recarrega com o valor gravado.
+  const salvarBdiComposicao = async () => {
+    if (!obra?.orcamento_id) return
+    const ac = num(bdiAc) ?? 0, sg = num(bdiSg) ?? 0, r = num(bdiRisco) ?? 0
+    const df = num(bdiDf) ?? 0, l = num(bdiLucro) ?? 0, i = num(bdiTrib) ?? 0
+    for (const v of [ac, sg, r, df, l]) if (v < 0 || v > 100) { setBdiCompErro('Cada percentual deve ficar entre 0 e 100.'); return }
+    if (i < 0 || i >= 100) { setBdiCompErro('Os tributos sobre a venda devem ficar entre 0 e menos de 100.'); return }
+    setBdiCompSalvando(true); setBdiCompErro(null); setBdiCompMsg(null)
+    const { data, error } = await supabase.rpc('fn_projetos_orcamento_bdi_composicao_salvar', {
+      p_orcamento_id: obra.orcamento_id, p_adm_central: ac, p_seguro_garantia: sg, p_risco: r,
+      p_desp_financeira: df, p_lucro: l, p_tributos: i,
+    })
+    setBdiCompSalvando(false)
+    const j = data as { ok?: boolean } | null
+    if (error || !j?.ok) { setBdiCompErro(erroAmigavel(error, 'Não foi possível salvar a composição do BDI.')); return }
+    setBdiCompMsg('Composição salva. O BDI foi calculado pela fórmula.')
+    await carregar()
   }
 
   // §315: salva o CUB de referência (R$/m²) e a competência do orçamento, com a mesma guarda de empresa do BDI.
@@ -820,6 +862,72 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
                       {bdiSalvando ? 'Salvando…' : 'Salvar BDI'}
                     </button>
                   </div>
+                </div>
+              )
+            })()}
+
+            {/* §315: BDI detalhado (composição · TCU 2622/2013) — monta o BDI pelos seus itens e CALCULA o %. */}
+            {(() => {
+              const base = arvore.total_geral
+              const acF = (num(bdiAc) ?? 0) / 100, sgF = (num(bdiSg) ?? 0) / 100, rF = (num(bdiRisco) ?? 0) / 100
+              const dfF = (num(bdiDf) ?? 0) / 100, lF = (num(bdiLucro) ?? 0) / 100, iF = (num(bdiTrib) ?? 0) / 100
+              const bdiFrac = iF >= 0 && iF < 1 ? ((1 + acF + sgF + rF) * (1 + dfF) * (1 + lF) / (1 - iF)) - 1 : null
+              const bdiCalcPct = bdiFrac != null ? bdiFrac * 100 : null
+              const precoComp = bdiFrac != null ? base * (1 + bdiFrac) : null
+              const foraFaixa = bdiCalcPct != null && (bdiCalcPct < 0 || bdiCalcPct > 100)
+              const campoComp = (rotulo: string, chave: string, valor: string, set: (v: string) => void, tid: string) => (
+                <label style={{ display: 'block' }}>
+                  <span style={rotuloCampo}>{rotulo} <AjudaCampo chave={chave} rota={ROTA} /></span>
+                  <input data-testid={tid} inputMode="decimal" value={valor} onChange={(e) => { set(e.target.value); setBdiCompMsg(null) }} placeholder="0" style={campo} />
+                </label>
+              )
+              return (
+                <div data-testid="orc-bdi-composicao" style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16, display: 'grid', gap: 12 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 15, color: ESP, fontWeight: 700 }}>
+                      BDI detalhado (composição) <AjudaCampo chave="projetos.orcamento_eap.bdi_composicao" rota={ROTA} />
+                    </div>
+                    <button data-testid="orc-bdi-composicao-toggle" onClick={() => setBdiComposicaoAberta((v) => !v)}
+                      style={{ padding: '7px 14px', borderRadius: 999, border: `1px solid ${bdiComposicaoAberta ? ESP : LINE}`, background: bdiComposicaoAberta ? ESP : '#fff', color: bdiComposicaoAberta ? '#fff' : MUT, fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
+                      {bdiComposicaoAberta ? 'Ocultar composição' : 'Compor o BDI pela fórmula'}
+                    </button>
+                  </div>
+                  {!bdiComposicaoAberta ? (
+                    <div style={{ fontSize: 13, color: MUT, lineHeight: 1.5 }}>
+                      Monte o BDI pelos seus itens — administração central, seguro e garantia, risco, despesas financeiras, lucro e tributos. O percentual de BDI passa a ser <strong>calculado</strong> pela fórmula do setor (TCU · Acórdão 2622/2013), deixando a proposta transparente.
+                    </div>
+                  ) : (
+                    <>
+                      {bdiCompErro && <div role="alert" data-testid="orc-bdi-composicao-erro" style={{ background: '#FBEAEA', color: VERM, borderRadius: 8, padding: 9, fontSize: 13 }}>{bdiCompErro}</div>}
+                      {bdiCompMsg && <div data-testid="orc-bdi-composicao-ok" style={{ background: '#E8F3EC', color: '#166534', borderRadius: 8, padding: 9, fontSize: 13 }}>{bdiCompMsg}</div>}
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
+                        {campoComp('Administração central (%)', 'projetos.orcamento_eap.bdi_adm_central', bdiAc, setBdiAc, 'orc-bdi-comp-ac')}
+                        {campoComp('Seguro e garantia (%)', 'projetos.orcamento_eap.bdi_seguro_garantia', bdiSg, setBdiSg, 'orc-bdi-comp-sg')}
+                        {campoComp('Risco (%)', 'projetos.orcamento_eap.bdi_risco', bdiRisco, setBdiRisco, 'orc-bdi-comp-risco')}
+                        {campoComp('Despesas financeiras (%)', 'projetos.orcamento_eap.bdi_desp_financeira', bdiDf, setBdiDf, 'orc-bdi-comp-df')}
+                        {campoComp('Lucro (%)', 'projetos.orcamento_eap.bdi_lucro', bdiLucro, setBdiLucro, 'orc-bdi-comp-lucro')}
+                        {campoComp('Tributos sobre a venda (%)', 'projetos.orcamento_eap.bdi_tributos', bdiTrib, setBdiTrib, 'orc-bdi-comp-tributos')}
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, alignItems: 'flex-end', justifyContent: 'space-between' }}>
+                        <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap' }}>
+                          <div>
+                            <span style={rotuloCampo}>BDI calculado</span>
+                            <div data-testid="orc-bdi-comp-calc" style={{ fontSize: 20, color: foraFaixa ? VERM : ESP, fontWeight: 700 }}>{bdiCalcPct != null ? pct(bdiCalcPct) : '—'}</div>
+                          </div>
+                          <div>
+                            <span style={rotuloCampo}>Preço de venda projetado</span>
+                            <div data-testid="orc-bdi-comp-preco" style={{ fontSize: 20, color: ESP, fontWeight: 700 }}>{precoComp != null ? brl(precoComp) : '—'}</div>
+                            <div style={{ fontSize: 11, color: MUT }}>Custo EAP {brl(base)} + BDI</div>
+                          </div>
+                        </div>
+                        <button data-testid="orc-bdi-composicao-salvar" onClick={() => void salvarBdiComposicao()} disabled={bdiCompSalvando || foraFaixa}
+                          style={{ padding: '9px 16px', borderRadius: 999, border: `1px solid ${ESP}`, background: (bdiCompSalvando || foraFaixa) ? MUT : ESP, color: '#fff', fontSize: 13, fontWeight: 700, cursor: (bdiCompSalvando || foraFaixa) ? 'default' : 'pointer' }}>
+                          {bdiCompSalvando ? 'Salvando…' : 'Salvar composição'}
+                        </button>
+                      </div>
+                      {foraFaixa && <div style={{ fontSize: 12, color: VERM }}>A composição resulta em BDI fora da faixa de 0 a 100%. Revise os percentuais.</div>}
+                    </>
+                  )}
                 </div>
               )
             })()}

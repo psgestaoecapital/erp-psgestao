@@ -15,6 +15,8 @@ export type CoresTela = {
   borda?: string
   estrutura?: string
   graficos?: string[]
+  // Estilo ultra premium (CEO 12/12): ids de barra/ouro/paleta do catálogo src/theme/estilo-premium.ts
+  estilo?: { barra: string; ouro: string; paleta: string }
 }
 
 export type Conjunto = { id: string; nome: string; descricao: string; cores: CoresTela }
@@ -93,7 +95,7 @@ export function mesmoConjunto(a: CoresTela | null | undefined, b: CoresTela): bo
 }
 
 // Chaves de cor escalar (um valor por variável CSS). 'graficos' é array e não entra aqui.
-export type ChaveCor = Exclude<keyof CoresTela, 'graficos'>
+export type ChaveCor = Exclude<keyof CoresTela, 'graficos' | 'estilo'>
 export const CHAVES: ChaveCor[] = ['fundo', 'superficie', 'icone', 'destaque', 'texto', 'texto_suave', 'borda', 'estrutura']
 export const VAR: Record<ChaveCor, string> = {
   fundo: '--ps-fundo', superficie: '--ps-superficie', icone: '--ps-icone', destaque: '--ps-destaque',
@@ -124,6 +126,11 @@ export async function carregarPreferenciaCores(): Promise<CoresTela | null> {
 
 // Salva (upsert) a preferência do próprio usuário. Retorna true no sucesso.
 export async function salvarPreferenciaCores(userId: string, cores: CoresTela): Promise<boolean> {
+  // Quem salva só o fundo/gráficos (tela Aparência) não apaga o estilo premium escolhido no topo (e vice-versa).
+  if (!cores.estilo) {
+    const atual = await carregarPreferenciaCores()
+    if (atual?.estilo) cores = { ...cores, estilo: atual.estilo }
+  }
   const { error } = await supabase.from('erp_usuario_preferencia')
     .upsert({ user_id: userId, cores, atualizado_em: new Date().toISOString() }, { onConflict: 'user_id' })
   return !error

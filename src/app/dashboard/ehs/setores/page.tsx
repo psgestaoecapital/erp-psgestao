@@ -203,7 +203,7 @@ export default function SetoresPage() {
 
         {/* Empresa alvo (quando grupo, no aba Meus) */}
         {aba === 'meus' && multiEmpresa && (
-          <section style={{ backgroundColor: 'white', borderRadius: 12, padding: 16, marginBottom: 16, boxShadow: '0 1px 3px rgba(61, 35, 20, 0.06)' }}>
+          <section data-ajuda="ehs.setores.empresa_alvo" style={{ backgroundColor: 'white', borderRadius: 12, padding: 16, marginBottom: 16, boxShadow: '0 1px 3px rgba(61, 35, 20, 0.06)' }}>
             <label style={{ display: 'flex', alignItems: 'center', fontSize: 11, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>
               Empresa-alvo para criar setores
               <AjudaCampo chave="ehs.setores.empresa_alvo" rota={ROTA_AJUDA} />
@@ -431,12 +431,18 @@ function SetorFormModal({
         {erro && (
           <div style={{ backgroundColor: '#fce8e8', color: '#dc2626', padding: '8px 10px', borderRadius: 6, marginBottom: 10, fontSize: 12 }}>{erro}</div>
         )}
-        <div style={{ marginBottom: 12 }}>
-          <label style={labelStyle}>Nome *</label>
+        <div style={{ marginBottom: 12 }} data-ajuda="ehs.setores.form_nome">
+          <label style={{ ...labelStyle, display: 'flex', alignItems: 'center' }}>
+            Nome *
+            <AjudaCampo chave="ehs.setores.form_nome" rota={ROTA_AJUDA} />
+          </label>
           <input value={nome} onChange={(e) => setNome(e.target.value)} style={inputStyle()} placeholder="Ex: Almoxarifado" autoFocus />
         </div>
-        <div style={{ marginBottom: 12 }}>
-          <label style={labelStyle}>Descrição (opcional)</label>
+        <div style={{ marginBottom: 12 }} data-ajuda="ehs.setores.form_descricao">
+          <label style={{ ...labelStyle, display: 'flex', alignItems: 'center' }}>
+            Descrição (opcional)
+            <AjudaCampo chave="ehs.setores.form_descricao" rota={ROTA_AJUDA} />
+          </label>
           <textarea value={descricao} onChange={(e) => setDescricao(e.target.value)} style={{ ...inputStyle(), minHeight: 60 }} />
         </div>
 
