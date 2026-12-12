@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import PwaBootstrap from "@/components/pwa/PwaBootstrap";
 import ChunkReloadGuard from "@/components/pwa/ChunkReloadGuard";
+import FaviconMarca from "@/components/layout/FaviconMarca";
 
 export const metadata: Metadata = {
   title: "PS Gestão e Capital — ERP Inteligente",
@@ -33,6 +34,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="pt-BR">
       <body>
         {children}
+        {/* UP-B2 · troca o favicon da aba pelo logo do produto enviado pela equipe PS (bucket 'marca');
+            sem upload, mantém o favicon padrão do repo declarado em metadata.icons acima. */}
+        <FaviconMarca />
         <ChunkReloadGuard />
         <PwaBootstrap />
       </body>
