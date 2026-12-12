@@ -261,7 +261,7 @@ const AnexosCard = forwardRef<AnexosCardHandle, Props>(function AnexosCard({ com
                     <button type="button" onClick={() => void abrirSalvo(a)} style={nomeBtn}>
                       {a.tipo === 'link' ? (a.url ?? 'link') : (a.nome_arquivo ?? 'arquivo')}
                     </button>
-                    {a.tamanho_bytes ? <span style={{ fontSize: 10.5, color: MUT, flexShrink: 0 }}>{fmtTam(a.tamanho_bytes)}</span> : null}
+                    {a.tamanho_bytes ? <span style={{ fontSize: 12, color: MUT, flexShrink: 0 }}>{fmtTam(a.tamanho_bytes)}</span> : null}
                   </div>
                   {a.descricao && <div style={{ marginTop: 4, fontSize: 11.5, color: ESP, whiteSpace: 'pre-wrap' }}>{a.descricao}</div>}
                 </div>
@@ -331,8 +331,8 @@ const AnexosCard = forwardRef<AnexosCardHandle, Props>(function AnexosCard({ com
                   <button type="button" onClick={() => void abrirStaging(item)} style={nomeBtn}>
                     {item.tipo === 'link' ? (item.url ?? 'link') : (item.nome ?? 'arquivo')}
                   </button>
-                  {item.tamanho ? <span style={{ fontSize: 10.5, color: MUT, flexShrink: 0 }}>{fmtTam(item.tamanho)}</span> : null}
-                  <span title="Ainda não preso à proposta — será salvo no CRIAR" style={{ fontSize: 10, fontWeight: 700, color: GOLD, background: '#FFF3D6', borderRadius: 999, padding: '1px 7px', flexShrink: 0 }}>⏳ aguardando</span>
+                  {item.tamanho ? <span style={{ fontSize: 12, color: MUT, flexShrink: 0 }}>{fmtTam(item.tamanho)}</span> : null}
+                  <span title="Ainda não preso à proposta — será salvo no CRIAR" style={{ fontSize: 12, fontWeight: 700, color: GOLD, background: '#FFF3D6', borderRadius: 999, padding: '1px 7px', flexShrink: 0 }}>⏳ aguardando</span>
                 </div>
                 <textarea
                   defaultValue={item.descricao ?? ''}
@@ -351,7 +351,7 @@ const AnexosCard = forwardRef<AnexosCardHandle, Props>(function AnexosCard({ com
                   <button type="button" onClick={() => void abrirSalvo(a)} style={nomeBtn}>
                     {a.tipo === 'link' ? (a.url ?? 'link') : (a.nome_arquivo ?? 'arquivo')}
                   </button>
-                  {a.tamanho_bytes ? <span style={{ fontSize: 10.5, color: MUT, flexShrink: 0 }}>{fmtTam(a.tamanho_bytes)}</span> : null}
+                  {a.tamanho_bytes ? <span style={{ fontSize: 12, color: MUT, flexShrink: 0 }}>{fmtTam(a.tamanho_bytes)}</span> : null}
                 </div>
                 <textarea
                   defaultValue={a.descricao ?? ''}
