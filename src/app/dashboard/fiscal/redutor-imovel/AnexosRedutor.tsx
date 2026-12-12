@@ -314,7 +314,10 @@ export function AnexosRedutor({
           </label>
           {guardaConfirmada ? (
             <label style={campoBox}>
-              <span style={campoRotulo}>Guardar até</span>
+              <span style={campoRotulo}>
+                Guardar até
+                <AjudaCampo chave="fiscal.redutor_imovel.anexo_guardar_ate" rota={ROTA} />
+              </span>
               <input type="date" value={prazoGuarda} onChange={(e) => setPrazoGuarda(e.target.value)} style={inp} data-testid="redutor-anexo-prazo" />
             </label>
           ) : (
@@ -322,7 +325,10 @@ export function AnexosRedutor({
           )}
 
           <label style={campoBox}>
-            <span style={campoRotulo}>Observação</span>
+            <span style={campoRotulo}>
+              Observação
+              <AjudaCampo chave="fiscal.redutor_imovel.anexo_observacao" rota={ROTA} />
+            </span>
             <input value={observacao} onChange={(e) => setObservacao(e.target.value)} style={inp} placeholder="Opcional" data-testid="redutor-anexo-observacao" />
           </label>
 
