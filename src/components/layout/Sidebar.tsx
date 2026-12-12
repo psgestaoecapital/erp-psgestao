@@ -5,7 +5,7 @@ import { usePathname, useSearchParams } from 'next/navigation'
 import { useSidebarState } from '@/lib/menu/sidebar-state'
 import { useSidebarModulos } from '@/lib/menu/useSidebarModulos'
 import SidebarHeader from './SidebarHeader'
-import SidebarModule from './SidebarModule'
+import SidebarModule, { moduloAtivoId } from './SidebarModule'
 import SidebarFooter from './SidebarFooter'
 
 export default function Sidebar() {
@@ -36,24 +36,18 @@ function SidebarInner() {
   // Auto-expandir modulo pai do item ativo (respeita matchPaths)
   useEffect(() => {
     if (!isHydrated) return
-    // exact (landing id===area): só a rota-raiz casa — evita que o landing sequestre
-    // o auto-expand pra a seção 1 em todas as sub-rotas da área (FIX-MENU-WEALTH-LANDING).
-    const matches = (p: string, href?: string, extra?: string[], exact?: boolean) => {
-      if (exact) return (extra?.some((m) => p === m) ?? false) || (!!href && p === href)
-      if (extra?.some((m) => p === m || p.startsWith(m + '/'))) return true
-      return !!href && (p === href || p.startsWith(href + '/'))
-    }
-    const moduleAtivo = modulos.find(
-      (m) =>
-        m.items?.some((s) => matches(pathname, s.href, s.matchPaths, s.exact)) ||
-        matches(pathname, m.href, m.matchPaths, m.exact)
-    )
+    // CEO 12/12: expande o módulo de casamento MAIS ESPECÍFICO (o mesmo que fica marcado em ouro). Antes, a página
+    // inicial da área (prefixo de todas as rotas) era achada primeiro e o módulo certo nunca abria (Financeiro › Permutas).
+    const idAtivo = moduloAtivoId(modulos, pathname, currentTab)
+    const moduleAtivo = modulos.find((m) => m.id === idAtivo)
     if (moduleAtivo && moduleAtivo.id !== expandedModule && moduleAtivo.items) {
       setActiveModule(moduleAtivo.id)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname, isHydrated, modulos])
 
+  // um único módulo marcado: o de casamento mais específico com a rota atual (CEO 12/12)
+  const ativoId = moduloAtivoId(modulos, pathname, currentTab)
   const modulosPrincipais = modulos.filter((m) => !m.separator)
   const modulosRodape = modulos.filter((m) => m.separator)
 
@@ -81,6 +75,7 @@ function SidebarInner() {
             currentTab={currentTab}
             isExpanded={expandedModule === modulo.id}
             onToggle={() => toggleModule(modulo.id)}
+            ativoId={ativoId}
           />
         ))}
       </nav>
@@ -90,6 +85,7 @@ function SidebarInner() {
         currentTab={currentTab}
         expandedModule={expandedModule}
         onToggle={toggleModule}
+        ativoId={ativoId}
       />
     </aside>
   )

@@ -6,7 +6,7 @@ import { Menu, X } from 'lucide-react'
 import { useSidebarState } from '@/lib/menu/sidebar-state'
 import { useSidebarModulos } from '@/lib/menu/useSidebarModulos'
 import SidebarHeader from './SidebarHeader'
-import SidebarModule from './SidebarModule'
+import SidebarModule, { moduloAtivoId } from './SidebarModule'
 
 export default function MobileDrawer() {
   return (
@@ -92,6 +92,7 @@ function MobileDrawerInner() {
               isExpanded={expandedModule === modulo.id}
               onToggle={() => toggleModule(modulo.id)}
               onNavigate={closeDrawer}
+              ativoId={moduloAtivoId(modulos, pathname, currentTab)}
             />
           ))}
         </nav>
@@ -107,6 +108,7 @@ function MobileDrawerInner() {
                 isExpanded={expandedModule === modulo.id}
                 onToggle={() => toggleModule(modulo.id)}
                 onNavigate={closeDrawer}
+                ativoId={moduloAtivoId(modulos, pathname, currentTab)}
               />
             ))}
           </div>
