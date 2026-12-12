@@ -119,7 +119,7 @@ export default function NovaObraPage() {
     <div style={{ background: BG, minHeight: '100vh', padding: '20px 16px' }}>
       <div style={{ maxWidth: 560, margin: '0 auto' }} data-testid="hub-nova-obra">
         <Link href="/dashboard/projetos/obras?area=hub" style={{ fontSize: 12, color: GOLD, textDecoration: 'none', fontWeight: 600 }}>← Obras</Link>
-        <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700, marginTop: 8 }}>Hub · Obra</div>
+        <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700, marginTop: 8 }}>Hub · Obra</div>
         <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 24, fontWeight: 400, color: ESP, margin: '2px 0 12px' }}>Nova obra</h1>
 
         {/* Stepper — indica o progresso do assistente em 3 etapas (RD-98 p1). Decorativo/read-only. */}
@@ -132,7 +132,7 @@ export default function NovaObraPage() {
             return (
               <div key={p.n} role="listitem" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <span aria-current={ativo || undefined} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '4px 10px 4px 6px', borderRadius: 999, border: `1px solid ${p.ok ? '#3B5A1E' : ativo ? ESP : LINE}`, background: bg, color: fg, fontSize: 12, fontWeight: 600 }}>
-                  <span style={{ display: 'inline-flex', width: 18, height: 18, borderRadius: 999, background: p.ok || ativo ? 'rgba(255,255,255,0.22)' : LINE, color: fg, alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700 }}>{p.ok ? '✓' : p.n}</span>
+                  <span style={{ display: 'inline-flex', width: 18, height: 18, borderRadius: 999, background: p.ok || ativo ? 'rgba(255,255,255,0.22)' : LINE, color: fg, alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700 }}>{p.ok ? '✓' : p.n}</span>
                   {p.rot}
                 </span>
                 {i < passos.length - 1 && <span aria-hidden style={{ width: 14, height: 1, background: LINE }} />}
@@ -145,7 +145,7 @@ export default function NovaObraPage() {
           <label style={{ display: 'grid', gap: 4, fontSize: 12, color: MUT, position: 'relative' }}><span>Cliente<AjudaCampo chave="projetos.obra_nova.cliente" /></span>
           <input data-testid="nova-obra-cliente" style={marcar ? campoErro : campo} aria-invalid={marcar || undefined} placeholder="Busque no cadastro ou digite um novo" value={cliente}
             autoComplete="off" onChange={(e) => limparCliente(e.target.value)} />
-          {clienteId && <span data-testid="nova-obra-cliente-ligado" style={{ fontSize: 11, color: '#3B5A1E' }}>✓ ligado ao cliente do cadastro</span>}
+          {clienteId && <span data-testid="nova-obra-cliente-ligado" style={{ fontSize: 12, color: '#3B5A1E' }}>✓ ligado ao cliente do cadastro</span>}
           {cliOpts.length > 0 && (
             <div data-testid="nova-obra-cliente-opcoes" style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 10, background: '#fff', border: `1px solid ${LINE}`, borderRadius: 8, overflow: 'hidden', boxShadow: '0 6px 20px rgba(61,35,20,0.12)' }}>
               {cliOpts.map((c) => (
@@ -171,10 +171,10 @@ export default function NovaObraPage() {
           <label style={{ display: 'grid', gap: 4, fontSize: 12, color: MUT }}><span>Previsão de término<AjudaCampo chave="projetos.obra_nova.prazo" /></span>
             <input data-testid="nova-obra-fim" type="date" min={dataInicio || undefined} style={tentou && prazoInvalido ? campoErro : campo} aria-invalid={(tentou && prazoInvalido) || undefined} value={dataFim} onChange={(e) => setDataFim(e.target.value)} />
             {!dataFim && fimSugerido && (
-              <span data-testid="nova-obra-fim-sugerido" style={{ fontSize: 11, color: MUT }}>Sugerido: {fmtData(fimSugerido)} (90 dias) ·{' '}
+              <span data-testid="nova-obra-fim-sugerido" style={{ fontSize: 12, color: MUT }}>Sugerido: {fmtData(fimSugerido)} (90 dias) ·{' '}
                 <button type="button" onClick={() => setDataFim(fimSugerido)} style={{ background: 'none', border: 'none', color: GOLD, fontWeight: 600, cursor: 'pointer', padding: 0, font: 'inherit' }}>usar</button></span>
             )}
-            {tentou && prazoInvalido && <span style={{ fontSize: 11, color: VERM, fontWeight: 600 }}>A previsão de término deve ser depois do início.</span>}
+            {tentou && prazoInvalido && <span style={{ fontSize: 12, color: VERM, fontWeight: 600 }}>A previsão de término deve ser depois do início.</span>}
           </label>
 
           {marcar && <div data-testid="nova-obra-obrigatorio" style={{ fontSize: 12, color: VERM, fontWeight: 600 }}>Preencha ao menos um destes: cliente, nome ou endereço.</div>}
@@ -183,7 +183,7 @@ export default function NovaObraPage() {
           {/* Pré-visualização — resumo do que será criado, antes de confirmar (RD-98 p1). */}
           {temAlgumDado && (
             <div data-testid="nova-obra-resumo" style={{ background: '#fff', border: `1px solid ${LINE}`, borderRadius: 10, padding: '12px 14px', display: 'grid', gap: 6 }}>
-              <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.6, color: GOLD, fontWeight: 700 }}>Resumo da obra</div>
+              <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.6, color: GOLD, fontWeight: 700 }}>Resumo da obra</div>
               <div style={{ display: 'grid', gap: 4, fontSize: 13, color: ESP }}>
                 <div><span style={{ color: MUT }}>Cliente: </span>{cliente.trim() ? <>{cliente.trim()}{clienteId ? ' ✓' : ' (novo)'}</> : <span style={{ color: MUT }}>—</span>}</div>
                 <div><span style={{ color: MUT }}>Nome: </span>{nome.trim() || <span style={{ color: MUT }}>será gerado pelo endereço</span>}</div>
@@ -205,7 +205,7 @@ export default function NovaObraPage() {
               Cancelar
             </button>
           </div>
-          <div style={{ fontSize: 11, color: MUT }}>A obra nasce pronta: número automático, nome pelo endereço, cliente ligado ao cadastro, valor e prazo definidos e cockpit liberado. Orçamento e itens entram depois, no cockpit.</div>
+          <div style={{ fontSize: 12, color: MUT }}>A obra nasce pronta: número automático, nome pelo endereço, cliente ligado ao cadastro, valor e prazo definidos e cockpit liberado. Orçamento e itens entram depois, no cockpit.</div>
         </div>
       </div>
     </div>
