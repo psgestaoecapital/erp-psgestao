@@ -207,6 +207,7 @@ linha `build` do `package.json` — era a causa recorrente de conflito entre PRs
 `check-gates-por-pasta` quebra se alguém fizer). Rodar local: `npm run gates` (ou `npm run gates -- <trecho do nome>`).
 
 **Regras rápidas de tela NA PR (CEO 09/12 23:33):** a suíte `gates` roda só na `main` (informativa), mas o `build-pr` (que a fila exige) roda ANTES do `next build` as duas réguas de texto de tela — RD-95 (campo novo/alterado sem "?") e RD-100 (nome de terceiro visível) — comparando com a main do commit de merge; vermelho = a PR não publica (a #8333 deixou a main vermelha por isso). Gate: `scripts/gates/check-build-pr-regras-tela.ts`.
+**Gates AFETADOS NA PR (Eng. Chefe 11/12, main vermelha ~14 h pela #8620):** o `build-pr` também roda `rodar-gates.ts --afetados` — só os gates ESTÁTICOS (sem `child_process`) cujo texto cita um arquivo alterado pela PR, mais o gate que a própria PR alterou (teto 40; medido: 0–14 gates, segundos). Mudou um arquivo que um gate lê? Atualize o gate NA MESMA PR. Gate: `scripts/gates/check-build-pr-gates-afetados.ts`.
 **Onde os gates rodam (CEO 07/10 — custo da Vercel):** a Vercel builda só `next build` (`vercel.json` › `buildCommand`);
 os gates rodam no workflow `.github/workflows/gates.yml` (check **`gates`**, grátis no Actions) em toda PR e na `main`,
 e a fila de merge exige esse check verde. Gate continua sendo só checagem estática (sem rede, banco ou variável da Vercel).

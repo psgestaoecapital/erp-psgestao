@@ -475,8 +475,8 @@ function Inner() {
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', alignItems: 'flex-start' }}>
                 <div>
                   <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: 10, padding: '2px 7px', borderRadius: 999, background: it.prioridade === 'critica' || it.prioridade === 'alta' ? C.redBg : C.cream, color: it.prioridade === 'critica' || it.prioridade === 'alta' ? C.red : C.espM, fontWeight: 700 }}>{it.prioridade}</span>
-                    <span style={{ fontSize: 10.5, padding: '2px 7px', borderRadius: 999, background: C.cream, color: C.espM }}>{it.categoria || '—'}</span>
+                    <span style={{ fontSize: 11, padding: '2px 7px', borderRadius: 999, background: it.prioridade === 'critica' || it.prioridade === 'alta' ? C.redBg : C.cream, color: it.prioridade === 'critica' || it.prioridade === 'alta' ? C.red : C.espM, fontWeight: 700 }}>{it.prioridade}</span>
+                    <span style={{ fontSize: 11, padding: '2px 7px', borderRadius: 999, background: C.cream, color: C.espM }}>{it.categoria || '—'}</span>
                     <span style={{ fontSize: 12.5, fontWeight: 800, color: C.gold }}>#{it.numero}</span>
                     <b style={{ fontSize: 14.5 }}>{it.titulo || it.descricao.slice(0, 70)}</b>
                   </div>
@@ -504,16 +504,16 @@ function Inner() {
                   })()}
                 </div>
                 <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                  {it.origem_sugestao_id && <span title="desmembrado de outro chamado" style={{ fontSize: 10, padding: '2px 7px', borderRadius: 999, background: C.cream, color: C.espM, fontWeight: 700 }}>↳ desmembrado</span>}
-                  {it.ultimo_erro_comparacao === 'mesmo' && <span title="o erro reapareceu igual na última tentativa" style={{ fontSize: 10, padding: '2px 7px', borderRadius: 999, background: C.redBg, color: C.red, fontWeight: 700 }}>erro igual</span>}
-                  {it.ultimo_erro_comparacao === 'mudou' && <span title="o erro mudou entre tentativas" style={{ fontSize: 10, padding: '2px 7px', borderRadius: 999, background: C.greenBg, color: C.green, fontWeight: 700 }}>erro mudou</span>}
+                  {it.origem_sugestao_id && <span title="desmembrado de outro chamado" style={{ fontSize: 11, padding: '2px 7px', borderRadius: 999, background: C.cream, color: C.espM, fontWeight: 700 }}>↳ desmembrado</span>}
+                  {it.ultimo_erro_comparacao === 'mesmo' && <span title="o erro reapareceu igual na última tentativa" style={{ fontSize: 11, padding: '2px 7px', borderRadius: 999, background: C.redBg, color: C.red, fontWeight: 700 }}>erro igual</span>}
+                  {it.ultimo_erro_comparacao === 'mudou' && <span title="o erro mudou entre tentativas" style={{ fontSize: 11, padding: '2px 7px', borderRadius: 999, background: C.greenBg, color: C.green, fontWeight: 700 }}>erro mudou</span>}
                   {ehAdmin && est === 'precisa_mim' && <label style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}><input type="checkbox" aria-label={`Selecionar #${it.numero} para aprovar em lote`} checked={selLote.has(it.id)} onChange={() => alternarLote(it.id)} /><AjudaCampo chave="atendimento.aprovar_lote" rota={ROTA} /></label>}
                   {est === 'precisa_mim' && <span style={{ fontSize: 11, padding: '3px 9px', borderRadius: 999, background: C.amberBg, color: C.amber, border: '1px solid #F0DDB0', fontWeight: 800 }}>⏳ Precisa de mim</span>}
                   {est === 'sem_confirmacao' && <span style={{ fontSize: 11, padding: '3px 9px', borderRadius: 999, background: '#EAF0FA', color: C.blue, border: '1px solid #D2DEF2', fontWeight: 800 }}>📤 Sem confirmação</span>}
                   {est === 'em_curso' && <span style={{ fontSize: 11, padding: '3px 9px', borderRadius: 999, background: C.cream, color: C.espM, fontWeight: 800 }}>🔵 Em curso</span>}
                   {/* #6930 — a última mensagem é do autor: a bola está com o atendente (sem precisar abrir o chamado) */}
                   {est !== 'terminal' && autorAguarda.has(it.id) && <span data-testid={`autor-respondeu-${it.numero}`} title="O autor mandou uma mensagem nova — responda na conversa do chamado" style={{ fontSize: 11, padding: '3px 9px', borderRadius: 999, background: C.greenBg, color: C.green, border: '1px solid #BFE3C4', fontWeight: 800 }}>✉️ Autor respondeu</span>}
-                  <span title="status interno" style={{ fontSize: 10, padding: '2px 8px', borderRadius: 999, background: it.status === 'concluida' ? C.greenBg : it.status === 'recusada' ? C.redBg : '#EFEBE4', color: it.status === 'concluida' ? C.green : it.status === 'recusada' ? C.red : C.espL, fontWeight: 600 }}>{it.status.replaceAll('_', ' ')}</span>
+                  <span title="status interno" style={{ fontSize: 11, padding: '2px 8px', borderRadius: 999, background: it.status === 'concluida' ? C.greenBg : it.status === 'recusada' ? C.redBg : '#EFEBE4', color: it.status === 'concluida' ? C.green : it.status === 'recusada' ? C.red : C.espL, fontWeight: 600 }}>{it.status.replaceAll('_', ' ')}</span>
                 </div>
               </div>
 
@@ -521,7 +521,7 @@ function Inner() {
                   para você ler antes — nunca aprovar às cegas. */}
               {est === 'precisa_mim' && (
                 <div style={{ marginTop: 10, background: C.amberBg, border: '1px solid #F0DDB0', borderRadius: 10, padding: '10px 12px' }}>
-                  <div style={{ fontSize: 10.5, fontWeight: 800, color: C.amber, textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 5 }}>
+                  <div style={{ fontSize: 11, fontWeight: 800, color: C.amber, textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 5 }}>
                     Resposta redigida {it.resposta_origem === 'assistente' ? '(assistente/IA)' : it.redator_nome ? `(por ${it.redator_nome})` : ''} — esperando você
                   </div>
                   <div style={{ fontSize: 13, color: C.esp, whiteSpace: 'pre-wrap' }}>
@@ -604,7 +604,7 @@ function Inner() {
                     if (!temResposta) {
                       return (
                         <div style={{ fontSize: 12.5, marginTop: 10, background: C.cream, border: `1px dashed ${C.border}`, padding: '10px 12px', borderRadius: 8 }}>
-                          <div style={{ fontSize: 10.5, fontWeight: 700, color: C.espM, textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 4 }}>Resposta ao autor</div>
+                          <div style={{ fontSize: 11, fontWeight: 700, color: C.espM, textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 4 }}>Resposta ao autor</div>
                           <div style={{ color: C.espM }}>Nenhuma resposta escrita ainda. Escreva a resposta — depois o CEO (PS_ADMIN) aprova e ela chega ao autor. <b>Sem resposta escrita não há o que aprovar.</b></div>
                           {respostaAberta === it.id ? (
                             <RespostaInline
@@ -624,13 +624,13 @@ function Inner() {
                     }
                     return (
                       <div style={{ fontSize: 12.5, marginTop: 10, background: it.resposta_aprovada ? C.greenBg : C.amberBg, border: `1px solid ${it.resposta_aprovada ? '#BFE3C4' : '#F0DDB0'}`, padding: '8px 10px', borderRadius: 8 }}>
-                        <div style={{ fontSize: 10.5, fontWeight: 700, color: it.resposta_aprovada ? C.green : C.amber, textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 3 }}>
+                        <div style={{ fontSize: 11, fontWeight: 700, color: it.resposta_aprovada ? C.green : C.amber, textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 3 }}>
                           {it.resposta_aprovada ? '✓ Resposta enviada ao autor' : rascunhoNaoEnviado(it) ? RASCUNHO_NAO_ENVIADO : 'Resposta escrita — aguardando aprovação'}
                         </div>
                         <div style={{ color: C.esp }}>{it.resposta}</div>
                         {/* quem REDIGIU × quem APROVOU — o CEO precisa ver o que está aprovando e quem escreveu;
                             o texto chega ao autor como do aprovador, mas o registro guarda os dois (RD-51/RD-58). */}
-                        <div style={{ fontSize: 10.5, color: C.espM, marginTop: 6 }}>
+                        <div style={{ fontSize: 11, color: C.espM, marginTop: 6 }}>
                           Rascunho escrito {it.resposta_origem === 'assistente' ? <b>pelo assistente (IA)</b> : it.redator_nome ? <>por <b>{it.redator_nome}</b></> : 'manualmente'}
                           {it.resposta_aprovada && it.aprovador_nome ? <> · aprovado por <b>{it.aprovador_nome}</b></> : ''}
                         </div>
@@ -675,7 +675,7 @@ function Inner() {
 
                   {historico[it.id] && (
                     <div data-testid={`historico-${it.numero}`} style={{ marginTop: 10, background: C.cream, borderRadius: 8, padding: '8px 10px', fontSize: 12 }}>
-                      <div style={{ fontSize: 10.5, fontWeight: 700, color: C.espM, textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 4 }}>Histórico de atendimento</div>
+                      <div style={{ fontSize: 11, fontWeight: 700, color: C.espM, textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 4 }}>Histórico de atendimento</div>
                       {historico[it.id].length === 0 ? <div style={{ color: C.espM }}>Nenhuma troca de atendente ainda.</div> : historico[it.id].map((h, i) => (
                         <div key={i} style={{ color: C.esp }}>
                           {brDate(h.em)} · <b>{h.por}</b> {ACAO_HIST[h.acao] || h.acao}{h.de ? ` de ${h.de}` : ''}{h.para ? ` → ${h.para}` : ''}{h.motivo ? ` — "${h.motivo}"` : ''}{h.confirmacao_extra ? ' (confirmou: mexido há < 2 h)' : ''}{h.automatico ? ' (automático)' : ''}

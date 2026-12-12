@@ -179,7 +179,14 @@ export function GerarPedidoModal({ orcamentoId, rotaPedido, onClose, onGerado }:
           )}
           {aviso && <div role="status" style={{ marginTop: 10, fontSize: 12.5, color: VERDE }}>{aviso}</div>}
           {erro && <div role="alert" data-testid="gerar-pedido-erro" style={{ marginTop: 10, fontSize: 13, color: VERM }}>{erro}</div>}
-          <div style={{ fontSize: 11.5, color: TXM, marginTop: 12 }}>O pedido sai do orçamento como está salvo agora.</div>
+          {/* Caso real (construtora, Hub): o cliente costuma aprovar por fora (WhatsApp, telefone, visita).
+              Gerar o pedido NÃO manda nada ao cliente — é só no sistema. Deixa isso explícito para a pessoa
+              não achar que precisa "enviar a confirmação" ao cliente antes. */}
+          <div data-testid="gerar-pedido-sem-envio" style={{ fontSize: 12, color: TXM, marginTop: 12, lineHeight: 1.5 }}>
+            Use quando o cliente já aprovou (WhatsApp, telefone, e-mail ou presencialmente). Gerar o pedido
+            <strong> não envia nada ao cliente</strong> — é só aqui no sistema.
+          </div>
+          <div style={{ fontSize: 11.5, color: TXM, marginTop: 8 }}>O pedido sai do orçamento como está salvo agora.</div>
           <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap', alignItems: 'center' }}>
             <button type="button" data-testid="gerar-pedido-confirmar" onClick={() => void gerar()} disabled={gerando} style={btn(GO, true, gerando)}>{gerando ? 'Gerando…' : 'Gerar pedido'}</button>
             <AjudaCampo chave="projetos.pedido.gerar" rota={ROTA_AJUDA_PEDIDO} />
