@@ -805,8 +805,8 @@ export default function PautaPage() {
               {aberto.status === "aguardando" && <><dt className="text-[color:var(--ps-texto-suave)]">Aguardando</dt><dd>{textoAguardando(aberto.aguardando_de, aberto.aguardando_dias, motivos.find((m) => m.valor === aberto.aguardando_motivo)?.rotulo)}</dd></>}
               <dt className="text-[color:var(--ps-texto-suave)]">Tipo de peça</dt><dd>{aberto.servico ?? aberto.tipo ?? "—"}</dd>
               {/* tela 10 fatia 2 (req 3fb74697): classificar o job por Tipo de item (catálogo da agência) */}
-              <dt className="inline-flex items-center text-[color:var(--ps-texto-suave)]">Tipo de item<AjudaCampo chave="pm.pauta.job_tipo_item" /></dt>
-              <dd>
+              <dt className="text-[color:var(--ps-texto-suave)]">Tipo de item</dt>
+              <dd className="inline-flex items-center gap-1">
                 {tiposItem.length === 0 ? (
                   <span className="text-[color:var(--ps-texto-suave)]">Nenhum tipo cadastrado — crie em Configurações · Tipos de item.</span>
                 ) : (
@@ -821,6 +821,7 @@ export default function PautaPage() {
                     {tiposItem.map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}
                   </select>
                 )}
+                <AjudaCampo chave="pm.pauta.job_tipo_item" />
               </dd>
               <dt className="text-[color:var(--ps-texto-suave)]">Escopo</dt><dd>{seloEscopo(aberto) ?? "sem limite de ajustes"}</dd>
               {lista?.pode_ver_margem && <><dt className="text-[color:var(--ps-texto-suave)]">Valor · margem</dt><dd>{brl(aberto.valor_job)} · {brl(aberto.margem)}</dd></>}
