@@ -1725,6 +1725,12 @@ for n in $fila; do
       esac
       continue
     fi
+  fi
+  # Régua de versão vale para TODA PR com migration — inclusive a 2ª, 3ª… do LOTE de migrations (lote_mig_n > 0).
+  # Incidente 12/12 14:51 (main vermelha, deploy-migrations falhou 2×): a régua morava dentro do bloco "lote_mig_n = 0"
+  # e a #8496 entrou como "lote 2/6" com 20261214102445, versão já usada na main pela #8913 → duas migrations com a mesma
+  # versão (o db push pula a segunda em silêncio). Agora só a ESPERA pela main fica restrita à 1ª do lote; a régua roda sempre.
+  if [ "$com_migration" = 1 ] && [ "$corrige_deploy" = 0 ]; then
     # Régua de versão NA HORA do merge (incidente 08/10: #2239 entrou com 20261008140005 abaixo da 150005 já aplicada e o
     # `db push` recusou — deploy vermelho por horas). Recalcula a última migration da main agora (não usa o check antigo
     # da PR). Com o deploy-migrations verde (estado_main livre), a última da main = a última aplicada em produção.
