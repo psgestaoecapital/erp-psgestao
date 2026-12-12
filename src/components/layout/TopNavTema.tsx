@@ -2,8 +2,8 @@
 // Seletor de cores do topo (UP-B1, CEO 07/12 · estilo ultra premium, CEO 12/12/2026 08:07). Um toque no ícone abre
 // as 3 escolhas do estilo — cor da BARRA LATERAL, tom do OURO e PALETA INTERNA — com a PRÉVIA da tela na hora (fundo
 // branco, contornos ouro, item ativo marcado e sublista aberta com linha de ouro). Aplica AO VIVO e salva na MESMA
-// preferência do usuário (erp_usuario_preferencia.cores.estilo, RLS do próprio usuário). Padrão da casa: Verde inglês ·
-// Ouro velho · Grafite e ouro. "Mais opções" leva à tela Aparência (fundo, contraste, gráficos). Semáforo e marca fixos.
+// preferência do usuário (erp_usuario_preferencia.cores.estilo, RLS do próprio usuário). Padrão da casa (CEO 12/12 08:29):
+// Verde petróleo · Mel · Pastel premium. "Mais opções" leva à tela Aparência (fundo, contraste, gráficos). Semáforo e marca fixos.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { Palette, Check, RotateCcw } from 'lucide-react'
