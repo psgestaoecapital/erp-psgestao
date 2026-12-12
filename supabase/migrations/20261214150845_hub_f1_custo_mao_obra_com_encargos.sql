@@ -80,3 +80,8 @@ BEGIN
     'custo_epi', v_epi, 'custo_ferramentas', v_ferr);
 END;
 $function$;
+
+-- Posture preservada (authenticated + service_role; nunca anon/public). CREATE OR REPLACE mantém os grants,
+-- mas a régua check-fn-guards exige o REVOKE/GRANT explícito na migration nova.
+REVOKE ALL ON FUNCTION public.fn_projetos_recalcular_custo_servico(uuid) FROM anon, public;
+GRANT EXECUTE ON FUNCTION public.fn_projetos_recalcular_custo_servico(uuid) TO authenticated, service_role;
