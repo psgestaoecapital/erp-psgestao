@@ -66,6 +66,18 @@ interface EmpresaRow {
   inscricao_municipal: string | null
 }
 
+// RD-107 · Res. CGSN 198/2026 (novo MEI 2027): o limite do MEI é PARÂMETRO por ano no banco
+// (fn_mei_limite_ano), nunca número cravado. Valor não confirmado vem com a_confirmar=true e é
+// exibido como "(a confirmar)" — não induz o cliente a erro.
+interface MeiLimite {
+  ano: number
+  limite_anual?: number | null
+  limite_mensal_proporcional?: number | null
+  max_empregados?: number | null
+  a_confirmar?: boolean | null
+  base_legal?: string | null
+}
+
 interface FiscalState {
   loading: boolean
   companyId: string | null
@@ -77,7 +89,15 @@ interface FiscalState {
   // vazias por RLS (não dá pra distinguir de "empresa nova"); o sinal confiável é fn_fiscal_config_checklist
   // devolvendo {ok:false}. Quando true, mostramos a mensagem de acesso no lugar dos cards.
   semAcesso: boolean
+  // RD-107 · limite do MEI do ano atual e do próximo (fn_mei_limite_ano); só usado quando a empresa é MEI.
+  meiAtual?: MeiLimite | null
+  meiProx?: MeiLimite | null
 }
+
+const fmtBRL = (v: number | null | undefined) =>
+  v == null
+    ? '—'
+    : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
 
 function resolveSelectedCompanyId(): { kind: 'ok'; id: string } | { kind: 'erro'; mensagem: string } {
   if (typeof window === 'undefined') return { kind: 'erro', mensagem: 'Carregando…' }
@@ -208,6 +228,28 @@ function buildChecklist(state: FiscalState): ChecklistItem[] {
         critico: true,
       },
     )
+    // RD-107 · Res. CGSN 198/2026: só para o MEI (opção 2). Mostra o teto anual vigente e, quando o teto
+    // do próximo ano mudar, avisa do novo limite (a confirmar enquanto não promulgado) para o cliente não
+    // ultrapassar o SIMEI por desinformação. Parâmetro lido do banco (fn_mei_limite_ano), nunca cravado.
+    if (cfg?.opcao_simples_nacional === 2) {
+      const mAtual = state.meiAtual
+      const mProx = state.meiProx
+      const sufA = mAtual?.a_confirmar ? ' (a confirmar)' : ''
+      const trocou = mProx?.limite_anual != null && mProx.limite_anual !== mAtual?.limite_anual
+      const sufP = mProx?.a_confirmar ? ' (a confirmar)' : ''
+      items.push({
+        label: 'Limite anual do MEI',
+        ok: mAtual?.limite_anual != null,
+        detalhe:
+          mAtual?.limite_anual != null
+            ? `${mAtual.ano}: ${fmtBRL(mAtual.limite_anual)}${sufA}` +
+              (trocou && mProx
+                ? ` · ${mProx.ano}: ${fmtBRL(mProx.limite_anual)}${sufP} — novo teto, até ${mProx.max_empregados ?? 2} empregados (Res. CGSN 198/2026)`
+                : '')
+            : 'Limite do MEI não parametrizado para o ano — avise o suporte',
+        critico: false,
+      })
+    }
   } else if (cfg?.opcao_simples_nacional === 1) {
     // Não optante (Lucro Presumido/Real): itens exclusivos do Simples não se aplicam (neutro, não pendência).
     items.push(
@@ -259,7 +301,8 @@ export default function FiscalConfigClient() {
       // fn_fiscal_config_checklist devolve {ok:false} quando o usuário não pertence à empresa — é o
       // único sinal que distingue "sem vínculo" de "empresa ainda não configurada" (as tabelas voltam
       // vazias por RLS nos dois casos). Falha da RPC não bloqueia a tela (semAcesso só vira true no ok:false).
-      const [certRes, cfgRes, empRes, chkRes] = await Promise.all([
+      const anoAtual = new Date().getFullYear()
+      const [certRes, cfgRes, empRes, chkRes, meiAtualRes, meiProxRes] = await Promise.all([
         supabase
           .from('erp_certificados_a1')
           .select(
@@ -287,6 +330,9 @@ export default function FiscalConfigClient() {
           .eq('id', sel.id)
           .maybeSingle(),
         supabase.rpc('fn_fiscal_config_checklist', { p_company_id: sel.id }),
+        // RD-107 · parâmetro do limite do MEI (global por ano), lido como o usuário logado.
+        supabase.rpc('fn_mei_limite_ano', { p_ano: anoAtual }),
+        supabase.rpc('fn_mei_limite_ano', { p_ano: anoAtual + 1 }),
       ])
 
       if (certRes.error) throw certRes.error
@@ -306,6 +352,8 @@ export default function FiscalConfigClient() {
         empresa: (empRes.data as EmpresaRow | null) ?? null,
         erro: null,
         semAcesso,
+        meiAtual: (meiAtualRes.data as MeiLimite | null) ?? null,
+        meiProx: (meiProxRes.data as MeiLimite | null) ?? null,
       })
     } catch (err) {
       const mensagem = err instanceof Error ? err.message : 'Erro ao carregar configuração'
