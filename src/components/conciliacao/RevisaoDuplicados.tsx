@@ -19,6 +19,7 @@ interface MovRevisar {
   natureza: string
   descricao: string | null
   status: string
+  motivo_status: string | null
 }
 interface DobroRow {
   grupo_chave: string
@@ -55,7 +56,7 @@ export default function RevisaoDuplicados({
     if (!companyId) return
     let q = supabase
       .from('conciliacao_movimento')
-      .select('id,data_transacao,valor,natureza,descricao,status,lote_id')
+      .select('id,data_transacao,valor,natureza,descricao,status,motivo_status,lote_id')
       .eq('company_id', companyId)
       .in('status', ['possivel_duplicado', 'agendado'])
       .order('data_transacao', { ascending: true })
@@ -127,6 +128,18 @@ export default function RevisaoDuplicados({
               <span style={{ fontSize: 13, color: '#3D2314', flex: '1 1 220px', minWidth: 0 }}>
                 <strong>{ddmm(m.data_transacao)}</strong> · {brl(Number(m.valor))} · {m.natureza === 'credito' ? 'entrada' : 'saída'}
                 <br /><span style={{ color: 'rgba(61,35,20,0.7)', wordBreak: 'break-word' }}>{m.descricao ?? '(sem descrição)'}</span>
+                {m.motivo_status === 'natureza_divergente' && (
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 4, color: 'var(--ps-amarelo, #8A6400)', fontSize: 'var(--ps-fs-xs, 12px)', marginTop: 2 }}>
+                    Mesmo texto, mas entrada e saída trocadas
+                    <AjudaCampo chave="conciliacao.possivel_duplicado_natureza" />
+                  </span>
+                )}
+                {m.motivo_status === 'codigo_banco_diferente' && (
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 4, color: 'var(--ps-amarelo, #8A6400)', fontSize: 'var(--ps-fs-xs, 12px)', marginTop: 2 }}>
+                    Igual a outro lançamento, mas com código do banco diferente
+                    <AjudaCampo chave="conciliacao.possivel_duplicado_codigo" />
+                  </span>
+                )}
               </span>
               <button type="button" disabled={busyId === m.id} onClick={() => resolver(m.id, 'mesmo')}
                 style={{ background: '#8A6400', color: '#fff', border: 0, borderRadius: 6, padding: '7px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer', minHeight: 36 }}>
