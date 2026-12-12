@@ -340,7 +340,7 @@ export default function EngenhariaPage() {
               <option value="">— selecione (crie em Projetos › Propostas) —</option>
               {orcamentos.map((o) => <option key={o.id} value={o.id}>{o.numero ?? o.id.slice(0, 8)} · {o.cliente_nome ?? 'sem cliente'} · {o.status}</option>)}
             </select>
-            {semOrcamentos && <p className="text-[11px] mt-1" style={{ color: ESP60 }} data-testid="engenharia-sem-orcamento">Nenhum orçamento aberto nesta empresa. Crie um em <a href="/dashboard/projetos/propostas" className="underline" style={{ color: GOLD }}>Propostas</a> para o take-off ter onde lançar os itens.</p>}
+            {semOrcamentos && <p className="text-[12px] mt-1" style={{ color: ESP60 }} data-testid="engenharia-sem-orcamento">Nenhum orçamento aberto nesta empresa. Crie um em <a href="/dashboard/projetos/propostas" className="underline" style={{ color: GOLD }}>Propostas</a> para o take-off ter onde lançar os itens.</p>}
           </div>
           <div data-ajuda="1">
             <label className="block text-xs font-medium mb-1" style={{ color: ESP }}><span className="inline-flex items-center gap-1">Take-off <AjudaCampo chave="projetos.engenharia.takeoff" rota="/dashboard/projetos/engenharia" /></span></label>
@@ -575,12 +575,12 @@ function AmbienteModal({ onFechar, onSalvar, busy }: {
   const areaCalc = lNum != null && cNum != null ? lNum * cNum : null
   const perimCalc = lNum != null && cNum != null ? 2 * (lNum + cNum) : null
   const inp = 'w-full rounded-xl border border-[#E7DECF] bg-white p-2 text-sm text-[#3D2314]'
-  const lbl = 'block text-[11px] font-medium mb-1'
+  const lbl = 'block text-[12px] font-medium mb-1'
   return (
     <div onClick={onFechar} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
       <div onClick={(e) => e.stopPropagation()} className="bg-[#FAF7F2] rounded-2xl border border-[#E7DECF] w-full max-w-md p-5" style={{ boxShadow: '0 16px 48px rgba(0,0,0,0.25)' }}>
         <h3 className="text-lg font-semibold text-[#3D2314] mb-1">Adicionar ambiente</h3>
-        <p className="text-[11px] mb-4" style={{ color: ESP60 }}>Informe a área direto, ou largura × comprimento que a gente calcula.</p>
+        <p className="text-[12px] mb-4" style={{ color: ESP60 }}>Informe a área direto, ou largura × comprimento que a gente calcula.</p>
         <div className="mb-3" data-ajuda="1">
           <label className={lbl} style={{ color: ESP60 }}><span className="inline-flex items-center gap-1">Nome do ambiente * <AjudaCampo chave="projetos.engenharia.m_nome" rota="/dashboard/projetos/engenharia" /></span></label>
           <input autoFocus className={inp} value={nome} onChange={(e) => setNome(e.target.value)} placeholder='ex: "Sala 01", "Banheiro"' />
@@ -593,7 +593,7 @@ function AmbienteModal({ onFechar, onSalvar, busy }: {
           <div className="col-span-2" data-ajuda="1"><label className={lbl} style={{ color: ESP60 }}><span className="inline-flex items-center gap-1">Perímetro (ml) <AjudaCampo chave="projetos.engenharia.m_perimetro" rota="/dashboard/projetos/engenharia" /></span></label><input className={inp + ' text-right'} inputMode="decimal" value={perimetro} onChange={(e) => setPerimetro(e.target.value)} placeholder={perimCalc != null ? perimCalc.toFixed(2) : '0,00'} /></div>
         </div>
         {areaCalc != null && !areaM2.trim() && (
-          <div className="text-[11px] mb-3" style={{ color: '#7A5A0B' }}>Área calculada: <b>{areaCalc.toFixed(2)} m²</b> · Perímetro: <b>{perimCalc?.toFixed(2)} ml</b> (L×C)</div>
+          <div className="text-[12px] mb-3" style={{ color: '#7A5A0B' }}>Área calculada: <b>{areaCalc.toFixed(2)} m²</b> · Perímetro: <b>{perimCalc?.toFixed(2)} ml</b> (L×C)</div>
         )}
         <div className="flex justify-end gap-2 mt-2">
           <button onClick={onFechar} disabled={busy} className="px-4 py-2 rounded-xl text-sm border border-[#E7DECF] text-[#3D2314]">Cancelar</button>
