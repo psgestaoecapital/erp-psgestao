@@ -1,3 +1,10 @@
+-- conserto-main (RD-109 · Eng. Chefe 12/12 20:32Z): o deploy-migrations falhou AQUI com
+-- ERROR: relation "ehs_aso" does not exist — a tabela ehs_aso nasce na #8987 (EHS-2 fatia 1), que ainda não
+-- publicou; a #9000 entrou antes dela. Este arquivo NUNCA rodou no banco (a transação do push desfez tudo), então
+-- o conserto é aqui mesmo: a função é criada sem validar o corpo agora (o tipo ehs_aso%ROWTYPE só é resolvido
+-- quando ela for chamada, e a #8987 publica em seguida). Nenhuma lógica da função muda.
+SET check_function_bodies = off;
+
 -- PS EHS · M15 eSocial SST — EHS-3 fatia 1: pré-validação do S-2220 (ANTES de enfileirar no motor de eventos)
 --
 -- O S-2220 (monitoramento da saúde do trabalhador) só é aceito com qualificação cadastral e ASO completos.
@@ -111,3 +118,5 @@ END $function$;
 
 REVOKE ALL ON FUNCTION public.fn_ehs_esocial_sst_prevalidar(uuid) FROM anon, PUBLIC;
 GRANT EXECUTE ON FUNCTION public.fn_ehs_esocial_sst_prevalidar(uuid) TO authenticated;
+
+RESET check_function_bodies;
