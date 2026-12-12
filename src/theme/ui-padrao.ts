@@ -15,6 +15,8 @@ export type UiPadraoTokens = {
     texto: string
     texto_suave: string
     estrutura: string
+    estrutura_texto: string // texto sobre a estrutura (sidebar/lateral) — --ps-estrutura-texto
+    estrutura_hover: string // hover dos itens da estrutura — --ps-estrutura-hover
     destaque: string
     icone: string
     graficos: string[] // 8 séries
@@ -40,10 +42,14 @@ export const UI_PADRAO_DEFAULT: UiPadraoTokens = {
     borda: '#ECE7E1',
     texto: '#2A1E16',
     texto_suave: '#6B5D50',
-    estrutura: '#3D2314',
+    estrutura: '#14532D',
+    estrutura_texto: '#F0FDF4',
+    estrutura_hover: '#166534',
     destaque: '#C8941A',
     icone: '#C8941A',
-    graficos: ['#5A3A24', '#C8941A', '#8B6914', '#A8865A', '#6B5D50', '#3D2314', '#B0916A', '#9A8F80'],
+    // UP-A1 (CEO 07/12): paleta default premium com o VERDE PS na 1ª série (antes era marrom). 8 cores de marca,
+    // todas com contraste AA sobre #FFFFFF e diferença visível entre vizinhas (hues alternados). Semáforo NÃO entra aqui.
+    graficos: ['#14532D', '#C8941A', '#4A6FA5', '#A65A3C', '#4F7A68', '#6B5B73', '#8B6914', '#5A3A24'],
     // RD-106 (Eng. Chefe 30/11): azul informativo + 6 séries categóricas. Valores CLAROS, contraste AA sobre #FFFFFF
     // (a superfície real do --ps). Paleta escura fica registrada na migration (cores.serie_escuro) para quando a
     // superfície --ps trocar com o modo. Espelha o seed v2 (migration 20261203130045).
@@ -53,7 +59,9 @@ export const UI_PADRAO_DEFAULT: UiPadraoTokens = {
   semaforo: { verde: '#34D399', amarelo: '#FBBF24', vermelho: '#F87171' },
   fontes: { titulo: 'Plus Jakarta Sans', texto: 'Plus Jakarta Sans', tamanhos: { xs: 12, sm: 14, base: 16, lg: 20, xl: 28 } },
   espacamento: [4, 8, 12, 16, 24, 32],
-  larguras: { pagina_max: 1440, formulario_max: 720, margem_lateral: 32, margem_lateral_celular: 16 },
+  // UP-C1 (RD-106 · Eng. Chefe 07/12): página fluida 100% com TETO de 2400px (acima centraliza), em vez de 1440px fixo
+  // (faixas brancas em monitores largos). Espelha o seed ui_padrao_tela v3 (migration 20261209074045).
+  larguras: { pagina_max: 2400, formulario_max: 720, margem_lateral: 32, margem_lateral_celular: 16 },
   raios: { campo: 8, botao: 8, cartao: 12 },
   sombra: '0 1px 3px rgba(42,30,22,0.08), 0 1px 2px rgba(42,30,22,0.04)',
   icones: { biblioteca: 'lucide', tamanho: 18, traco: 1.75 },
@@ -116,6 +124,8 @@ export function aplicarPadraoUi(parcial?: UiPadraoOverride | null): void {
   s('--ps-texto', t.cores.texto)
   s('--ps-texto-suave', t.cores.texto_suave)
   s('--ps-estrutura', t.cores.estrutura)
+  s('--ps-estrutura-texto', t.cores.estrutura_texto)
+  s('--ps-estrutura-hover', t.cores.estrutura_hover)
   s('--ps-destaque', t.cores.destaque)
   s('--ps-icone', t.cores.icone)
   t.cores.graficos.forEach((cor, i) => s(`--ps-grafico-${i + 1}`, cor))
@@ -171,7 +181,7 @@ export function sanitizarCoresUsuario(raw: unknown): Partial<UiPadraoTokens['cor
   if (!raw || typeof raw !== 'object') return null
   const src = raw as Record<string, unknown>
   const out: Partial<UiPadraoTokens['cores']> = {}
-  for (const k of ['fundo', 'superficie', 'icone', 'destaque', 'texto', 'texto_suave', 'borda', 'estrutura'] as const) {
+  for (const k of ['fundo', 'superficie', 'icone', 'destaque', 'texto', 'texto_suave', 'borda', 'estrutura', 'estrutura_texto', 'estrutura_hover'] as const) {
     if (ehHex(src[k])) out[k] = (src[k] as string).trim()
   }
   if (Array.isArray(src.graficos)) {

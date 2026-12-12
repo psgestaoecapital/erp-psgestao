@@ -7,6 +7,7 @@ import { CampoDecimal } from '@/components/comum/CampoDecimal'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import SeletorUsuario from '@/components/crm/SeletorUsuario'
 import AnexosCard, { type AnexosCardHandle } from '@/components/crm/AnexosCard'
+import GpsObraBotao, { type PosicaoGps } from '@/components/crm/GpsObraBotao'
 import { telefoneDoCliente, tituloOportunidade, erroOportunidade } from '@/lib/crm/oportunidadeCliente'
 
 // FIX 2 · caixa alta nos campos de texto (título/endereço/cidade/bairro). Não toca e-mail/CEP/números/responsável.
@@ -80,6 +81,23 @@ export default function OportunidadeFormModal({ companyId, initial, onClose, onS
   const [aviso, setAviso] = useState<string | null>(null)
   const [confirmar, setConfirmar] = useState(false)
   const isEdit = !!initial?.id
+  // CEO 11/12 (Tryo) · GPS da obra já na oportunidade. Só vai no salvar se a pessoa capturou/limpou (gpsMudou):
+  // assim, salvar sem mexer no GPS nunca apaga a posição gravada nem depende das colunas novas.
+  const [gps, setGps] = useState<PosicaoGps | null>(null)
+  const [gpsMudou, setGpsMudou] = useState(false)
+  useEffect(() => {
+    if (!initial?.id) return
+    let vivo = true
+    void (async () => {
+      const { data } = await supabase.from('erp_crm_oportunidade')
+        .select('obra_latitude, obra_longitude, obra_localizacao_precisao_m').eq('id', initial.id as string).maybeSingle()
+      const d = data as { obra_latitude: number | null; obra_longitude: number | null; obra_localizacao_precisao_m: number | null } | null
+      if (vivo && d && d.obra_latitude != null && d.obra_longitude != null) {
+        setGps({ lat: Number(d.obra_latitude), lng: Number(d.obra_longitude), prec: d.obra_localizacao_precisao_m != null ? Number(d.obra_localizacao_precisao_m) : null })
+      }
+    })()
+    return () => { vivo = false }
+  }, [initial?.id])
   // Tryo #266 · anexos (fotos, PDF, DWG) já na criação: ficam em espera e são presos à oportunidade no CRIAR
   const anexosRef = useRef<AnexosCardHandle>(null)
   const fechar = () => { if (!isEdit) void anexosRef.current?.limpar(); onClose() }
@@ -322,6 +340,12 @@ export default function OportunidadeFormModal({ companyId, initial, onClose, onS
       data_prevista_fechamento: form.data_prevista_fechamento,
       probabilidade: form.probabilidade,
       observacoes: form.observacoes,
+      ...(gpsMudou ? {
+        obra_latitude: gps?.lat ?? null,
+        obra_longitude: gps?.lng ?? null,
+        obra_localizacao_precisao_m: gps?.prec ?? null,
+        obra_localizacao_em: gps ? new Date().toISOString() : null,
+      } : {}),
     }
     if (isEdit && initial?.id) {
       const { error } = await supabase.from('erp_crm_oportunidade').update(payload).eq('id', initial.id)
@@ -597,6 +621,12 @@ export default function OportunidadeFormModal({ companyId, initial, onClose, onS
             style={{ ...inp, resize: 'vertical' }}
           />
         </label>
+
+        {/* CEO 11/12 (Tryo) · na visita: GPS da obra junto com as fotos (Tirar foto / Fotos da galeria) */}
+        <div style={{ marginTop: 12 }} data-testid="oport-gps">
+          <GpsObraBotao valor={gps} aoMudar={(v) => { setGps(v); setGpsMudou(true) }}
+            ajudaChave="projetos.oportunidade.form.gps" rota="/dashboard/projetos/oportunidades" />
+        </div>
 
         {/* Tryo #266 · anexos: fotos, PDF, DWG (planta) e links */}
         <div style={{ marginTop: 12 }} data-testid="oport-anexos">

@@ -20,7 +20,7 @@ import { PaginaPremium } from "@/components/comum/PaginaPremium";
 import { FaixaKpi } from "@/components/comum/FaixaKpi";
 import { TabelaPremium, type ColunaTabela } from "@/components/comum/TabelaPremium";
 import { EstadoVazio } from "@/components/comum/EstadosTela";
-import { CAMPOS, MOTIVO_TEXTO, adivinharMapa, ehCsv, selecionar, textoCsv, type CampoSiga, type Motivo } from "@/lib/pm/importSiga";
+import { CAMPOS, MOTIVO_TEXTO, adivinharMapa, colunaBriefing, ehCsv, linhasCompletarBriefing, selecionar, textoCsv, type CampoSiga, type Motivo } from "@/lib/pm/importSiga";
 
 type Conferencia = { ok: boolean; erro?: string; mensagem?: string; total: number; novos: number; ja_existem: number; gravados: number;
   clientes_nao_encontrados: string[] | null; responsaveis_nao_encontrados: string[] | null; pecas_nao_encontradas: string[] | null;
@@ -54,7 +54,11 @@ type SugestaoResp = { responsavel_id: string; nome: string; score: number };
 type MatchResp = { nome: string | null; ambiguo: boolean };
 type LigacaoResp = { nome: string; via: ViaLigacao; match: MatchResp | null; sugestoes: SugestaoResp[] };
 type ImportacaoHist = { id: string; importado_em: string; total: number; novos: number; ja_existem: number; gravados: number;
-  n_clientes_nao_encontrados: number; n_responsaveis_nao_encontrados: number; importado_por_nome: string | null };
+  n_clientes_nao_encontrados: number; n_responsaveis_nao_encontrados: number; importado_por_nome: string | null;
+  modo?: "importar" | "completar_briefing"; briefings_preenchidos?: number };
+// chamado #14617 · modo "Completar jobs já importados": prévia/gravação de fn_pm_siga_completar_briefing.
+type ConfCompletar = { ok: boolean; erro?: string; mensagem?: string; gravou: boolean; linhas_com_briefing: number; vao_ganhar: number;
+  ja_tem_briefing: number; sem_job: number; gravados: number; exemplos: { numero: string; titulo: string | null; briefing: string }[] };
 
 // Status pela cor do semáforo fixo (RD-106): nunca cor de marca. Fundo = mistura leve com a superfície; texto = mistura
 // com o texto para contraste legível. Zero hex cravado.
@@ -92,6 +96,9 @@ export default function ImportarSigaPage() {
   const [escolhas, setEscolhas] = useState<Record<string, EscolhaCliente>>({});
   const [criando, setCriando] = useState(false);
   const [criadosMsg, setCriadosMsg] = useState<string | null>(null);
+  // chamado #14617: importar jobs novos × completar o briefing dos jobs que já existem (casa pelo número)
+  const [modo, setModo] = useState<"importar" | "completar">("importar");
+  const [confComp, setConfComp] = useState<ConfCompletar | null>(null);
 
   const carregarHistorico = useCallback(async () => {
     if (!empresa) { setHistorico([]); return; }
@@ -147,7 +154,7 @@ export default function ImportarSigaPage() {
   }
 
   async function ler(f: File) {
-    setErro(null); setConf(null); setFeito(null); setLigacoes(null); setResps(null); setEscolhas({}); setCriadosMsg(null);
+    setErro(null); setConf(null); setFeito(null); setLigacoes(null); setResps(null); setEscolhas({}); setCriadosMsg(null); setConfComp(null);
     try {
       // CSV: texto com acentos certos e datas sem conversão (lidas por dataSiga, dd/mm/aaaa); Excel: como está
       const wb = ehCsv(f.name, f.type)
@@ -169,6 +176,9 @@ export default function ImportarSigaPage() {
     return r;
   }, [sel]);
   const faltaObrigatorio = CAMPOS.filter((c) => c.obrigatorio && mapa[c.id] == null);
+  // chamado #14617: qual coluna virou o briefing (a prévia mostra) e, no modo completar, só número + briefing
+  const colBriefing = colunaBriefing(cab, mapa);
+  const comp = useMemo(() => (modo === "completar" && linhas.length ? linhasCompletarBriefing(linhas, mapa) : null), [modo, linhas, mapa]);
 
   // Nomes de cliente distintos dos jobs que entram (sem repetir, preservando o texto do sistema anterior).
   const clientesDistintos = useMemo(() => {
@@ -293,6 +303,19 @@ export default function ImportarSigaPage() {
     if (gravar) { setFeito(r.gravados); void carregarHistorico(); }
   }
 
+  // chamado #14617 · completar o briefing dos jobs já importados: prévia (p_gravar=false) e, depois, gravar. O banco só
+  // preenche o briefing VAZIO (nunca troca texto existente) e registra quem/quando no job e no histórico.
+  async function completar(gravar: boolean) {
+    if (!empresa || !comp?.linhas.length) return;
+    setOcupado(true); setErro(null);
+    const { data, error } = await supabase.rpc("fn_pm_siga_completar_briefing", { p_company_id: empresa, p_linhas: comp.linhas, p_gravar: gravar });
+    setOcupado(false);
+    const r = data as ConfCompletar | null;
+    if (error || !r?.ok) { setErro(r?.mensagem || (r?.erro ? codigoAmigavel(r.erro, "Não foi possível conferir os briefings.") : erroAmigavel(error, "Não foi possível conferir os briefings."))); return; }
+    setConfComp(r);
+    if (gravar) void carregarHistorico();
+  }
+
   if (!empresa) {
     return (
       <PaginaPremium titulo="Importar jobs do sistema anterior" subtitulo="Traga os jobs da sua agência do sistema anterior, com prévia antes de gravar.">
@@ -304,6 +327,7 @@ export default function ImportarSigaPage() {
   const colsHistorico: ColunaTabela<ImportacaoHist>[] = [
     { chave: "quando", titulo: "Quando", ajudaChave: "pm.importacao.historico", render: (h) => dataHoraBR(h.importado_em) },
     { chave: "quem", titulo: "Quem", render: (h) => h.importado_por_nome ?? "—" },
+    { chave: "modo", titulo: "O que fez", render: (h) => h.modo === "completar_briefing" ? `Completou ${h.briefings_preenchidos ?? 0} briefing(s)` : "Importou jobs" },
     { chave: "total", titulo: "Linhas", alinhar: "fim", render: (h) => h.total },
     { chave: "novos", titulo: "Novos", alinhar: "fim", render: (h) => h.novos },
     { chave: "ja_existem", titulo: "Já existiam", alinhar: "fim", render: (h) => <span style={{ color: "var(--ps-texto-suave)" }}>{h.ja_existem}</span> },
@@ -381,6 +405,17 @@ export default function ImportarSigaPage() {
               <input type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void ler(f); }} data-testid="siga-arquivo" />
             </label>
             <p className="mt-1 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Não tem exportação do sistema anterior? Baixe a planilha padrão, preencha e envie aqui mesmo.</p>
+            {/* chamado #14617: a mesma planilha serve para trazer jobs novos OU para completar o briefing que faltou */}
+            <div className="mt-3" role="radiogroup" aria-label="O que fazer com a planilha" data-testid="siga-modo">
+              <span className="mb-1 flex items-center text-[length:var(--ps-fs-xs)] font-semibold">O que fazer com a planilha<AjudaCampo chave="pm.importacao.modo" /></span>
+              <div className="flex flex-wrap gap-2">
+                {([["importar", "Importar jobs novos"], ["completar", "Completar jobs já importados (só o briefing vazio)"]] as const).map(([v, r]) => (
+                  <label key={v} data-ajuda="pm.importacao.modo" className={`inline-flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-[length:var(--ps-fs-sm)] ${modo === v ? "border-[color:var(--ps-destaque)] font-medium" : "border-[color:var(--ps-borda)]"}`}>
+                    <input type="radio" name="siga-modo" value={v} checked={modo === v} onChange={() => { setModo(v); setConfComp(null); setErro(null); }} data-testid={`siga-modo-${v}`} /> {r}
+                  </label>
+                ))}
+              </div>
+            </div>
           </div>
         </section>
 
@@ -400,10 +435,19 @@ export default function ImportarSigaPage() {
               ))}
             </div>
             {!!faltaObrigatorio.length && <div className="mt-2 text-[length:var(--ps-fs-xs)]" style={{ color: TX_VERMELHO }}>Escolha a coluna de: {faltaObrigatorio.map((c) => c.rotulo).join(", ")}.</div>}
+            {/* chamado #14617: deixa claro qual coluna virou o briefing — sem ela, o job entra sem briefing */}
+            <div className="mt-2 flex items-start gap-1.5 rounded-xl px-3 py-2 text-[length:var(--ps-fs-xs)]" data-testid="siga-coluna-briefing"
+              style={colBriefing ? { background: BG_VERDE, color: TX_VERDE } : { background: BG_AMBAR, color: TX_AMBAR }}>
+              {colBriefing ? <CheckCircle2 size={14} className="mt-0.5 shrink-0" /> : <AlertTriangle size={14} className="mt-0.5 shrink-0" />}
+              <span className="flex-1">{colBriefing
+                ? <>O briefing do job vem da coluna <b>“{colBriefing}”</b>.</>
+                : <>Nenhuma coluna virou o briefing. Escolha em <b>Briefing / descrição</b> acima — sem ela, o job entra sem briefing e o designer não sabe o que fazer. Se a planilha não tem essa coluna, exporte de novo a pauta incluindo o briefing.</>}</span>
+              <AjudaCampo chave="pm.importacao.coluna_briefing" />
+            </div>
           </section>
         )}
 
-        {sel && !faltaObrigatorio.length && mapa.cliente != null && !!clientesDistintos.length && (
+        {modo === "importar" && sel && !faltaObrigatorio.length && mapa.cliente != null && !!clientesDistintos.length && (
           <section className={card} data-testid="siga-ligar-clientes">
             <div className="mb-2 flex items-center justify-between gap-2">
               <span className="flex items-center text-[length:var(--ps-fs-xs)] font-semibold"><Users size={13} className="mr-1.5 text-[color:var(--ps-destaque)]" />Ligar clientes do sistema anterior<AjudaCampo chave="pm.importacao.clientes" /></span>
@@ -494,7 +538,7 @@ export default function ImportarSigaPage() {
           </section>
         )}
 
-        {sel && !faltaObrigatorio.length && mapa.responsavel != null && !!responsaveisDistintos.length && (
+        {modo === "importar" && sel && !faltaObrigatorio.length && mapa.responsavel != null && !!responsaveisDistintos.length && (
           <section className={card} data-testid="siga-quem-e-quem">
             <div className="mb-2 flex items-center justify-between gap-2">
               <span className="flex items-center text-[length:var(--ps-fs-xs)] font-semibold"><UserCheck size={13} className="mr-1.5 text-[color:var(--ps-destaque)]" />Quem é quem (responsáveis)<AjudaCampo chave="pm.importacao.responsaveis" /></span>
@@ -547,10 +591,60 @@ export default function ImportarSigaPage() {
           </section>
         )}
 
-        {sel && !faltaObrigatorio.length && (
+        {modo === "completar" && !!cab.length && (
+          <section className={card} data-testid="siga-completar">
+            <div className="mb-2 flex items-center text-[length:var(--ps-fs-xs)] font-semibold">3 · Completar o briefing dos jobs que já existem<AjudaCampo chave="pm.importacao.completar" /></div>
+            {mapa.numero == null || mapa.briefing == null ? (
+              <p className="text-[length:var(--ps-fs-xs)]" style={{ color: TX_VERMELHO }}>Escolha no passo 2 a coluna do <b>Número do job</b> e a do <b>Briefing / descrição</b> — é por elas que o briefing chega ao job certo.</p>
+            ) : (
+              <>
+                <p className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
+                  {comp?.linhas.length ?? 0} linha(s) da planilha têm briefing{comp?.semBriefing ? ` · ${comp.semBriefing} sem briefing (ignoradas)` : ""}. Só o briefing VAZIO é preenchido; texto que já existe nunca é trocado.
+                </p>
+                {confComp && (
+                  <div className="mt-2 space-y-1" data-testid="siga-completar-previa">
+                    <FaixaKpi itens={[
+                      { rotulo: confComp.gravou ? "Ganharam briefing" : "Vão ganhar briefing", ajudaChave: "pm.importacao.completar", valor: <span data-testid="siga-completar-n" style={{ color: VERDE }}>{confComp.gravou ? confComp.gravados : confComp.vao_ganhar}</span> },
+                      { rotulo: "Já têm briefing (não muda)", ajudaChave: "pm.importacao.completar", valor: <span data-testid="siga-completar-ja-tem">{confComp.ja_tem_briefing}</span> },
+                      { rotulo: "Número não está aqui", ajudaChave: "pm.importacao.completar", valor: <span data-testid="siga-completar-sem-job" style={{ color: "var(--ps-texto-suave)" }}>{confComp.sem_job}</span> },
+                    ]} />
+                    {!confComp.gravou && !!confComp.exemplos.length && (
+                      <ul className="mt-2 space-y-1 text-[length:var(--ps-fs-xs)]" data-testid="siga-completar-exemplos">
+                        {confComp.exemplos.map((e) => <li key={e.numero}><b>{e.numero}</b> · {e.titulo ?? "—"} <span className="block text-[color:var(--ps-texto-suave)]">{e.briefing}</span></li>)}
+                      </ul>
+                    )}
+                    {confComp.gravou && <div className="flex items-center gap-1.5 rounded-xl px-3 py-2 text-[length:var(--ps-fs-sm)]" style={{ background: BG_VERDE, color: TX_VERDE }} data-testid="siga-completar-feito"><CheckCircle2 size={16} /> {confComp.gravados} job(s) ganharam o briefing. Ficou registrado no histórico e no próprio job.</div>}
+                  </div>
+                )}
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <span className="inline-flex items-center">
+                    <button className="rounded-xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-4 py-2 text-[length:var(--ps-fs-sm)] disabled:opacity-40" disabled={ocupado || !comp?.linhas.length} onClick={() => void completar(false)} data-testid="siga-completar-conferir">Conferir quantos ganham briefing</button>
+                    <AjudaCampo chave="pm.importacao.conferir" />
+                  </span>
+                  <span className="inline-flex items-center">
+                    <button className="rounded-xl px-4 py-2 text-[length:var(--ps-fs-sm)] font-medium disabled:opacity-40" style={{ background: "var(--ps-estrutura)", color: "var(--ps-contraste, var(--ps-fundo))" }}
+                      disabled={ocupado || !confComp || confComp.gravou || !confComp.vao_ganhar} onClick={() => void completar(true)} data-testid="siga-completar-gravar">
+                      {confComp && !confComp.gravou ? `Completar ${confComp.vao_ganhar} job(s)` : "Completar"}
+                    </button>
+                    <AjudaCampo chave="pm.importacao.completar" />
+                  </span>
+                </div>
+              </>
+            )}
+          </section>
+        )}
+
+        {modo === "importar" && sel && !faltaObrigatorio.length && (
           <section className={card} data-testid="siga-previa">
             <div className="mb-2 flex items-center text-[length:var(--ps-fs-xs)] font-semibold">3 · Prévia<AjudaCampo chave="pm.importacao.previa" /></div>
             <FaixaKpi itens={kpisPrevia} />
+            {/* chamado #14617: a prévia diz de onde vem o briefing e quantos jobs chegam COM ele */}
+            <p className="mt-2 flex items-center text-[length:var(--ps-fs-xs)]" data-testid="siga-previa-briefing" style={{ color: colBriefing ? "var(--ps-texto-suave)" : TX_AMBAR }}>
+              {colBriefing
+                ? `Briefing: coluna “${colBriefing}” · ${sel.entra.filter((l) => !!l.briefing).length} de ${sel.entra.length} job(s) chegam com briefing.`
+                : `Briefing: nenhuma coluna escolhida — os ${sel.entra.length} job(s) entram sem briefing.`}
+              <AjudaCampo chave="pm.importacao.coluna_briefing" />
+            </p>
             {!!sel.fora.length && (
               <div className="mt-2" data-testid="siga-fora-detalhe">
                 <ul className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">

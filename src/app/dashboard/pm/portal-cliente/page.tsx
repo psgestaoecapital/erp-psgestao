@@ -9,7 +9,7 @@
 // RD-106: casco PaginaPremium + FaixaKpi + TabelaPremium + EstadosTela; só tokens --ps-*; ícones lucide; sem migration.
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { LayoutDashboard, ExternalLink, Hourglass, Clock, ChevronLeft, ChevronRight, CalendarRange, MessageCircle, Users, Maximize2, X, AlertTriangle, Download, Link2, CalendarClock, Copy, Target, Save } from 'lucide-react'
+import { LayoutDashboard, ExternalLink, Hourglass, Clock, ChevronLeft, ChevronRight, CalendarRange, MessageCircle, Users, Maximize2, X, AlertTriangle, Download, Link2, CalendarClock, Copy, Target, Save, ArrowRight } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
@@ -338,9 +338,9 @@ export default function PortalClientePage() {
     const prod = jobs.filter((x) => x.status === 'em_producao').length
     const entr = jobs.filter((x) => ENTREGUE.includes(x.status)).length
     const itens: KpiBloco[] = [
-      { rotulo: 'Aguardando aprovação', valor: String(aprov), apoio: 'peças que esperam seu aval' },
-      { rotulo: 'Em produção', valor: String(prod), apoio: 'em andamento na agência' },
-      { rotulo: 'Entregues', valor: String(entr), apoio: 'já publicadas/concluídas' },
+      { rotulo: 'Aguardando aprovação', valor: String(aprov), apoio: 'peças que esperam seu aval', ajudaChave: 'pm.portal.kpi_aguardando' },
+      { rotulo: 'Em produção', valor: String(prod), apoio: 'em andamento na agência', ajudaChave: 'pm.portal.kpi_producao' },
+      { rotulo: 'Entregues', valor: String(entr), apoio: 'já publicadas/concluídas', ajudaChave: 'pm.portal.kpi_entregues' },
     ]
     // Saldo do fee do mês: só quando há escopo com limite contratado (fee recorrente). "produzidos de contratados".
     if (feeSaldo && feeSaldo.itensLimite > 0) {
@@ -561,8 +561,21 @@ export default function PortalClientePage() {
       vazio={
         <EstadoVazio
           titulo="Nenhuma produção para consolidar"
-          descricao="Quando houver jobs em andamento ou entregues, o consolidado mostra uma linha por cliente com a quebra por situação."
+          descricao="Quando houver jobs em andamento ou entregues, o consolidado mostra uma linha por cliente com a quebra por situação. Comece abrindo a Produção."
           icone={<Users size={28} strokeWidth={1.75} />}
+          acao={
+            <Link
+              href="/dashboard/producao"
+              style={{
+                display: 'inline-flex', alignItems: 'center', gap: 6, height: 'var(--ps-campo-altura, 40px)',
+                padding: '0 14px', borderRadius: 'var(--ps-raio-2, 8px)',
+                background: 'var(--ps-destaque)', color: 'var(--ps-destaque-contraste)',
+                fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, textDecoration: 'none',
+              }}
+            >
+              Abrir a Produção<ArrowRight size={16} strokeWidth={1.75} aria-hidden />
+            </Link>
+          }
         />
       }
     />
@@ -588,8 +601,21 @@ export default function PortalClientePage() {
                 vazio={
                   <EstadoVazio
                     titulo="Nenhuma produção para mostrar"
-                    descricao="Quando houver jobs em produção, em aprovação ou entregues, eles aparecem aqui para o cliente acompanhar."
+                    descricao="Quando houver jobs em produção, em aprovação ou entregues, eles aparecem aqui para o cliente acompanhar. Comece abrindo a Produção."
                     icone={<Hourglass size={28} strokeWidth={1.75} />}
+                    acao={
+                      <Link
+                        href="/dashboard/producao"
+                        style={{
+                          display: 'inline-flex', alignItems: 'center', gap: 6, height: 'var(--ps-campo-altura, 40px)',
+                          padding: '0 14px', borderRadius: 'var(--ps-raio-2, 8px)',
+                          background: 'var(--ps-destaque)', color: 'var(--ps-destaque-contraste)',
+                          fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, textDecoration: 'none',
+                        }}
+                      >
+                        Abrir a Produção<ArrowRight size={16} strokeWidth={1.75} aria-hidden />
+                      </Link>
+                    }
                   />
                 }
               />

@@ -9,6 +9,7 @@ import { comPrazo, MSG_CARREGAMENTO_FALHOU } from '@/lib/comPrazo'
 import { useEmpresaSelecionada, usePropriedade } from '@/lib/agro/usePecuaria'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 
 const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', LINE = '#E7DECF', MUT = 'rgba(61,35,20,0.6)'
 const GREEN = '#5C8D3F', RED = '#C44536'
@@ -129,11 +130,15 @@ export default function MovimentacoesPage() {
 
       {/* filtros */}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
-        <select value={tipo} onChange={(e) => setTipo(e.target.value)} style={selStyle}>
-          {TIPOS_FILTRO.map((t) => <option key={t.v} value={t.v}>{t.l}</option>)}
-        </select>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <select value={tipo} onChange={(e) => setTipo(e.target.value)} style={selStyle}>
+            {TIPOS_FILTRO.map((t) => <option key={t.v} value={t.v}>{t.l}</option>)}
+          </select>
+          <AjudaCampo chave="agro.movimentacoes.filtro_tipo" />
+        </span>
         <label style={{ fontSize: 12, color: MUT }}>de <input type="date" value={de} onChange={(e) => setDe(e.target.value)} style={inStyle} /></label>
         <label style={{ fontSize: 12, color: MUT }}>até <input type="date" value={ate} onChange={(e) => setAte(e.target.value)} style={inStyle} /></label>
+        <AjudaCampo chave="agro.movimentacoes.filtro_periodo" />
         <select value={fPiqOrig} onChange={(e) => setFPiqOrig(e.target.value)} style={selStyle} title="Piquete de origem">
           <option value="">Origem · todos</option>
           {piquetes.map((p) => <option key={p.id} value={p.nome}>De: {p.nome}</option>)}
@@ -147,7 +152,7 @@ export default function MovimentacoesPage() {
           {lotes.map((l) => <option key={l.id} value={l.id}>{l.codigo}</option>)}
         </select>
         <label style={{ fontSize: 12, color: MUT, display: 'flex', alignItems: 'center', gap: 5 }}>
-          <input type="checkbox" checked={incluirEstornadas} onChange={(e) => setIncluirEstornadas(e.target.checked)} /> mostrar estornadas
+          <input type="checkbox" checked={incluirEstornadas} onChange={(e) => setIncluirEstornadas(e.target.checked)} /> mostrar estornadas <AjudaCampo chave="agro.movimentacoes.filtro_estornadas" />
         </label>
         {(fPiqOrig || fPiqDest || fLote || tipo || de || ate) && (
           <button type="button" onClick={() => { setTipo(''); setDe(''); setAte(''); setFLote(''); setFPiqOrig(''); setFPiqDest('') }}
@@ -210,6 +215,7 @@ function DetalheModal({ companyId, mov, det, carregando, onClose, onDone }: {
   const [salvando, setSalvando] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
   const [selecionados, setSelecionados] = useState<Set<string>>(new Set())   // estorno parcial: animais marcados
+  const [confirmarEdicao, setConfirmarEdicao] = useState(false)   // edição pede confirmação antes de gravar (RD-98)
 
   useEffect(() => {
     if (!det) return
@@ -319,7 +325,7 @@ function DetalheModal({ companyId, mov, det, carregando, onClose, onDone }: {
 
             {podeMexer && (
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <button type="button" onClick={() => setModo('editar')} style={btn(GOLD)}>Editar</button>
+                <button type="button" onClick={() => { setModo('editar'); setConfirmarEdicao(false); setErro(null) }} style={btn(GOLD)}>Editar</button>
                 {mov.tipo !== 'estorno' && elegiveis.length > 0 && <button type="button" onClick={abrirEstorno} style={btn(RED)}>Estornar</button>}
                 <button type="button" onClick={() => setModo('excluir')} style={btnGhost}>Excluir</button>
               </div>
@@ -327,7 +333,7 @@ function DetalheModal({ companyId, mov, det, carregando, onClose, onDone }: {
           </>
         )}
 
-        {det && modo === 'editar' && (
+        {det && modo === 'editar' && !confirmarEdicao && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <label style={lbl}>Valor total (R$)<CampoMoeda value={valor} onChange={setValor} placeholder="R$ 0,00" style={campo} /></label>
             <label style={lbl}>Comprador / contraparte<input value={contraparte} onChange={(e) => setContraparte(e.target.value)} style={campo} /></label>
@@ -335,8 +341,25 @@ function DetalheModal({ companyId, mov, det, carregando, onClose, onDone }: {
             {fin && <div style={{ fontSize: 11.5, color: MUT }}>Ao mudar o valor, a receita vinculada ({brl(fin.valor)}) é atualizada junto.</div>}
             {erro && <div style={{ fontSize: 12.5, color: RED }}>{erro}</div>}
             <div style={{ display: 'flex', gap: 8 }}>
-              <button type="button" disabled={salvando} onClick={() => void salvarEdicao()} style={btn(GOLD)}>{salvando ? 'Salvando…' : 'Salvar'}</button>
+              <button type="button" onClick={() => { setErro(null); setConfirmarEdicao(true) }} style={btn(GOLD)}>Revisar e salvar</button>
               <button type="button" onClick={() => setModo('ver')} style={btnGhost}>Cancelar</button>
+            </div>
+          </div>
+        )}
+
+        {det && modo === 'editar' && confirmarEdicao && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ fontSize: 12.5, color: MUT }}>Confira as alterações antes de gravar. A movimentação só é alterada quando você confirmar.</div>
+            <div style={{ background: '#fff', border: `1px solid ${LINE}`, borderRadius: 10, padding: 12, fontSize: 13, color: ESP, display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ display: 'flex', gap: 8 }}><span style={{ color: MUT, minWidth: 150 }}>Valor total</span><b>{brl(moedaParaNumero(valor))}</b></div>
+              <div style={{ display: 'flex', gap: 8 }}><span style={{ color: MUT, minWidth: 150 }}>Comprador / contraparte</span><b>{contraparte.trim() || '—'}</b></div>
+              <div style={{ display: 'flex', gap: 8 }}><span style={{ color: MUT, minWidth: 150 }}>Observação</span><b>{obs.trim() || '—'}</b></div>
+            </div>
+            {fin && <div style={{ background: '#fbeaea', border: `1px solid ${RED}`, borderRadius: 10, padding: 10, fontSize: 12.5, color: ESP }}>A receita vinculada ({brl(fin.valor)}) será atualizada junto com o valor.</div>}
+            {erro && <div style={{ fontSize: 12.5, color: RED }}>{erro}</div>}
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="button" disabled={salvando} onClick={() => void salvarEdicao()} style={{ ...btn(GOLD), opacity: salvando ? 0.5 : 1 }}>{salvando ? 'Salvando…' : 'Confirmar alteração'}</button>
+              <button type="button" disabled={salvando} onClick={() => { setConfirmarEdicao(false); setErro(null) }} style={btnGhost}>Voltar e corrigir</button>
             </div>
           </div>
         )}

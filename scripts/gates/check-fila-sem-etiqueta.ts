@@ -28,9 +28,10 @@ ok(/via=revisada/.test(sh) && /a=\$\{autoriz_cache:-\$\(autorizacao "\$n"\)\}/.t
 ok(/m=\$\(estado_main( "\$(?:mig_)?via")?\)/.test(sh) && /deploy_travado=1/.test(sh) && /critica_na_main=1/.test(sh)
   && /deploy_travado" = 1 \][\s\S]*?continue/.test(sh), 'migrations: serialização pela main intacta (deploy_travado segura todas; @pos de crítica só as críticas)')
 const wf = readFileSync('.github/workflows/fila-merge.yml', 'utf8')
-ok(/types: \[opened, reopened, labeled, unlabeled, synchronize, ready_for_review\]/.test(wf)
-  && /!github\.event\.pull_request\.draft && github\.event\.pull_request\.base\.ref == 'main'/.test(wf)
-  && !/contains\(github\.event\.pull_request\.labels\.\*\.name, 'fila-merge'\)/.test(wf),
+// FRENTE C (09/12): sem pull_request_target (bloqueado pelo GitHub em repo público desde 02/12/2026); a PR Ready que fica
+// pronta acorda a fila pelo build-pr verde, e o pré-filtro NÃO exige a label fila-merge (só Ready, sem nao-publicar).
+const pf = readFileSync('scripts/merge/fila-prefiltro.sh', 'utf8')
+ok(/'Build da PR \(compilação\)'/.test(wf) && !/contains\([^)]*labels[^)]*'fila-merge'\)/.test(wf) && !/fila-merge/.test(pf.replace(/#[^\n]*/g, '')),
   'workflow: acorda para qualquer PR Ready da main (sem exigir a label)')
 const ag = readFileSync('AGENTS.md', 'utf8')
 ok(/Fila sem etiqueta \(CEO 08\/10 08:15/.test(ag) && /nao-publicar/.test(ag), 'AGENTS.md: regra nova documentada')

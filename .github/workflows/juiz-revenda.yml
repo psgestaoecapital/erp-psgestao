@@ -29,7 +29,12 @@ jobs:
       group: demo-e2e
       cancel-in-progress: false
       queue: max
-    timeout-minutes: 45
+    # P0 esteira (Eng. Chefe 10/12): o passo de jornadas rodava `npm run jornadas:revenda` = `playwright test` SEM escopo,
+    # varrendo as 297 jornadas de TODAS as verticais com workers:1 (≈ horas) — nunca terminava em 45 min, era cancelado no
+    # limite e segurava a raia demo-e2e (o @pos da main ficava "pending" até 45 min, main vermelha). Agora o passo roda só
+    # as 4 jornadas da Revenda (e2e/jornadas/revenda) e o teto cai para 15 min: continua na fila demo-e2e (CEO 30/09) mas
+    # não pode mais prender a raia. Só leitura na DEMO Revenda. Gate: scripts/gates/check-juiz-revenda-raia.ts.
+    timeout-minutes: 15
     env:
       PROD_BASE_URL: https://erp-psgestao.vercel.app
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -70,7 +75,9 @@ jobs:
       - name: Install Playwright browser (chromium)
         run: npx playwright install --with-deps chromium
       - name: Jornadas da Revenda (R1b)
-        run: npm run jornadas:revenda
+        # Escopo explícito nas 4 jornadas da Revenda (e2e/jornadas/revenda) — o gatilho pós-merge NÃO varre as 297
+        # jornadas das outras verticais. A varredura completa continua sendo a semanal/manual de aceitacao-main/@pos.
+        run: npx playwright test e2e/jornadas/revenda
       - name: Juiz nas rotas da Revenda (R1d), com teto de custo (R1e)
         run: npx tsx scripts/juiz-revenda-sweep.ts
       - name: Upload relatório (em caso de falha)

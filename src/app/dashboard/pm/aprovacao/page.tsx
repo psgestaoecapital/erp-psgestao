@@ -46,9 +46,12 @@ const situacaoPrazo = (prazo: string): { rotulo: string; cor: string; forte: boo
 }
 const PAGINA = 30 // jobs renderizados por vez (paginação client-side da fila de aprovação)
 
-type Job = { id: string; titulo: string; numero: string | null; valor_job: number | null; cliente_id: string | null; data_prazo: string | null; aprovacao_prazo: string | null; briefing_id: string | null; descricao: string | null }
+type Job = { id: string; titulo: string; numero: string | null; valor_job: number | null; cliente_id: string | null; data_prazo: string | null; aprovacao_prazo: string | null; briefing_id: string | null; descricao: string | null; rodada_ajuste?: number | null; contrato_id?: string | null }
 // req 2100bc4f · tela 123: cada rodada da aprovação (link enviado, ajustes pedidos, aprovação) do audit log
 type Rodada = { acao: string; por: string; texto: string; em: string }
+// req e975cb2f + c3e03273 · lembrete automático (backend #8253 · fn_pm_aprovacao_lembrete_gerar): um job na janela do
+// prazo de aprovação, com o aviso interno já gerado (notificado) e o texto pronto para o WhatsApp.
+type LembreteAuto = { job_id: string; titulo: string | null; cliente_nome: string | null; prazo: string; responsavel_nome: string | null; notificado: boolean; texto_whatsapp: string | null }
 // Conferência de prontidão antes do cliente (tela 131 · req 6ba6fc1f, fatia 1): confere só o cadastro do
 // job (não a arte) a partir de dados já carregados — sem RPC nova e sem dado novo de cliente.
 type ItemConferencia = { rotulo: string; ok: boolean }
@@ -93,6 +96,12 @@ export default function AprovacaoPage() {
   // Lembrete do cliente (PRIORIDADE 04/06 · fatia c): por job, abre um texto pronto (com o link de aprovação) para
   // copiar no WhatsApp ou abrir no e-mail. SEM cron e SEM envio automático — só monta e o gestor manda quando quiser.
   const [lembretes, setLembretes] = useState<Record<string, boolean>>({})
+  // req e975cb2f + c3e03273 (fatia front · backend #8253): lembrete AUTOMÁTICO 1 dia útil antes do aprovacao_prazo.
+  // Ao abrir a tela, fn_pm_aprovacao_lembrete_gerar gera (idempotente) o aviso interno ao responsável e devolve a lista
+  // dos que estão na janela, com o texto pronto para o WhatsApp. Painel só de leitura/cópia — o envio ao cliente segue
+  // pelo canal que a agência conectar (tela 111, RD-42); sem canal, a tela diz isso e o gestor copia e envia à mão.
+  const [lembretesAuto, setLembretesAuto] = useState<LembreteAuto[]>([])
+  const [canalMsgConectado, setCanalMsgConectado] = useState(false)
   // req 2100bc4f · tela 123: histórico das RODADAS de aprovação do cliente (várias rodadas de ajuste até aprovar),
   // lido de fn_pm_job_aprovacao_historico. Por job: undefined (fechado), 'carregando' ou a lista de rodadas.
   const [hist, setHist] = useState<Record<string, Rodada[] | 'carregando'>>({})
@@ -187,6 +196,11 @@ export default function AprovacaoPage() {
   // intacto — nunca trava o link por uma coluna que não existe (sem regressão enquanto a #7766 não entra na main).
   const [aprovInterno, setAprovInterno] = useState<Record<string, { em: string | null }>>({})
   const [recursoInterno, setRecursoInterno] = useState(false)
+  // req c3e03273 (tela 11) · a rodada conta contra o escopo do fee: limite de rodadas incluídas por contrato de fee
+  // (contrato_id → rodadas_incluidas). NULL = sem limite. Carregado de forma defensiva (RD-42): se a coluna/PR do
+  // banco ainda não está na main, a etapa fica desligada e o resto da fila carrega normalmente.
+  const [feeEscopo, setFeeEscopo] = useState<Record<string, number | null>>({})
+  const [recursoFee, setRecursoFee] = useState(false)
 
   const carregar = async () => {
     if (!empresa) { setLoading(false); return }
@@ -212,7 +226,18 @@ export default function AprovacaoPage() {
       const linhas = (wi.data ?? []) as Array<{ provedor: string; conta_ref: string | null; status: string }>
       const ia = linhas.find((c) => c.provedor === 'ia_revisao' && c.status !== 'pausado')
       setIaConectado(!!ia); setIaConta(ia?.conta_ref ?? null)
-    } catch { setIaConectado(false); setIaConta(null) }
+      // Canal de mensagem direto ao cliente (tela 111, RD-42): hoje só por canal conectado da agência. Enquanto não há
+      // provedor de mensageria, o estado honesto é "sem canal" e o lembrete é copiado/enviado à mão.
+      setCanalMsgConectado(linhas.some((c) => (c.provedor === 'whatsapp' || c.provedor === 'mensageria') && c.status !== 'pausado'))
+    } catch { setIaConectado(false); setIaConta(null); setCanalMsgConectado(false) }
+    // Lembrete automático 1 dia útil antes do prazo (backend #8253): gera (idempotente) o aviso interno e devolve os da
+    // janela. Leitura/escrita guardada pela RPC SECURITY DEFINER (valida empresa e usuário). Defensivo: se a função
+    // ainda não estiver na main, o catch deixa o painel vazio e o resto da tela segue intacto (RD-42).
+    try {
+      const lg = await supabase.rpc('fn_pm_aprovacao_lembrete_gerar', { p_company_id: empresa })
+      const lr = lg.data as { ok?: boolean; lembretes?: LembreteAuto[] } | null
+      setLembretesAuto(lr?.ok ? ((lr.lembretes ?? []) as LembreteAuto[]) : [])
+    } catch { setLembretesAuto([]) }
     // OK interno (fatia 2b): lê as marcas de #7766 numa consulta SEPARADA e defensiva. Se as colunas ainda não
     // existem na main (PR do banco não publicada), o erro cai no catch e a etapa fica desligada — o resto da fila
     // carrega normalmente (RD-42: sem botão que depende de um recurso que não está no ar).
@@ -225,6 +250,29 @@ export default function AprovacaoPage() {
       for (const r of (ai.data ?? []) as Array<{ id: string; aprovado_interno_em: string | null }>) mapa[r.id] = { em: r.aprovado_interno_em }
       setAprovInterno(mapa); setRecursoInterno(true)
     } catch { setAprovInterno({}); setRecursoInterno(false) }
+    // req c3e03273 · rodada contra o escopo do fee: lê a rodada de ajuste + o contrato do job e, dele, o limite de
+    // rodadas incluídas (rodadas_incluidas). Consulta SEPARADA e defensiva (RD-42): se a coluna do banco ainda não
+    // está na main (PR não publicada), o erro cai no catch e a etapa fica desligada — o resto da fila segue normal.
+    try {
+      const rj = await supabase.from('agency_jobs')
+        .select('id, rodada_ajuste, contrato_id')
+        .eq('company_id', empresa).eq('status', 'em_aprovacao').is('excluido_em', null)
+      if (rj.error) throw rj.error
+      const linhasJob = (rj.data ?? []) as Array<{ id: string; rodada_ajuste: number | null; contrato_id: string | null }>
+      const porJob: Record<string, { rodada: number | null; contrato: string | null }> = {}
+      for (const r of linhasJob) porJob[r.id] = { rodada: r.rodada_ajuste, contrato: r.contrato_id }
+      for (const jb of jobsData) { const m = porJob[jb.id]; if (m) { jb.rodada_ajuste = m.rodada; jb.contrato_id = m.contrato } }
+      const contratoIds = Array.from(new Set(linhasJob.map((x) => x.contrato_id).filter((v): v is string => !!v)))
+      const escopo: Record<string, number | null> = {}
+      if (contratoIds.length) {
+        const kc = await supabase.from('agency_contratos')
+          .select('id, rodadas_incluidas')
+          .eq('company_id', empresa).in('id', contratoIds)
+        if (kc.error) throw kc.error
+        for (const k of (kc.data ?? []) as Array<{ id: string; rodadas_incluidas: number | null }>) escopo[k.id] = k.rodadas_incluidas
+      }
+      setFeeEscopo(escopo); setRecursoFee(true)
+    } catch { setFeeEscopo({}); setRecursoFee(false) }
     setJobs(jobsData); setClientes(clientesData); setSel(new Set()); setMostrar(PAGINA); setLoading(false)
   }
   useEffect(() => { void carregar() }, [empresa]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -391,8 +439,43 @@ export default function AprovacaoPage() {
                 <AjudaCampo chave="pm.aprovacao.prazo" rota={ROTA} />
               </div>
             )}
+            {/* req e975cb2f + c3e03273 · lembrete AUTOMÁTICO 1 dia útil antes do prazo (backend #8253): o aviso interno ao
+                responsável já foi gerado; aqui o gestor vê quem está na janela e copia o texto pronto para o WhatsApp.
+                Envio ao cliente só por canal conectado (RD-42); sem canal, a tela diz isso e o gestor envia à mão. */}
+            {lembretesAuto.length > 0 && (
+              <div data-testid="aprovacao-lembretes-auto" style={{ border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', background: SUPERF, padding: '12px 14px', marginBottom: 'var(--ps-space-3)', display: 'grid', gap: 'var(--ps-space-2)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <BellRing size={16} strokeWidth={2} aria-hidden style={{ color: DESTAQUE, flexShrink: 0 }} />
+                  <span style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTO, fontWeight: 700 }}>Lembretes de aprovação ({lembretesAuto.length})</span>
+                  <AjudaCampo chave="pm.aprovacao.lembrete" rota={ROTA} />
+                </div>
+                <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  {canalMsgConectado
+                    ? <><Plug size={13} strokeWidth={2} aria-hidden /> Canal conectado — você também pode enviar pelo canal da agência.</>
+                    : <><Plug size={13} strokeWidth={2} aria-hidden /> Sem canal conectado para envio automático. Copie o texto e envie pelo seu WhatsApp. <Link href="/dashboard/pm/integracoes" style={{ color: DESTAQUE, textDecoration: 'underline' }}>Conectar um canal</Link></>}
+                </div>
+                {lembretesAuto.map((l) => { const s = situacaoPrazo(l.prazo); return (
+                  <div key={l.job_id} data-testid={`aprovacao-lembrete-auto-${l.job_id}`} style={{ border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', background: 'var(--ps-fundo)', padding: '10px 12px', display: 'grid', gap: 6 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTO, fontWeight: 600 }}>{l.titulo || 'Job sem título'}</span>
+                      {l.cliente_nome && <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>· {l.cliente_nome}</span>}
+                      <span style={{ fontSize: 'var(--ps-fs-xs)', color: s.cor, fontWeight: s.forte ? 700 : 500 }}>{s.rotulo}</span>
+                      {l.notificado
+                        ? <span style={{ fontSize: 'var(--ps-fs-xs)', color: VERDE, display: 'inline-flex', alignItems: 'center', gap: 4 }}><CheckCircle2 size={13} strokeWidth={2} aria-hidden /> Responsável avisado{l.responsavel_nome ? `: ${l.responsavel_nome}` : ''}</span>
+                        : <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>Sem responsável para avisar</span>}
+                    </div>
+                    {l.texto_whatsapp && (
+                      <div style={{ display: 'flex', gap: 'var(--ps-space-2)', flexWrap: 'wrap' }}>
+                        <button onClick={() => void copiarLembrete(l.texto_whatsapp || '')} style={btnLink} data-testid={`aprovacao-lembrete-auto-copiar-${l.job_id}`}><Copy size={15} strokeWidth={2} aria-hidden /> Copiar texto do WhatsApp</button>
+                        <a href={`https://wa.me/?text=${encodeURIComponent(l.texto_whatsapp)}`} target="_blank" rel="noreferrer" style={btnLink} data-testid={`aprovacao-lembrete-auto-whatsapp-${l.job_id}`}><MessageCircle size={15} strokeWidth={2} aria-hidden /> Abrir no WhatsApp</a>
+                      </div>
+                    )}
+                  </div>
+                )})}
+              </div>
+            )}
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--ps-space-3)', marginBottom: 'var(--ps-space-3)', flexWrap: 'wrap' }}>
-              <div style={{ display: 'flex', alignItems: 'center', flex: 1, minWidth: 220, gap: 6 }}>
+              <div data-ajuda="pm.aprovacao.busca" style={{ display: 'flex', alignItems: 'center', flex: 1, minWidth: 220, gap: 6 }}>
                 <span style={{ position: 'relative', flex: 1, display: 'flex', alignItems: 'center' }}>
                   <Search size={16} strokeWidth={1.75} aria-hidden style={{ position: 'absolute', left: 10, color: TEXTM }} />
                   <input value={busca} onChange={(e) => { setBusca(e.target.value); setMostrar(PAGINA) }} placeholder="Buscar por título, número ou cliente…" style={{ ...inpBusca, paddingLeft: 32 }} data-testid="aprovacao-busca" />
@@ -448,6 +531,25 @@ export default function AprovacaoPage() {
                                 · {s.rotulo}<AjudaCampo chave="pm.aprovacao.prazo_aprovacao" rota={ROTA} />
                               </span>
                             ) })()}
+                            {/* req c3e03273 · a rodada de aprovação conta contra o escopo do fee. Só aparece quando o
+                                recurso do banco está no ar (recursoFee), o job teve ao menos 1 rodada e está ligado a um
+                                contrato de fee. Com limite (rodadas_incluidas): "rodada X de Y (escopo do fee)" e, se
+                                passou, aviso de que excedeu o escopo (sem cobrar — cobrança é fatia de núcleo). Sem
+                                limite definido: só "rodada X (escopo do fee)". */}
+                            {recursoFee && typeof j.rodada_ajuste === 'number' && j.rodada_ajuste >= 1 && j.contrato_id && j.contrato_id in feeEscopo && (() => {
+                              const cid = j.contrato_id as string
+                              const rod = j.rodada_ajuste as number
+                              const inc = feeEscopo[cid]
+                              const excedeu = typeof inc === 'number' && rod > inc
+                              const rotulo = typeof inc === 'number'
+                                ? `rodada ${rod} de ${inc} (escopo do fee)`
+                                : `rodada ${rod} (escopo do fee)`
+                              return (
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: excedeu ? VERMELHO : TEXTM, fontWeight: excedeu ? 700 : 600 }} data-testid={`aprovacao-rodada-fee-${j.id}`}>
+                                  · {rotulo}{excedeu ? ' — excedeu o escopo do fee' : ''}<AjudaCampo chave="pm.aprovacao.rodada_fee" rota={ROTA} />
+                                </span>
+                              )
+                            })()}
                             {/* req 2100bc4f · lembrete no vencimento: aviso no sistema quando o prazo da aprovação venceu ou vence hoje */}
                             {prazoAlerta(j.data_prazo) && (
                               <span data-ajuda="pm.aprovacao.prazo" data-testid={`aprovacao-prazo-alerta-${j.id}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 700, color: prazoAlerta(j.data_prazo) === 'vencido' ? VERMELHO : AMARELO }}>

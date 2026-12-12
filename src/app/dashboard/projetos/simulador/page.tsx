@@ -160,7 +160,7 @@ export default function SimuladorPage() {
       setErro(traduzErro(j?.erro, "Não foi possível gerar o orçamento. Tente novamente."));
       return;
     }
-    router.push("/dashboard/orcamentos");
+    router.push("/dashboard/projetos/orcamentos");
   };
 
   const salvarSimulacao = async () => {
@@ -279,21 +279,21 @@ export default function SimuladorPage() {
       {/* Entrada */}
       <section className="mb-6 grid grid-cols-1 gap-3 rounded-2xl border border-[#3D2314]/8 bg-white p-5 shadow-sm sm:grid-cols-4">
         <label className="block sm:col-span-1">
-          <span className="mb-1 block text-[11px] uppercase tracking-wider text-[#3D2314]/55">Linha de negócio <AjudaCampo chave="projetos.simulador.linha" /></span>
+          <span className="mb-1 block text-[12px] uppercase tracking-wider text-[#3D2314]/55">Linha de negócio <AjudaCampo chave="projetos.simulador.linha" /></span>
           <select value={fLinha} onChange={(e) => { setFLinha(e.target.value); setMontagemId(""); }} className={selCls}>
             <option value="">Todas</option>
             {linhas.map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
           </select>
         </label>
         <label className="block sm:col-span-2">
-          <span className="mb-1 block text-[11px] uppercase tracking-wider text-[#3D2314]/55">Montagem <AjudaCampo chave="projetos.simulador.montagem" /></span>
+          <span className="mb-1 block text-[12px] uppercase tracking-wider text-[#3D2314]/55">Montagem <AjudaCampo chave="projetos.simulador.montagem" /></span>
           <select value={montagemId} onChange={(e) => setMontagemId(e.target.value)} className={selCls} disabled={loadingCat}>
             <option value="">{loadingCat ? "Carregando…" : "Escolha a montagem…"}</option>
             {montagens.map((m) => <option key={m.servico_id} value={m.servico_id}>{m.nome}{m.categoria ? ` · ${m.categoria}` : ""}</option>)}
           </select>
         </label>
         <label className="block sm:col-span-1">
-          <span className="mb-1 block text-[11px] uppercase tracking-wider text-[#3D2314]/55">Metragem ({montagemSel?.unidade || "m²"}) <AjudaCampo chave="projetos.simulador.metragem" /></span>
+          <span className="mb-1 block text-[12px] uppercase tracking-wider text-[#3D2314]/55">Metragem ({montagemSel?.unidade || "m²"}) <AjudaCampo chave="projetos.simulador.metragem" /></span>
           <input inputMode="decimal" value={area} onChange={(e) => setArea(e.target.value.replace(/[^\d.,]/g, ""))} placeholder="100" className={`${selCls} text-right font-mono`} />
         </label>
       </section>
@@ -348,7 +348,7 @@ export default function SimuladorPage() {
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="border-b border-[#3D2314]/10 text-left text-[11px] uppercase tracking-wider text-[#3D2314]/50">
+                  <tr className="border-b border-[#3D2314]/10 text-left text-[12px] uppercase tracking-wider text-[#3D2314]/50">
                     <th className="py-2 pr-3">Insumo</th>
                     <th className="py-2 px-3 text-right">Coef./{sim.unidade || "m²"}</th>
                     <th className="py-2 px-3 text-right">Perda <AjudaCampo chave="projetos.simulador.perda" /></th>
@@ -363,7 +363,7 @@ export default function SimuladorPage() {
                       <td className="py-2 pr-3 text-[#3D2314]">{q.insumo}</td>
                       <td className="py-2 px-3 text-right font-mono text-[#3D2314]/70">{num(q.qtd_m2, 3)}</td>
                       <td className="py-2 px-3 text-right font-mono text-[#3D2314]/70">{pct(q.perda_pct)}</td>
-                      <td className="py-2 px-3 text-right font-mono font-semibold text-[#3D2314]">{num(q.qtd_total, 2)} <span className="text-[10px] font-normal text-[#3D2314]/45">{q.unidade || ""}</span></td>
+                      <td className="py-2 px-3 text-right font-mono font-semibold text-[#3D2314]">{num(q.qtd_total, 2)} <span className="text-[12px] font-normal text-[#3D2314]/45">{q.unidade || ""}</span></td>
                       <td className="py-2 px-3 text-right font-mono text-[#3D2314]/70">{brl(q.custo_unitario)}</td>
                       <td className="py-2 pl-3 text-right font-mono text-[#3D2314]">{brl(q.custo_total)}</td>
                     </tr>
@@ -375,7 +375,7 @@ export default function SimuladorPage() {
                 {itens.length > 0 && (
                   <tfoot>
                     <tr className="border-t border-[#3D2314]/10">
-                      <td className="py-2 pr-3 text-[11px] font-semibold uppercase tracking-wider text-[#3D2314]/55" colSpan={5}>Total de materiais</td>
+                      <td className="py-2 pr-3 text-[12px] font-semibold uppercase tracking-wider text-[#3D2314]/55" colSpan={5}>Total de materiais</td>
                       <td className="py-2 pl-3 text-right font-mono font-semibold text-[#3D2314]">{brl(totalMateriais)}</td>
                     </tr>
                   </tfoot>
@@ -383,7 +383,7 @@ export default function SimuladorPage() {
               </table>
             </div>
             {itens.length > 0 && (
-              <p className="mt-3 rounded-lg bg-[#FAF7F2] px-3 py-2 text-[11px] leading-relaxed text-[#3D2314]/60">
+              <p className="mt-3 rounded-lg bg-[#FAF7F2] px-3 py-2 text-[12px] leading-relaxed text-[#3D2314]/60">
                 <span className="font-semibold text-[#3D2314]/75">Como a conta é feita:</span> Qtd total = coef./{sim.unidade || "m²"} × (1 + perda%) × metragem ({num(sim.area)} {sim.unidade || "m²"}). Custo = qtd total × custo unitário.
               </p>
             )}
@@ -400,7 +400,7 @@ export default function SimuladorPage() {
                 <Row l="Comissão" v={brl(preco?.comissao)} />
                 <Row l={`Custo fixo${preco?.custo_fixo_em_uso?.metodo === "m2_digitado" ? " (R$/m² digitado)" : preco?.custo_fixo_em_uso?.metodo === "rateio" ? " (mensal ÷ produção)" : preco?.custo_fixo_em_uso?.metodo === "mensal_div_meta" ? " (mensal ÷ meta)" : ""}`} v={brl(preco?.custo_fixo_m2)} />
                 {preco?.custo_fixo_em_uso?.divisor != null && (
-                  <div className="-mt-1 text-right text-[10px] text-[#3D2314]/45">
+                  <div className="-mt-1 text-right text-[12px] text-[#3D2314]/45">
                     R$ {num(preco.custo_fixo_em_uso.numerador)} ÷ {num(preco.custo_fixo_em_uso.divisor)} {sim.unidade || "m²"} = {brl(preco?.custo_fixo_m2)}
                   </div>
                 )}
@@ -410,12 +410,12 @@ export default function SimuladorPage() {
               </dl>
             </div>
             <div className="rounded-2xl border border-[#C8941A]/40 bg-[#FBF4E4] p-5 text-center shadow-sm">
-              <div className="text-[11px] uppercase tracking-wider text-[#3D2314]/55">Total da obra ({num(sim.area)} {sim.unidade || "m²"}) <AjudaCampo chave="projetos.simulador.total_obra" /></div>
+              <div className="text-[12px] uppercase tracking-wider text-[#3D2314]/55">Total da obra ({num(sim.area)} {sim.unidade || "m²"}) <AjudaCampo chave="projetos.simulador.total_obra" /></div>
               <div className="mt-1 font-mono text-3xl font-bold text-[#3D2314]">{brl(sim.total_obra)}</div>
             </div>
             <div className="space-y-2">
               <label className="block">
-                <span className="mb-1 block text-[11px] uppercase tracking-wider text-[#3D2314]/55">Cliente (opcional) <AjudaCampo chave="projetos.simulador.cliente" /></span>
+                <span className="mb-1 block text-[12px] uppercase tracking-wider text-[#3D2314]/55">Cliente (opcional) <AjudaCampo chave="projetos.simulador.cliente" /></span>
                 <select value={clienteId} onChange={(e) => setClienteId(e.target.value)} className={selCls}>
                   <option value="">Sem cliente por enquanto</option>
                   {clientes.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
@@ -428,9 +428,9 @@ export default function SimuladorPage() {
                 </button>
                 <AjudaCampo chave="projetos.simulador.gerar_orcamento" />
               </div>
-              <p className="text-[11px] text-[#3D2314]/50">Nasce em rascunho; o valor é recalculado na hora de gerar.</p>
+              <p className="text-[12px] text-[#3D2314]/50">Nasce em rascunho; o valor é recalculado na hora de gerar.</p>
               <div className="border-t border-[#3D2314]/10 pt-3" data-ajuda="1">
-                <span className="mb-1 block text-[11px] uppercase tracking-wider text-[#3D2314]/55">{editId ? "Editando simulação salva" : "Nome da simulação"} <AjudaCampo chave="projetos.simulador.nome_simulacao" /></span>
+                <span className="mb-1 block text-[12px] uppercase tracking-wider text-[#3D2314]/55">{editId ? "Editando simulação salva" : "Nome da simulação"} <AjudaCampo chave="projetos.simulador.nome_simulacao" /></span>
                 <input data-testid="simulador-nome" value={nomeSim} onChange={(e) => setNomeSim(e.target.value)} placeholder="ex.: Piso galpão — 450 m²" className={selCls} />
                 <div className="mt-2 flex items-center gap-2">
                   <button data-testid="simulador-salvar" onClick={() => void salvarSimulacao()} disabled={salvando || nomeSim.trim().length < 2}
@@ -460,12 +460,12 @@ export default function SimuladorPage() {
               <li key={x.id} data-testid="simulador-salva" className="flex flex-wrap items-center gap-3 py-2.5">
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-medium text-[#3D2314]">{x.nome}</div>
-                  <div className="text-[11px] text-[#3D2314]/55">{x.montagem ?? "montagem"} · {num(x.area)} {x.unidade || "m²"} · {brl(x.total_obra)} · margem {num(x.margem_pct)}% · {new Date(x.criado_em).toLocaleDateString("pt-BR")}</div>
+                  <div className="text-[12px] text-[#3D2314]/55">{x.montagem ?? "montagem"} · {num(x.area)} {x.unidade || "m²"} · {brl(x.total_obra)} · margem {num(x.margem_pct)}% · {new Date(x.criado_em).toLocaleDateString("pt-BR")}</div>
                 </div>
-                <button onClick={() => abrirSalva(x)} className="inline-flex items-center gap-1 rounded-lg border border-[#3D2314]/12 px-2.5 py-1.5 text-[11px] font-semibold text-[#3D2314]"><FolderOpen size={12} /> Abrir</button>
-                <button data-testid="simulador-editar" onClick={() => editarSalva(x)} className="inline-flex items-center gap-1 rounded-lg border border-[#C8941A]/60 px-2.5 py-1.5 text-[11px] font-semibold text-[#3D2314]"><Pencil size={12} /> Editar</button>
+                <button onClick={() => abrirSalva(x)} className="inline-flex items-center gap-1 rounded-lg border border-[#3D2314]/12 px-2.5 py-1.5 text-[12px] font-semibold text-[#3D2314]"><FolderOpen size={12} /> Abrir</button>
+                <button data-testid="simulador-editar" onClick={() => editarSalva(x)} className="inline-flex items-center gap-1 rounded-lg border border-[#C8941A]/60 px-2.5 py-1.5 text-[12px] font-semibold text-[#3D2314]"><Pencil size={12} /> Editar</button>
                 <AjudaCampo chave="projetos.simulador.editar" />
-                <button data-testid="simulador-excluir" onClick={() => { setExcluindo(x); setMotivo(""); }} className="inline-flex items-center gap-1 rounded-lg border border-red-300 px-2.5 py-1.5 text-[11px] font-semibold text-red-700"><Trash2 size={12} /> Excluir</button>
+                <button data-testid="simulador-excluir" onClick={() => { setExcluindo(x); setMotivo(""); }} className="inline-flex items-center gap-1 rounded-lg border border-red-300 px-2.5 py-1.5 text-[12px] font-semibold text-red-700"><Trash2 size={12} /> Excluir</button>
               </li>
             ))}
           </ul>
@@ -478,7 +478,7 @@ export default function SimuladorPage() {
             <h3 className="mb-1 text-lg font-semibold text-[#3D2314]">Excluir simulação <AjudaCampo chave="projetos.simulador.excluir" /></h3>
             <p className="mb-3 text-xs text-[#3D2314]/60">“{excluindo.nome}” sai da lista. Nada é apagado: ficam registrados quem excluiu, quando e o motivo.</p>
             <div data-ajuda="1">
-              <span className="mb-1 block text-[11px] text-[#3D2314]/55">Motivo * <AjudaCampo chave="projetos.simulador.motivo_exclusao" /></span>
+              <span className="mb-1 block text-[12px] text-[#3D2314]/55">Motivo * <AjudaCampo chave="projetos.simulador.motivo_exclusao" /></span>
               <input autoFocus value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="ex.: metragem digitada errada" className={selCls} />
             </div>
             <div className="mt-4 flex justify-end gap-2">

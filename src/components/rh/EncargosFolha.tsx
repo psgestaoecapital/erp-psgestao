@@ -13,6 +13,7 @@ import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { encargosFolhaPct, fatorFolhaReoneracao, rpaInssPadrao } from '@/lib/hub/custoMaoObra'
+import { FaixaSalarioMinimo, textoMinimoNacional, type InfoSalarioMinimo } from '@/components/maoObra/FaixaSalarioMinimo'
 
 // A ajuda ("?") é buscada por rota (fn_ajuda_campo_listar). Os campos de encargos têm a ajuda publicada na tela de
 // Mão de obra; apontamos o "?" para lá em vez de duplicar o conteúdo no banco.
@@ -20,7 +21,8 @@ const AJUDA_ROTA = '/dashboard/projetos/mao-obra'
 
 type Padroes = {
   vinculo?: string; forma_pagamento?: string; horas_produtivas_mes?: number; dsr_fator?: number
-  rpa_inss_pct?: number; salario_minimo?: number; incidencia?: Record<string, unknown>
+  rpa_inss_pct?: number; salario_minimo?: number | null; salario_minimo_ref?: number | null; salario_minimo_motivo?: string | null
+  incidencia?: Record<string, unknown>
   beneficio_vt?: number; beneficio_alimentacao?: number; beneficio_saude?: number; beneficio_seguro?: number; beneficio_epi?: number
 }
 type EncargosVig = {
@@ -29,7 +31,7 @@ type EncargosVig = {
   desoneracao: boolean; desoneracao_fator_folha: number; cprb_pct: number | null
   prov_13_pct: number; prov_ferias_pct: number; prov_rescisao_pct: number; encargos_folha_pct: number
   confirmado_em: string | null; vigencia_inicio: string | null; fonte?: string; padroes?: Padroes
-}
+} & InfoSalarioMinimo
 
 const inp = 'w-full border border-[color-mix(in_srgb,var(--ps-estrutura)_15%,transparent)] rounded-md px-2 py-1.5 text-[13px] text-[var(--ps-estrutura)] bg-[var(--ps-superficie)]'
 const btnPri = 'px-3 py-2 rounded-md bg-[var(--ps-destaque)] text-[var(--ps-estrutura)] font-medium text-[13px] hover:bg-[color-mix(in_srgb,var(--ps-destaque)_82%,var(--ps-estrutura))] disabled:opacity-50 inline-flex items-center gap-1.5'
@@ -112,7 +114,9 @@ export function EncargosFolha() {
       vinculo_padrao: p.vinculo ?? 'clt', forma_padrao: forma,
       beneficio_vt_padrao: p.beneficio_vt ?? 0, beneficio_alimentacao_padrao: p.beneficio_alimentacao ?? 0,
       beneficio_saude_padrao: p.beneficio_saude ?? 0, beneficio_seguro_padrao: p.beneficio_seguro ?? 0, beneficio_epi_padrao: p.beneficio_epi ?? 0,
-      dsr_fator: p.dsr_fator ?? 0.16667, salario_minimo_ref: p.salario_minimo ?? 1518,
+      dsr_fator: p.dsr_fator ?? 0.16667,
+      // RD-107: base da insalubridade INTACTA — NULL = automático (mínimo nacional vigente); número = convenção, com motivo
+      salario_minimo_ref: p.salario_minimo_ref ?? null, salario_minimo_motivo: p.salario_minimo_motivo ?? null,
       incidencia_padrao: p.incidencia ?? {},
     }
     // INSS do autônomo (RPA) igual à regra do regime = sem valor próprio (segue o regime se ele mudar).
@@ -148,6 +152,15 @@ export function EncargosFolha() {
         </div>
       )}
 
+      <FaixaSalarioMinimo enc={enc} ajudaRota={AJUDA_ROTA} />
+      {enc && (
+        <div className="text-[12px] text-[color-mix(in_srgb,var(--ps-estrutura)_70%,transparent)]" data-testid="folha-base-insalubridade">
+          Base da insalubridade: {enc.salario_minimo_origem === 'empresa'
+            ? <>outra base (convenção coletiva) — <b>{Number(enc.salario_minimo_efetivo).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</b>{enc.salario_minimo_base_legal ? ` · ${enc.salario_minimo_base_legal}` : ''}</>
+            : <>salário mínimo nacional (automático) — <b>{textoMinimoNacional(enc)}</b></>}
+          <AjudaCampo chave="projetos.mao_obra.padrao.base_insalubridade" rota={AJUDA_ROTA} /> · muda em Pessoas › Configurar padrões.
+        </div>
+      )}
       {erro && <div className="rounded-md border border-[color-mix(in_srgb,var(--ps-vermelho)_30%,transparent)] bg-[color-mix(in_srgb,var(--ps-vermelho)_10%,var(--ps-superficie))] px-3 py-2 text-[12.5px] text-[var(--ps-vermelho)]" data-testid="folha-encargos-erro">{erro}</div>}
       {msg && <div className="rounded-md border border-[color-mix(in_srgb,var(--ps-verde)_30%,transparent)] bg-[color-mix(in_srgb,var(--ps-verde)_10%,var(--ps-superficie))] px-3 py-2 text-[12.5px] text-[color-mix(in_srgb,var(--ps-verde)_72%,var(--ps-estrutura))]" data-testid="folha-encargos-ok">{msg}</div>}
 

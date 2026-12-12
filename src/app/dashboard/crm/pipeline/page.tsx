@@ -111,7 +111,7 @@ export default function PipelinePage() {
                 <Vazio texto="Nenhum negócio neste funil ainda. Crie o primeiro — leva 10 segundos." acao={!soLeitura ? <button style={btnPri} onClick={() => setNovo(true)}>+ Novo negócio</button> : undefined} />
               </div>
             )}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11.5, color: C.TEXTM, marginBottom: 8, flexWrap: 'wrap' }}>Colunas = etapas do funil cadastrado<AjudaCampo chave="crm.pipeline.quadro" /><span style={{ margin: '0 2px' }}>·</span>cada cartão é um negócio<AjudaCampo chave="crm.pipeline.cartao" /></div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, color: C.TEXTM, marginBottom: 8, flexWrap: 'wrap' }}>Colunas = etapas do funil cadastrado<AjudaCampo chave="crm.pipeline.quadro" /><span style={{ margin: '0 2px' }}>·</span>cada cartão é um negócio<AjudaCampo chave="crm.pipeline.cartao" /></div>
             <QuadroFunil<Cartao>
               colunas={etapas.map((e) => ({ chave: e.id, rotulo: e.rotulo, cor: e.cor, tipo: e.tipo_etapa, detalhe: e.tipo_etapa === 'normal' && e.probabilidade != null ? `${e.probabilidade}%` : null }))}
               itens={cards}
@@ -135,10 +135,10 @@ export default function PipelinePage() {
                     </Link>
                     <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', marginTop: 6, flexWrap: 'wrap' }}>
                       <span style={{ fontSize: 14, fontWeight: 700 }}>{c.valor ? brl(c.valor) : '—'}</span>
-                      {!fechado && <span style={{ fontSize: 11, color: corDias, fontWeight: c.semaforo === 'verde' ? 400 : 700, display: 'inline-flex', alignItems: 'center', gap: 3 }}><Clock size={12} strokeWidth={1.5} aria-hidden />{c.dias_na_etapa} {c.dias_na_etapa === 1 ? 'dia' : 'dias'} na etapa</span>}
+                      {!fechado && <span style={{ fontSize: 12, color: corDias, fontWeight: c.semaforo === 'verde' ? 400 : 700, display: 'inline-flex', alignItems: 'center', gap: 3 }}><Clock size={12} strokeWidth={1.5} aria-hidden />{c.dias_na_etapa} {c.dias_na_etapa === 1 ? 'dia' : 'dias'} na etapa</span>}
                     </div>
-                    {c.responsavel_nome && <div style={{ fontSize: 11, color: C.TEXTM, marginTop: 2, display: 'flex', alignItems: 'center', gap: 3 }}><User size={12} strokeWidth={1.5} aria-hidden />{c.responsavel_nome}</div>}
-                    {c.motivo_perda && <div style={{ fontSize: 11, color: C.RED, marginTop: 2 }}>motivo: {c.motivo_perda}</div>}
+                    {c.responsavel_nome && <div style={{ fontSize: 12, color: C.TEXTM, marginTop: 2, display: 'flex', alignItems: 'center', gap: 3 }}><User size={12} strokeWidth={1.5} aria-hidden />{c.responsavel_nome}</div>}
+                    {c.motivo_perda && <div style={{ fontSize: 12, color: C.RED, marginTop: 2 }}>motivo: {c.motivo_perda}</div>}
                     <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                       {wa && <a href={wa} target="_blank" rel="noopener noreferrer" style={chip('#fff', C.WA)} data-testid="crm-cartao-whatsapp" onClick={(e) => e.stopPropagation()}><MessageCircle size={13} strokeWidth={1.5} aria-hidden /> WhatsApp</a>}
                       {!soLeitura && (
@@ -187,7 +187,7 @@ export default function PipelinePage() {
 function Indicador({ rotulo, valor, ajuda, destaque }: { rotulo: string; valor: string; ajuda?: string; destaque?: boolean }) {
   return (
     <div style={{ background: destaque ? C.ESPRESSO : '#fff', color: destaque ? C.OFFWHITE : C.ESPRESSO, border: `1px solid ${destaque ? C.ESPRESSO : C.BORDA}`, borderRadius: 12, padding: '8px 12px', minWidth: 140 }}>
-      <div style={{ fontSize: 11, opacity: 0.8, display: 'inline-flex', alignItems: 'center', gap: 2 }}>{rotulo}{ajuda && <AjudaCampo chave={ajuda} />}</div>
+      <div style={{ fontSize: 12, opacity: 0.8, display: 'inline-flex', alignItems: 'center', gap: 2 }}>{rotulo}{ajuda && <AjudaCampo chave={ajuda} />}</div>
       <div style={{ fontSize: 15, fontWeight: 700 }}>{valor}</div>
     </div>
   )

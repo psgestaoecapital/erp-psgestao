@@ -156,7 +156,9 @@ test.describe('P&M Social — planejamento, posts, calendário e post que vira j
     await ed.getByTestId('planejamento-cliente-input').fill('Pet Amigo')
     await ed.getByTestId('planejamento-cliente-opcao').first().click({ timeout: 15000 })
     await ed.getByTestId('planejamento-mes').fill(mes.slice(0, 7))
-    await ed.getByTestId('planejamento-campanha').fill(`E2E Social tela ${CARIMBO}`)
+    // #8406 (tela 118) trocou o campo Campanha de input de texto livre por <select> das campanhas
+    // cadastradas; campanha é opcional e nenhum expect abaixo a verifica — seleciona "— sem campanha —".
+    await ed.getByTestId('planejamento-campanha').selectOption('')
     await ed.getByTestId('planejamento-titulo').fill(`E2E Social tela ${CARIMBO}`)
     await expect(ed.getByTestId('ajuda-pm.planejamento.campanha')).toBeVisible()
     await ed.getByTestId('planejamento-salvar').click()

@@ -29,10 +29,10 @@ type Briefing = {
   id: string; company_id: string; cliente_id: string | null; titulo: string
   descricao: string | null; objetivo: string | null; publico_alvo: string | null
   referencias: string | null; tipo_servico: string | null; prioridade: string | null
-  prazo_desejado: string | null; status: string; created_at: string; fee_id?: string | null; atendimento_id?: string | null
+  prazo_desejado: string | null; status: string; created_at: string; fee_id?: string | null; atendimento_id?: string | null; contato?: string | null
 }
-type Form = { cliente_id: string; cliente_nome: string; titulo: string; objetivo: string; descricao: string; publico_alvo: string; referencias: string; tipo_servico: string; prazo_desejado: string; fee_id: string; proposta_origem_id: string; atendimento_id: string }
-const VAZIO: Form = { cliente_id: '', cliente_nome: '', titulo: '', objetivo: '', descricao: '', publico_alvo: '', referencias: '', tipo_servico: '', prazo_desejado: '', fee_id: '', proposta_origem_id: '', atendimento_id: '' }
+type Form = { cliente_id: string; cliente_nome: string; titulo: string; objetivo: string; descricao: string; publico_alvo: string; referencias: string; tipo_servico: string; prazo_desejado: string; fee_id: string; proposta_origem_id: string; atendimento_id: string; contato: string }
+const VAZIO: Form = { cliente_id: '', cliente_nome: '', titulo: '', objetivo: '', descricao: '', publico_alvo: '', referencias: '', tipo_servico: '', prazo_desejado: '', fee_id: '', proposta_origem_id: '', atendimento_id: '', contato: '' }
 // #5461 · item "Disponível para briefing": serviço vendido de um contrato recorrente ativo (fn_pm_briefing_disponiveis).
 type Disponivel = {
   proposta_id: string; proposta_numero: string | null; contrato_id: string | null; contrato_numero: string | null
@@ -210,11 +210,12 @@ export default function BriefingsPage() {
       const { data: f } = await supabase.from('agency_contratos').select('id, cliente_id, proposta_id, responsavel_id').eq('id', feeId).eq('company_id', empresa).maybeSingle()
       if (!f) return
       const fee = f as { id: string; cliente_id: string | null; proposta_id: string | null; responsavel_id: string | null }
-      let nome = ''
+      let nome = ''; let contatoCli = ''
       if (fee.cliente_id) {
-        const { data: cl } = await supabase.from('agency_clientes').select('nome, nome_fantasia').eq('id', fee.cliente_id).maybeSingle()
-        const c = cl as { nome: string; nome_fantasia: string | null } | null
+        const { data: cl } = await supabase.from('agency_clientes').select('nome, nome_fantasia, contato_principal').eq('id', fee.cliente_id).maybeSingle()
+        const c = cl as { nome: string; nome_fantasia: string | null; contato_principal: string | null } | null
         nome = c ? (c.nome_fantasia || c.nome) : ''
+        contatoCli = c?.contato_principal ?? ''
       }
       // Escopo herdado do fee: vem do contrato da proposta, pela mesma fonte do botão "Iniciar briefing"
       // (fn_pm_briefing_disponiveis, SECURITY DEFINER com guarda de empresa). Sem escopo → campos vazios.
@@ -230,7 +231,8 @@ export default function BriefingsPage() {
       const mes = new Date().toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })
       // #12648: briefing do fee já sugere o atendimento = responsável do fee/contrato (o usuário pode trocar).
       // Z1 · e65d58a6: nasce pré-preenchido com o escopo do fee (objetivo/descrição herdados da proposta).
-      setForm({ ...VAZIO, fee_id: fee.id, cliente_id: fee.cliente_id ?? '', cliente_nome: nome, atendimento_id: fee.responsavel_id ?? '', objetivo, descricao, titulo: `Briefing do fee${nome ? ` — ${nome}` : ''} · ${mes}` })
+      // req acfa5bf5 · contato herdado do cliente (editável): evita redigitar o contato em todo documento.
+      setForm({ ...VAZIO, fee_id: fee.id, cliente_id: fee.cliente_id ?? '', cliente_nome: nome, atendimento_id: fee.responsavel_id ?? '', contato: contatoCli, objetivo, descricao, titulo: `Briefing do fee${nome ? ` — ${nome}` : ''} · ${mes}` })
       setEditId(null); setEditStatus(null); setNovo(true)
     })()
   }, [empresa])
@@ -273,7 +275,7 @@ export default function BriefingsPage() {
       cliente_id: b.cliente_id ?? '', cliente_nome: b.cliente_id ? (nomes[b.cliente_id] ?? '') : '', titulo: b.titulo,
       objetivo: b.objetivo ?? '', descricao: b.descricao ?? '', publico_alvo: b.publico_alvo ?? '', referencias: b.referencias ?? '',
       tipo_servico: b.tipo_servico ?? '', prazo_desejado: b.prazo_desejado?.slice(0, 10) ?? '', fee_id: b.fee_id ?? '', proposta_origem_id: '',
-      atendimento_id: b.atendimento_id ?? '',
+      atendimento_id: b.atendimento_id ?? '', contato: b.contato ?? '',
     })
     setEditId(b.id); setEditStatus(b.status); setNovo(true)
   }
@@ -309,6 +311,7 @@ export default function BriefingsPage() {
       publico_alvo: form.publico_alvo.trim() || null, referencias: form.referencias.trim() || null,
       tipo_servico: form.tipo_servico.trim() || null, prazo_desejado: form.prazo_desejado || null,
       atendimento_id: form.atendimento_id || null,  // #12648
+      contato: form.contato.trim() || null,  // req acfa5bf5 · contato herdado do cliente (editável)
       ...(form.fee_id ? { fee_id: form.fee_id } : {}),
     }
     if (editId && editStatus === 'novo') {
@@ -378,7 +381,7 @@ export default function BriefingsPage() {
       titulo="Briefings"
       subtitulo="O pedido do cliente, registrado do jeito certo — e transformado em job com um toque."
       acaoPrincipal={
-        <span className="inline-flex items-center"><button onClick={() => setNovo(true)} className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--ps-estrutura)] px-4 py-2.5 text-[length:var(--ps-fs-sm)] font-medium text-white shadow-sm hover:opacity-90" data-testid="briefing-novo"><Plus size={15} /> Novo briefing</button><AjudaCampo chave="pm.briefing.novo" /></span>
+        <span className="inline-flex items-center"><button onClick={() => setNovo(true)} className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--ps-estrutura)] px-4 py-2.5 text-[length:var(--ps-fs-sm)] font-medium text-[color:var(--ps-contraste,var(--ps-fundo))] shadow-sm hover:opacity-90" data-testid="briefing-novo"><Plus size={15} /> Novo briefing</button><AjudaCampo chave="pm.briefing.novo" /></span>
       }
     >
       <div className="pb-20" data-testid="briefings-page">
@@ -415,7 +418,7 @@ export default function BriefingsPage() {
             ) : (
               <div className="grid gap-2" data-testid="disponiveis-lista">
                 {disponiveis.map((d, i) => (
-                  <div key={`${d.proposta_id}-${d.item_id ?? i}`} className="flex flex-wrap items-center gap-3 rounded-2xl border border-[color-mix(in_srgb,var(--ps-texto)_10%,transparent)] bg-white px-4 py-3" data-testid="disponivel-item">
+                  <div key={`${d.proposta_id}-${d.item_id ?? i}`} className="flex flex-wrap items-center gap-3 rounded-2xl border border-[color-mix(in_srgb,var(--ps-texto)_10%,transparent)] bg-[var(--ps-superficie)] px-4 py-3" data-testid="disponivel-item">
                     <div className="min-w-[220px] flex-1">
                       <div className="font-medium">{d.servico || 'Serviço'}<span className="font-normal text-[color:var(--ps-texto-suave)]"> · {d.cliente_nome || 'cliente'}</span></div>
                       <div className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
@@ -427,7 +430,7 @@ export default function BriefingsPage() {
                     </div>
                     {(d.briefings_feitos ?? 0) > 0 && <span className="rounded-full bg-[color-mix(in_srgb,var(--ps-verde)_22%,var(--ps-superficie))] px-2.5 py-0.5 text-[length:var(--ps-fs-xs)] font-semibold text-[color-mix(in_srgb,var(--ps-verde)_55%,var(--ps-texto))]">{d.briefings_feitos} briefing{(d.briefings_feitos ?? 0) > 1 ? 's' : ''} feito{(d.briefings_feitos ?? 0) > 1 ? 's' : ''}</span>}
                     <span className="inline-flex items-center">
-                      <button onClick={() => iniciarBriefing(d)} className="inline-flex items-center gap-1.5 rounded-xl bg-[color:var(--ps-texto)] px-3.5 py-1.5 text-[length:var(--ps-fs-xs)] font-medium text-white hover:bg-[color-mix(in_srgb,var(--ps-texto)_90%,transparent)]" data-testid="disponivel-iniciar"><Plus size={14} /> Iniciar briefing</button>
+                      <button onClick={() => iniciarBriefing(d)} className="inline-flex items-center gap-1.5 rounded-xl bg-[color:var(--ps-texto)] px-3.5 py-1.5 text-[length:var(--ps-fs-xs)] font-medium text-[color:var(--ps-contraste,var(--ps-fundo))] hover:bg-[color-mix(in_srgb,var(--ps-texto)_90%,transparent)]" data-testid="disponivel-iniciar"><Plus size={14} /> Iniciar briefing</button>
                       <AjudaCampo chave="pm.briefing.iniciar_do_contrato" />
                     </span>
                   </div>
@@ -439,13 +442,13 @@ export default function BriefingsPage() {
             <div className="rounded-2xl border border-dashed border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-10 text-center">
               <div className="text-[length:var(--ps-fs-base)] font-medium">Nenhum briefing ainda</div>
               <p className="mt-1 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Registre o briefing da reunião com o cliente: objetivo, mensagem, entregáveis, prazos e o que evitar.</p>
-              <button onClick={() => setNovo(true)} className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[var(--ps-destaque)] px-4 py-2 text-[length:var(--ps-fs-sm)] font-medium text-white"><Plus size={14} /> Novo briefing</button>
+              <button onClick={() => setNovo(true)} className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[var(--ps-destaque)] px-4 py-2 text-[length:var(--ps-fs-sm)] font-medium text-[color:var(--ps-contraste,var(--ps-fundo))]"><Plus size={14} /> Novo briefing</button>
             </div>
           ) : (
             <div className="grid gap-2">
               {briefings.map((b) => {
                 return (
-                  <div key={b.id} className="flex flex-wrap items-center gap-3 rounded-2xl border border-[color-mix(in_srgb,var(--ps-texto)_10%,transparent)] bg-white px-4 py-3" data-testid="briefing-item">
+                  <div key={b.id} className="flex flex-wrap items-center gap-3 rounded-2xl border border-[color-mix(in_srgb,var(--ps-texto)_10%,transparent)] bg-[var(--ps-superficie)] px-4 py-3" data-testid="briefing-item">
                     <div className="min-w-[200px] flex-1">
                       <div className="font-medium">{b.titulo}<span className="font-normal text-[color:var(--ps-texto-suave)]"> · {b.cliente_id ? (nomes[b.cliente_id] ?? 'cliente') : 'sem cliente'}</span></div>
                       {(b.objetivo || b.descricao) && <div className="mt-0.5 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">{resumo(b.objetivo || b.descricao)}</div>}
@@ -473,8 +476,8 @@ export default function BriefingsPage() {
     </PaginaPremium>
 
       {novo && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-0 sm:p-4" onClick={fechar}>
-          <div className="min-h-full w-full bg-white p-5 sm:mt-8 sm:min-h-0 sm:max-w-5xl sm:rounded-2xl" onClick={(e) => e.stopPropagation()} data-testid="briefing-modal">
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[color-mix(in_srgb,var(--ps-estrutura)_40%,transparent)] p-0 sm:p-4" onClick={fechar}>
+          <div className="min-h-full w-full bg-[var(--ps-superficie)] p-5 sm:mt-8 sm:min-h-0 sm:max-w-5xl sm:rounded-2xl" onClick={(e) => e.stopPropagation()} data-testid="briefing-modal">
             <h2 className="mb-3 text-[length:var(--ps-fs-lg)] font-medium">{editId ? 'Briefing' : 'Novo briefing'}</h2>
             <div className="flex flex-col gap-4 lg:flex-row">
             <div className="space-y-3 lg:min-w-0 lg:flex-1">
@@ -486,7 +489,7 @@ export default function BriefingsPage() {
                     </span>
                     {!conversaAberta && (
                       <button type="button" onClick={() => setConversaAberta(true)} data-testid="briefing-conversa-abrir"
-                        className="rounded-lg border border-[color-mix(in_srgb,var(--ps-destaque)_50%,transparent)] bg-white px-3 py-1.5 text-[length:var(--ps-fs-xs)] font-medium text-[color-mix(in_srgb,var(--ps-destaque)_60%,var(--ps-texto))]">Colar conversa</button>
+                        className="rounded-lg border border-[color-mix(in_srgb,var(--ps-destaque)_50%,transparent)] bg-[var(--ps-superficie)] px-3 py-1.5 text-[length:var(--ps-fs-xs)] font-medium text-[color-mix(in_srgb,var(--ps-destaque)_60%,var(--ps-texto))]">Colar conversa</button>
                     )}
                   </div>
                   <p className="mt-1 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Cole o WhatsApp, e-mail ou transcrição. A IA preenche o briefing e lista o que falta perguntar — confira e edite antes de salvar. O texto colado não é guardado.</p>
@@ -497,7 +500,7 @@ export default function BriefingsPage() {
                       <div className="flex justify-end gap-2">
                         <button type="button" onClick={() => { setConversaAberta(false); setConversa('') }} className="rounded-lg border border-[color-mix(in_srgb,var(--ps-texto)_15%,transparent)] px-3 py-1.5 text-[length:var(--ps-fs-xs)]">Cancelar</button>
                         <button type="button" disabled={montando} onClick={() => void montarDaConversa()} data-testid="briefing-conversa-montar"
-                          className="rounded-lg bg-[color:var(--ps-texto)] px-3 py-1.5 text-[length:var(--ps-fs-xs)] font-medium text-white disabled:opacity-40">{montando ? 'Montando…' : 'Montar briefing'}</button>
+                          className="rounded-lg bg-[color:var(--ps-texto)] px-3 py-1.5 text-[length:var(--ps-fs-xs)] font-medium text-[color:var(--ps-contraste,var(--ps-fundo))] disabled:opacity-40">{montando ? 'Montando…' : 'Montar briefing'}</button>
                       </div>
                     </div>
                   )}
@@ -528,7 +531,15 @@ export default function BriefingsPage() {
                 </div>
               )}
               <ClienteBusca empresa={empresa} valorNome={form.cliente_nome} testId="briefing-cliente"
-                onEscolher={(id, nome) => setForm({ ...form, cliente_id: id, cliente_nome: nome })} onLimpar={() => setForm({ ...form, cliente_id: '', cliente_nome: '' })} />
+                onEscolher={(id, nome) => {
+                  setForm({ ...form, cliente_id: id, cliente_nome: nome })
+                  // req acfa5bf5 · herda o contato do cliente só quando o campo está vazio (nunca sobrescreve o que foi digitado).
+                  if (!form.contato.trim()) void (async () => {
+                    const { data: cl } = await supabase.from('agency_clientes').select('contato_principal').eq('id', id).maybeSingle()
+                    const contatoCli = (cl as { contato_principal: string | null } | null)?.contato_principal ?? ''
+                    if (contatoCli) setForm((f) => (f.cliente_id === id && !f.contato.trim() ? { ...f, contato: contatoCli } : f))
+                  })()
+                }} onLimpar={() => setForm({ ...form, cliente_id: '', cliente_nome: '' })} />
               <label className="block"><span className={rot}>Título *<AjudaCampo chave="pm.briefing.titulo" /></span>
                 <input className={inp} value={form.titulo} onChange={(e) => setForm({ ...form, titulo: e.target.value })} placeholder="Ex.: Campanha Dia das Crianças — carrossel + stories" data-testid="briefing-titulo" /></label>
               <label className="block"><span className={rot}>Objetivo<AjudaCampo chave="pm.briefing.objetivo" /></span>
@@ -557,6 +568,13 @@ export default function BriefingsPage() {
                   {roteado && form.atendimento_id && form.atendimento_id === autoAtendRef.current && (
                     <span className="mt-1 block text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]" data-testid="briefing-roteado">Roteado automaticamente pelo tipo de serviço — você pode trocar.</span>
                   )}</label>
+                {/* req acfa5bf5 · Contato do cliente herdado (editável): pré-preenchido do cadastro do cliente/fee,
+                    editável só quando muda — evita redigitar o contato em todo documento. */}
+                <label className="block"><span className={rot}>Contato do cliente<AjudaCampo chave="pm.briefing.contato" /></span>
+                  <input className={inp} value={form.contato} onChange={(e) => setForm({ ...form, contato: e.target.value })} placeholder="quem fala pelo cliente (nome, e-mail ou telefone)" data-testid="briefing-contato" />
+                  {form.contato && form.cliente_id && (
+                    <span className="mt-1 block text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]" data-testid="briefing-contato-herdado">Herdado do cadastro do cliente — você pode trocar.</span>
+                  )}</label>
               </div>
               {/* req 8c772726 · intake dinâmico: perguntas que aparecem conforme o tipo de serviço escolhido (só no briefing novo). */}
               {!editId && INTAKE_CAMPOS[form.tipo_servico] && (
@@ -579,16 +597,16 @@ export default function BriefingsPage() {
               <BriefingContexto clienteId={form.cliente_id || null} clienteNome={form.cliente_nome} empresa={empresa} />
             </aside>
             </div>
-            <div className="sticky bottom-0 mt-4 flex justify-end gap-2 bg-white pt-2">
+            <div className="sticky bottom-0 mt-4 flex justify-end gap-2 bg-[var(--ps-superficie)] pt-2">
               <button onClick={fechar} className="rounded-xl border border-[color-mix(in_srgb,var(--ps-texto)_15%,transparent)] px-4 py-2 text-[length:var(--ps-fs-sm)]">Cancelar</button>
-              <button disabled={busy} onClick={() => void criar()} className="rounded-xl bg-[color:var(--ps-texto)] px-4 py-2 text-[length:var(--ps-fs-sm)] font-medium text-white disabled:opacity-40" data-testid="briefing-salvar">{busy ? 'Salvando…' : editId ? 'Salvar briefing' : 'Criar briefing'}</button>
+              <button disabled={busy} onClick={() => void criar()} className="rounded-xl bg-[color:var(--ps-texto)] px-4 py-2 text-[length:var(--ps-fs-sm)] font-medium text-[color:var(--ps-contraste,var(--ps-fundo))] disabled:opacity-40" data-testid="briefing-salvar">{busy ? 'Salvando…' : editId ? 'Salvar briefing' : 'Criar briefing'}</button>
             </div>
           </div>
         </div>
       )}
 
       {toast && (
-        <div className="fixed bottom-5 left-1/2 z-[60] flex -translate-x-1/2 items-center gap-3 rounded-full bg-[color:var(--ps-texto)] px-4 py-2 text-[length:var(--ps-fs-sm)] text-white shadow-lg" data-testid="briefing-toast">
+        <div className="fixed bottom-5 left-1/2 z-[60] flex -translate-x-1/2 items-center gap-3 rounded-full bg-[color:var(--ps-texto)] px-4 py-2 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-contraste,var(--ps-fundo))] shadow-lg" data-testid="briefing-toast">
           {toast.texto}
           {toast.jobId && <Link href={`/dashboard/pm/pauta?job=${toast.jobId}`} className="font-semibold text-[color:var(--ps-destaque)] underline">abrir o job</Link>}
         </div>

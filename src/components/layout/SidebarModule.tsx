@@ -89,7 +89,11 @@ export default function SidebarModule({ modulo, pathname, currentTab, isExpanded
       </button>
 
       {isExpanded && modulo.items && (
-        <div className="bg-[#2D1A0E]">
+        // O submenu aberto fica um tom mais escuro que a barra, mas SEMPRE sobre o tema ativo (CEO 10/12): em vez de um
+        // espresso cravado, um escurecimento translúcido sobre var(--ps-estrutura) — acompanha verde, espresso e os
+        // demais temas, no computador e na gaveta do celular (que reusa este SidebarModule).
+        <div className="bg-black/15">
+
           {modulo.items.map((item) => (
             <SidebarSubItem
               key={item.id}

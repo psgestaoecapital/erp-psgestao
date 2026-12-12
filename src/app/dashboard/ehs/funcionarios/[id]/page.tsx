@@ -279,6 +279,8 @@ function AbaDados({ funcionario, salario, onSaved }: { funcionario: Funcionario;
           )}
       </div>
 
+      <JornadaEsocial funcionarioId={funcionario.id} />
+
       <h3 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 18, fontWeight: 500, margin: '20px 0 12px' }}>Alocação</h3>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
         <F label="Empresa tomadora" chave="compliance.funcionario.empresa_tomadora" v={form.empresa_tomadora_nome || ''} onChange={(v) => set('empresa_tomadora_nome', v)} />
@@ -299,6 +301,116 @@ function AbaDados({ funcionario, salario, onSaved }: { funcionario: Funcionario;
         </button>
       </div>
     </section>
+  )
+}
+
+// eSocial · EC 141/2026 (fim da escala 6x1) · RADAR RD-107 — seletor do tpJornada do vínculo.
+// Fonte do domínio: fn_esocial_tp_jornada_listar (catálogo nacional, #7915). Ler/gravar o código do funcionário:
+// fn_rh_funcionario_jornada_obter/_definir (#7975) — SECURITY DEFINER, não expõem salário. A escolha é da empresa;
+// o sistema só informa e AVISA quando o código atual deixa de valer em 16/12/2026 (RD-107: nunca induzir a erro).
+type CatJornada = { codigo: string; descricao: string; vigencia_inicio: string | null; vigencia_fim: string | null }
+type JornadaAtual = { tp_jornada: string | null; precisa_ajuste: boolean | null; prazo_s2206: string | null; aviso: string | null }
+
+// Mesma regra de validade do banco (fn__esocial_tp_jornada_validar, usada pela ficha e pelo lote): a data de referência
+// vem do banco (fn__esocial_tp_jornada_data_referencia — helper único); código não vigente nela fica DESABILITADO com o
+// motivo. Nada cravado aqui — as datas vêm do catálogo parametrizado (esocial_tp_jornada, com fonte_url).
+const fmtDataBR = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`
+function motivoInvalido(c: CatJornada, ref: string | null): string | null {
+  const r = ref ?? new Date().toISOString().slice(0, 10)
+  if (c.vigencia_fim && c.vigencia_fim.slice(0, 10) < r) return `não aceito depois de ${fmtDataBR(c.vigencia_fim)} (EC 141/2026)`
+  if (c.vigencia_inicio && c.vigencia_inicio.slice(0, 10) > r) return `aceito só a partir de ${fmtDataBR(c.vigencia_inicio)}`
+  return null
+}
+function sufixoVigencia(c: CatJornada): string {
+  if (c.vigencia_inicio && !c.vigencia_fim) return ' · novo (EC 141/2026)'
+  return ''
+}
+
+function JornadaEsocial({ funcionarioId }: { funcionarioId: string }) {
+  const [catalogo, setCatalogo] = useState<CatJornada[]>([])
+  const [atual, setAtual] = useState<JornadaAtual | null>(null)
+  const [valor, setValor] = useState<string>('')
+  const [salvando, setSalvando] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+  const [refData, setRefData] = useState<string | null>(null)
+
+  const carregar = useCallback(async () => {
+    const hoje = new Date().toISOString().slice(0, 10)
+    const [cat, cur, ref] = await Promise.all([
+      supabase.rpc('fn_esocial_tp_jornada_listar', { p_data: hoje, p_somente_vigentes: false }),
+      supabase.rpc('fn_rh_funcionario_jornada_obter', { p_funcionario_id: funcionarioId }),
+      supabase.rpc('fn__esocial_tp_jornada_data_referencia'),
+    ])
+    if (!cat.error && cat.data) setCatalogo(cat.data as CatJornada[])
+    // sem resposta do banco: usa hoje (o banco valida de novo ao gravar)
+    setRefData(!ref.error && typeof ref.data === 'string' ? ref.data : hoje)
+    const row = !cur.error && Array.isArray(cur.data) ? (cur.data[0] as JornadaAtual | undefined) : (cur.data as JornadaAtual | null)
+    setAtual(row ?? null)
+    setValor(row?.tp_jornada ?? '')
+  }, [funcionarioId])
+
+  useEffect(() => { carregar() }, [carregar])
+
+  async function salvar(novo: string) {
+    setSalvando(true)
+    setMsg(null)
+    try {
+      const { error } = await supabase.rpc('fn_rh_funcionario_jornada_definir', {
+        p_funcionario_id: funcionarioId,
+        p_tp_jornada: novo === '' ? null : novo,
+      })
+      if (error) throw error
+      setMsg('Tipo de jornada salvo.')
+      await carregar()
+    } catch (e: any) {
+      // a mensagem do banco já diz o porquê (código vencido/inexistente, perfil sem permissão)
+      setMsg(`Não salvou: ${e?.message || 'verifique a conexão e tente de novo.'}`)
+      setValor(atual?.tp_jornada ?? '')
+    } finally {
+      setSalvando(false)
+      setTimeout(() => setMsg(null), 4000)
+    }
+  }
+
+  const precisaAjuste = atual?.precisa_ajuste === true
+
+  return (
+    <div style={{ marginTop: 16, maxWidth: 520 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
+        <label htmlFor="tp-jornada-esocial" style={{ fontSize: 11, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5 }}>
+          Tipo de jornada (eSocial)
+        </label>
+        <AjudaCampo chave="compliance.funcionario.tp_jornada" rota="/dashboard/ehs/funcionarios/[id]" />
+        <select
+          id="tp-jornada-esocial"
+          data-testid="tp-jornada-select"
+          value={valor}
+          disabled={salvando}
+          onChange={(e) => { setValor(e.target.value); void salvar(e.target.value) }}
+          style={{ ...inputStyle(), flexBasis: '100%', marginTop: 4, cursor: salvando ? 'not-allowed' : 'pointer' }}
+        >
+          <option value="">— não informado —</option>
+          {catalogo.map((c) => {
+            const motivo = motivoInvalido(c, refData)
+            return (
+              <option key={c.codigo} value={c.codigo} disabled={!!motivo}>
+                {c.codigo} — {c.descricao}{motivo ? ` — ${motivo}` : sufixoVigencia(c)}
+              </option>
+            )
+          })}
+        </select>
+      </div>
+
+      {msg && (<div style={{ marginTop: 8, fontSize: 12, color: C.espresso }}>{msg}</div>)}
+
+      {precisaAjuste && (
+        <div data-testid="tp-jornada-aviso" style={{ marginTop: 10, backgroundColor: C.beigeLt, border: `1px solid ${C.amber}`, color: C.espresso, padding: '10px 12px', borderRadius: 8, fontSize: 12.5, lineHeight: 1.5 }}>
+          Este tipo de jornada deixa de ser aceito em <b>16/12/2026</b> (EC 141/2026 — fim da escala 6x1).
+          É preciso informar o novo tipo de jornada no evento <b>S-2206</b> até <b>15/01/2027</b>.
+          A escolha do novo código é da empresa — este aviso só sinaliza o prazo legal.
+        </div>
+      )}
+    </div>
   )
 }
 

@@ -309,7 +309,7 @@ export default function MatrizPage() {
             <table style={{ borderCollapse: 'separate', borderSpacing: 0, fontSize: 12, width: '100%' }}>
               <thead>
                 <tr>
-                  <th style={{ ...headerStyle(), left: 0, position: 'sticky', zIndex: 3, background: C.beigeLt, minWidth: isCelular ? 130 : 200, padding: isCelular ? '6px 8px' : '8px 12px' }}>Funcionário</th>
+                  <th style={{ ...headerStyle(), left: 0, position: 'sticky', zIndex: 3, background: C.beigeLt, minWidth: isCelular ? 130 : 200, padding: isCelular ? '6px 8px' : '8px 12px' }}>Funcionário<AjudaCampo chave="ehs.matriz.coluna_funcionario" /></th>
                   {tiposFiltrados.map((t: Tipo) => isCelular ? (
                     <th key={t.id} style={{ ...headerStyle(), padding: '6px 2px', minWidth: 38, textAlign: 'center', opacity: t.obrigatorio ? 1 : 0.6 }}>
                       <button onClick={() => showToast(`${siglaDoc(t)} — ${t.nome}${t.obrigatorio ? ' (obrigatório)' : ' (opcional)'}`)}
@@ -379,24 +379,38 @@ export default function MatrizPage() {
         <div onClick={() => setGavetaAberta(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 150, display: 'flex', alignItems: 'flex-end' }}>
           <div data-testid="matriz-gaveta" onClick={(e) => e.stopPropagation()} style={{ background: 'white', width: '100%', borderRadius: '14px 14px 0 0', padding: 16, display: 'grid', gap: 10, boxSizing: 'border-box' }}>
             <div style={{ fontWeight: 700, color: C.espresso }}>Filtros</div>
-            <select aria-label="Tomadora" value={fTomadora} onChange={(e) => setFTomadora(e.target.value)} style={{ ...selectStyle(), width: '100%', padding: '9px 10px', fontSize: 14 }}>
-              <option value="">Todas as tomadoras</option>
-              {opcoesTomadora.map((x: string) => (<option key={x} value={x}>{x}</option>))}
-            </select>
-            <select aria-label="Obra" value={fObra} onChange={(e) => setFObra(e.target.value)} style={{ ...selectStyle(), width: '100%', padding: '9px 10px', fontSize: 14 }}>
-              <option value="">Todas as obras</option>
-              {opcoesObra.map((x: string) => (<option key={x} value={x}>{x}</option>))}
-            </select>
-            <select aria-label="Setor" value={fSetor} onChange={(e) => setFSetor(e.target.value)} style={{ ...selectStyle(), width: '100%', padding: '9px 10px', fontSize: 14 }}>
-              <option value="">Todos os setores</option>
-              {opcoesSetor.map((x: string) => (<option key={x} value={x}>{x}</option>))}
-            </select>
-            <select aria-label="Cargo" value={fCargo} onChange={(e) => setFCargo(e.target.value)} style={{ ...selectStyle(), width: '100%', padding: '9px 10px', fontSize: 14 }}>
-              <option value="">Todos os cargos</option>
-              {opcoesCargo.map((x: string) => (<option key={x} value={x}>{x}</option>))}
-            </select>
+            {/* RD-95: cada filtro da gaveta (celular) tem o "?" ao lado, reaproveitando as chaves já cadastradas da barra do computador. */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <select aria-label="Tomadora" value={fTomadora} onChange={(e) => setFTomadora(e.target.value)} style={{ ...selectStyle(), flex: 1, padding: '9px 10px', fontSize: 14 }}>
+                <option value="">Todas as tomadoras</option>
+                {opcoesTomadora.map((x: string) => (<option key={x} value={x}>{x}</option>))}
+              </select>
+              <AjudaCampo chave="ehs.matriz.filtro_tomadora" />
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <select aria-label="Obra" value={fObra} onChange={(e) => setFObra(e.target.value)} style={{ ...selectStyle(), flex: 1, padding: '9px 10px', fontSize: 14 }}>
+                <option value="">Todas as obras</option>
+                {opcoesObra.map((x: string) => (<option key={x} value={x}>{x}</option>))}
+              </select>
+              <AjudaCampo chave="ehs.matriz.filtro_obra" />
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <select aria-label="Setor" value={fSetor} onChange={(e) => setFSetor(e.target.value)} style={{ ...selectStyle(), flex: 1, padding: '9px 10px', fontSize: 14 }}>
+                <option value="">Todos os setores</option>
+                {opcoesSetor.map((x: string) => (<option key={x} value={x}>{x}</option>))}
+              </select>
+              <AjudaCampo chave="ehs.matriz.filtro_setor" />
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <select aria-label="Cargo" value={fCargo} onChange={(e) => setFCargo(e.target.value)} style={{ ...selectStyle(), flex: 1, padding: '9px 10px', fontSize: 14 }}>
+                <option value="">Todos os cargos</option>
+                {opcoesCargo.map((x: string) => (<option key={x} value={x}>{x}</option>))}
+              </select>
+              <AjudaCampo chave="ehs.matriz.filtro_cargo" />
+            </div>
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: C.espresso }}>
               <input type="checkbox" checked={mostrarOpcionais} onChange={(e) => setMostrarOpcionais(e.target.checked)} /> Mostrar documentos opcionais
+              <AjudaCampo chave="ehs.matriz.opcionais" />
             </label>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
               <button onClick={() => { setFTomadora(''); setFObra(''); setFSetor(''); setFCargo('') }} style={btnSecModal()}>Limpar</button>
@@ -479,8 +493,11 @@ function CelulaModal({
           {linha.nome_completo}
         </p>
         <h2 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 22, fontWeight: 400, margin: '4px 0 12px' }}>{celula.tipo_nome}</h2>
-        <div style={{ padding: '8px 14px', borderRadius: 999, fontSize: 13, fontWeight: 600, backgroundColor: d.bg, color: d.fg, display: 'inline-block', marginBottom: 12 }}>
-          {d.emoji} {d.label}
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginBottom: 12 }}>
+          <span style={{ padding: '8px 14px', borderRadius: 999, fontSize: 13, fontWeight: 600, backgroundColor: d.bg, color: d.fg, display: 'inline-block' }}>
+            {d.emoji} {d.label}
+          </span>
+          <AjudaCampo chave="ehs.matriz.status_celula" />
         </div>
         <div style={{ fontSize: 13, color: C.ink, lineHeight: 1.6 }}>
           {isNaoSeAplica ? (
@@ -495,9 +512,9 @@ function CelulaModal({
         </div>
 
         {mostrandoMotivo && (
-          <div style={{ marginTop: 16, padding: 12, background: C.beigeLt, borderRadius: 8 }}>
+          <div data-ajuda="ehs.matriz.dispensa_motivo" style={{ marginTop: 16, padding: 12, background: C.beigeLt, borderRadius: 8 }}>
             <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }}>
-              Motivo (opcional)
+              Motivo (opcional)<AjudaCampo chave="ehs.matriz.dispensa_motivo" />
             </label>
             <textarea
               value={motivo}
@@ -532,16 +549,20 @@ function CelulaModal({
             ) : (
               <>
                 {isNaoEmitido && (
-                  <button
-                    onClick={() => setMostrandoMotivo(true)}
-                    style={{ ...btnSecModal(), borderColor: C.neutral, color: C.neutral }}
-                  >
-                    🚫 Não se aplica
-                  </button>
+                  <>
+                    <button
+                      onClick={() => setMostrandoMotivo(true)}
+                      style={{ ...btnSecModal(), borderColor: C.neutral, color: C.neutral }}
+                    >
+                      🚫 Não se aplica
+                    </button>
+                    <AjudaCampo chave="ehs.matriz.acao_nao_se_aplica" />
+                  </>
                 )}
                 <button onClick={onSubstituir} style={btnPrimModal()}>
                   {celula.documento_id ? 'Substituir' : '📤 Fazer upload'}
                 </button>
+                <AjudaCampo chave="ehs.matriz.acao_upload" />
               </>
             )}
             <Link href={`/dashboard/ehs/funcionarios/${linha.funcionario_id}`} style={{ ...btnSecModal(), textDecoration: 'none' }}>

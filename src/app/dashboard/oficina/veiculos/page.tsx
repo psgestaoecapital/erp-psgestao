@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { ChevronLeft, Car, Plus, Search, Download, X } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import Modal from '@/components/ui/Modal'
 
 const ESP = '#3D2314'; const BG = '#FAF7F2'; const GOLD = '#C8941A'; const LINE = '#E7DECF'; const ESP60 = 'rgba(61,35,20,0.55)'; const OK = '#166534'; const RED = '#B91C1C'
 const ROTA = '/dashboard/oficina/veiculos'
@@ -45,6 +46,9 @@ export default function VeiculosPage() {
   const [hist, setHist] = useState<{ veicId: string; lista: OSHist[] } | null>(null)
   const [sugestoes, setSugestoes] = useState<Array<{ placa: string; marca: string | null; modelo: string | null; ano: number | null; km: number | null }> | null>(null)
   const [consultando, setConsultando] = useState(false)
+  // RD-106: confirmação de inativar/reativar no modal do kit (nunca window.confirm do navegador).
+  const [alvoInativar, setAlvoInativar] = useState<Veiculo | null>(null)
+  const [inativando, setInativando] = useState(false)
 
   // busca de clientes (base erp_clientes)
   useEffect(() => {
@@ -85,10 +89,14 @@ export default function VeiculosPage() {
     if (error || r?.ok === false) { setErro(r?.msg ?? error?.message ?? 'Não foi possível salvar.'); return }
     setEdit(null); setMsg('Veículo salvo ✓'); await carregar()
   }
-  async function inativar(v: Veiculo) {
-    if (!companyId) return
-    if (!window.confirm(`${v.ativo ? 'Inativar' : 'Reativar'} o veículo ${v.placa}?`)) return
+  // RD-106: a confirmação é no modal do kit (setAlvoInativar abre; aqui confirma o alvo escolhido).
+  async function confirmarInativar() {
+    if (!companyId || !alvoInativar) return
+    const v = alvoInativar
+    setInativando(true)
     const { error } = await supabase.rpc('fn_oficina_veiculo_inativar', { p_company_id: companyId, p_unidade_id: v.id, p_ativo: !v.ativo })
+    setInativando(false)
+    setAlvoInativar(null)
     if (error) { setErro(error.message); return }
     await carregar()
   }
@@ -180,6 +188,14 @@ export default function VeiculosPage() {
           {msg && <div style={{ fontSize: 12.5, color: OK, background: '#ECFDF5', border: `1px solid ${LINE}`, borderRadius: 8, padding: 8, marginBottom: 10 }} onClick={() => setMsg(null)}>{msg}</div>}
           {erro && <div role="alert" style={{ fontSize: 13, color: RED, background: '#FEE2E2', borderRadius: 8, padding: 10, marginBottom: 10 }}>{erro}</div>}
 
+          {!cliente && (
+            <div style={{ background: '#fff', border: `1px dashed ${LINE}`, borderRadius: 10, padding: 28, textAlign: 'center', color: ESP60, fontSize: 13, lineHeight: 1.6 }}>
+              <Car size={28} style={{ color: GOLD, marginBottom: 8 }} />
+              <div style={{ fontWeight: 700, color: ESP, fontSize: 14, marginBottom: 4 }}>Comece escolhendo o cliente</div>
+              <div>Busque o cliente no campo acima para ver, incluir ou editar os veículos (placas) dele. Depois você pode cadastrar um novo veículo ou importar as placas que já apareceram nas ordens de serviço.</div>
+            </div>
+          )}
+
           {cliente && (
             <>
               <div style={{ display: 'flex', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
@@ -215,7 +231,7 @@ export default function VeiculosPage() {
                         <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 6 }}>
                           <button onClick={() => void verHistorico(v)} style={{ minHeight: 32, padding: '0 10px', borderRadius: 8, border: `1px solid ${LINE}`, background: '#fff', color: ESP, fontSize: 11.5, cursor: 'pointer' }}>Histórico</button>
                           <button onClick={() => { setErro(null); setEdit({ ...v }) }} data-testid={`veic-editar-${v.id}`} style={{ minHeight: 32, padding: '0 10px', borderRadius: 8, border: `1px solid ${GOLD}`, background: '#fff', color: GOLD, fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}>Editar</button>
-                          <button onClick={() => void inativar(v)} style={{ minHeight: 32, padding: '0 10px', borderRadius: 8, border: `1px solid ${LINE}`, background: '#fff', color: ESP60, fontSize: 11.5, cursor: 'pointer' }}>{v.ativo ? 'Inativar' : 'Reativar'}</button>
+                          <button onClick={() => setAlvoInativar(v)} data-testid={`veic-inativar-${v.id}`} style={{ minHeight: 32, padding: '0 10px', borderRadius: 8, border: `1px solid ${LINE}`, background: '#fff', color: ESP60, fontSize: 11.5, cursor: 'pointer' }}>{v.ativo ? 'Inativar' : 'Reativar'}</button>
                         </span>
                       </div>
                       {hist?.veicId === v.id && (
@@ -268,6 +284,28 @@ export default function VeiculosPage() {
           )}
         </>
       )}
+
+      <Modal
+        open={!!alvoInativar}
+        onClose={() => { if (!inativando) setAlvoInativar(null) }}
+        title={alvoInativar?.ativo ? 'Inativar veículo' : 'Reativar veículo'}
+        footer={alvoInativar && (
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+            <button type="button" onClick={() => setAlvoInativar(null)} disabled={inativando} style={{ minHeight: 40, padding: '0 14px', borderRadius: 8, border: `1px solid ${LINE}`, background: '#fff', color: ESP, cursor: 'pointer' }}>Cancelar</button>
+            <button type="button" data-testid="veic-inativar-confirmar" onClick={() => void confirmarInativar()} disabled={inativando} style={{ minHeight: 40, padding: '0 16px', borderRadius: 8, background: GOLD, color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer', opacity: inativando ? 0.6 : 1 }}>
+              {inativando ? 'Processando…' : alvoInativar.ativo ? 'Inativar' : 'Reativar'}
+            </button>
+          </div>
+        )}
+      >
+        {alvoInativar && (
+          <div style={{ fontSize: 13, color: ESP }}>
+            {alvoInativar.ativo
+              ? <>Inativar o veículo <b>{alvoInativar.placa}</b>? Ele sai das listagens ativas, mas o histórico de OS fica guardado e pode ser reativado depois.</>
+              : <>Reativar o veículo <b>{alvoInativar.placa}</b>? Ele volta a aparecer nas listagens ativas.</>}
+          </div>
+        )}
+      </Modal>
     </div>
   )
 }

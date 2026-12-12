@@ -98,9 +98,31 @@ export default function AjustarValoresModal({
     if (valorContaNum <= 0) { setErro('O valor da conta deve ser maior que zero.'); return }
     setLoading(true); setErro(null)
 
-    // caminho PARCIAL ("deixar em aberto"): se o valor foi corrigido, persiste a correção primeiro (só valor),
-    // depois registra o recebido/pago parcial (mantém saldo em aberto → título 'parcial').
+    // caminho PARCIAL ("deixar em aberto"): quando o movimento está vinculado, UMA ÚNICA RPC atômica —
+    // fn_conciliacao_ajustar_valores corrige o valor do título (se mudou) E soma o valor do MOVIMENTO
+    // ao valor já pago (nunca além do líquido), concilia o movimento (aplicar_match → baixa = valor do
+    // movimento) e deixa o saldo em aberto → título 'parcial'. Tudo ou nada: se a conciliação falhar,
+    // nada é gravado (a própria função faz RAISE e desfaz o UPDATE do título).
+    // ANTES eram DUAS chamadas (ajustar_valores sem movimento, que pagava o título INTEIRO, e depois
+    // registrar_pagamento, que dava erro de "já pago") — era o "ERRO na tela" do caso Gean, onde a 1ª
+    // chamada deixava a baixa cheia e o título quitado mesmo com o movimento sendo parcial.
     if (recebeuMenos && modo === 'parcial') {
+      if (movimentoId) {
+        const { data, error } = await supabase.rpc('fn_conciliacao_ajustar_valores', {
+          p_lancamento_id: lancamentoId, p_tipo: tipo, p_valor_juros: 0, p_valor_desconto: 0,
+          p_observacao: obs.trim() || null, p_valor_novo: valorMudou ? valorContaNum : null,
+          p_movimento_id: movimentoId,
+        })
+        setLoading(false)
+        if (error) { setErro(error.message); return }
+        const r = data as { sucesso?: boolean; erro?: string; conciliado?: boolean } | null
+        if (r?.sucesso === false) { setErro(r?.erro ?? 'Falha ao registrar o pagamento parcial'); return }
+        if (r?.conciliado && onConciliado) { onConciliado(); onClose(); return }
+        onSucesso(); onClose()
+        return
+      }
+      // Fallback (sem movimento vinculado): corrige o valor (se mudou) e registra o parcial — fluxo antigo,
+      // comportamento inalterado (a correção sem p_movimento_id segue o mesmo caminho de sempre).
       if (valorMudou) {
         const { data: dv, error: ev } = await supabase.rpc('fn_conciliacao_ajustar_valores', {
           p_lancamento_id: lancamentoId, p_tipo: tipo, p_valor_juros: 0, p_valor_desconto: 0,

@@ -34,6 +34,20 @@ ok(independentes(AA, [A]).startsWith('duvida:'), 'analisador: duas migrations na
 ok(independentes(DEP, [A]).startsWith('duvida:'), 'analisador: view que usa tabela criada por outra do lote → dependência')
 ok(independentes(B, [DEP]) === 'ok', 'analisador: sem relação → ok')
 ok(independentes('do $$ begin execute \'drop table x\'; end $$;', [A]).startsWith('duvida:'), 'analisador: SQL dinâmico → dúvida')
+// Vazão do lote (Eng. Chefe 10/12): privilégio EXECUTE, EXECUTE no corpo de função e DO estático NÃO são SQL dinâmico.
+const FN_GRANT = 'create or replace function public.fn_g() returns int language sql as $$ select 1 $$;\n' +
+  'revoke execute on function public.fn_g() from public, anon;\ngrant execute on function public.fn_g() to authenticated;\n'
+ok(independentes(FN_GRANT, [A]) === 'ok', 'analisador: GRANT/REVOKE EXECUTE ON FUNCTION é privilégio, não SQL dinâmico → independentes')
+const FN_DIN = 'create or replace function public.fn_h(t text) returns void language plpgsql as $f$ begin execute format(\'select 1 from %I\', t); end $f$;\n'
+ok(independentes(FN_DIN, [A]) === 'ok', 'analisador: EXECUTE dentro do CORPO de função criada não roda na migration → independentes')
+const DO_EST = 'do $$ begin if not exists (select 1 from pg_policies where tablename = \'t_e\') then create policy "pe" on public.t_e for select using (true); end if; end $$;\n'
+ok(independentes(DO_EST, [A]) === 'ok', 'analisador: bloco DO estático (sem EXECUTE) em outra tabela → independentes')
+ok(independentes('do $$ begin update public.t_a set id = 2; end $$;', [A]).startsWith('duvida:'), 'analisador: bloco DO estático que mexe na MESMA tabela do lote → dúvida (corpo é analisado)')
+ok(independentes('do language plpgsql $x$ begin perform 1; execute \'truncate public.t_z\'; end $x$;', [A]).startsWith('duvida:'), 'analisador: DO LANGUAGE … com EXECUTE → dúvida')
+ok(independentes('execute minha_prep(1);', [A]).startsWith('duvida:'), 'analisador: EXECUTE no nível superior → dúvida')
+ok(independentes('create trigger tg_c after insert on public.t_c for each row execute function public.fn_c();', [A]) === 'ok', 'analisador: CREATE TRIGGER … EXECUTE FUNCTION não é SQL dinâmico → independentes')
+ok(independentes('update public.t_a x set id = 3 where x.id = 1;', [B]) === 'ok', 'analisador: UPDATE com alias sem AS é identificado (tabela diferente → independentes)')
+ok(independentes('do $$ begin update public.t_a x set id = 3; end $$;', [A]).startsWith('duvida:'), 'analisador: UPDATE com alias sem AS na MESMA tabela do lote → dúvida')
 ok(independentes('', [A]).startsWith('duvida:'), 'analisador: SQL ilegível/vazio → dúvida')
 ok(independentes('select 1;', [A]).startsWith('duvida:'), 'analisador: nenhum objeto identificado → dúvida')
 ok(independentes('create policy "p" on public.t_a for select using (true);', [A]).startsWith('duvida:'), 'analisador: policy na tabela do lote → mesma tabela')
