@@ -1,7 +1,8 @@
 // Estilo ultra premium (CEO 12/12/2026 08:07) — FONTE ÚNICA das 3 escolhas que o usuário faz no seletor de cores do
 // topo: a cor da BARRA LATERAL, o tom do OURO (contornos, item ativo, botão principal) e a PALETA INTERNA da tela
 // (ícones dos indicadores, etapas, séries de gráfico). Fundo da tela segue branco (padrão do banco).
-// Padrão da casa (decisão do CEO): barra Verde inglês · Ouro velho · paleta Grafite e ouro.
+// Padrão da casa (decisão do CEO 12/12/2026 08:29): barra Verde petróleo · Ouro Mel · paleta Pastel premium
+// (antes, 08:07: Verde inglês · Ouro velho · Grafite e ouro).
 // Grava junto da preferência do próprio usuário (erp_usuario_preferencia.cores.estilo, RLS do próprio usuário) — só
 // ids do catálogo abaixo são aceitos (nunca cor livre vinda do banco). Semáforo (verde/amarelo/vermelho) NÃO muda.
 
@@ -52,7 +53,7 @@ export const PALETAS_INTERNAS: OpcaoPaleta[] = [
   { id: 'pastel_premium', nome: 'Pastel premium', cores: ['#5E8C7A', '#7A8CB0', '#B07A8C', '#9C8CB0', '#B09C6B'] },
 ]
 
-export const ESTILO_PADRAO: EstiloPremium = { barra: 'verde_ingles', ouro: 'ouro_velho', paleta: 'grafite_ouro' }
+export const ESTILO_PADRAO: EstiloPremium = { barra: 'verde_petroleo', ouro: 'mel', paleta: 'pastel_premium' }
 
 const porId = <T extends { id: string }>(lista: T[], id: unknown, padrao: string): T =>
   lista.find((x) => x.id === id) ?? (lista.find((x) => x.id === padrao) as T)
