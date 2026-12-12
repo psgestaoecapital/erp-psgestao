@@ -36,6 +36,20 @@ type Doc = {
   vinculo: string
   vinculo_nome: string | null
   situacao: string
+  guarda_legal_meses: number | null
+  guarda_legal_base_legal: string | null
+  guarda_legal_referencia: string | null
+}
+
+const REF_GUARDA: Record<string, string> = {
+  desligamento: 'após o desligamento',
+  emissao: 'a partir da emissão',
+  validade: 'após o vencimento',
+}
+function fmtGuarda(meses: number | null): string {
+  if (meses == null) return 'A confirmar'
+  if (meses % 12 === 0) { const a = meses / 12; return `${a} ${a === 1 ? 'ano' : 'anos'}` }
+  return `${meses} ${meses === 1 ? 'mês' : 'meses'}`
 }
 type Resumo = { total: number; vigente: number; a_vencer: number; vencido: number; sem_validade: number }
 
@@ -163,6 +177,21 @@ export default function DocumentosGuardaPage() {
       },
     },
     {
+      chave: 'guarda_legal', titulo: 'Guarda legal', ajudaChave: 'ehs.documentos.guarda_legal', larguraMin: 150,
+      render: (d) => (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }} title={d.guarda_legal_base_legal ?? 'Período legal de guarda ainda a confirmar.'}>
+          <span style={{ fontWeight: 600, color: d.guarda_legal_meses == null ? 'var(--ps-texto-suave, #6B5D50)' : 'var(--ps-texto)' }}>
+            {fmtGuarda(d.guarda_legal_meses)}
+          </span>
+          {d.guarda_legal_meses != null && d.guarda_legal_referencia && (
+            <span style={{ fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-texto-suave, #6B5D50)' }}>
+              {REF_GUARDA[d.guarda_legal_referencia] ?? ''}
+            </span>
+          )}
+        </div>
+      ),
+    },
+    {
       chave: 'emissor', titulo: 'Emissor', ajudaChave: 'ehs.documentos.emissor', larguraMin: 160,
       render: (d) => (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -261,6 +290,15 @@ export default function DocumentosGuardaPage() {
                 </div>
               )
             })}
+            <div style={{ borderTop: '1px solid var(--ps-borda)', paddingTop: 'var(--ps-space-2, 8px)', display: 'flex', flexDirection: 'column', gap: 3 }}>
+              <span className="inline-flex items-center" style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 600, color: 'var(--ps-texto)' }}>
+                Guarda legal: {fmtGuarda(historico.guarda_legal_meses)}
+                {historico.guarda_legal_meses != null && historico.guarda_legal_referencia ? ` ${REF_GUARDA[historico.guarda_legal_referencia] ?? ''}` : ''}
+              </span>
+              <span style={{ fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-texto-suave, #6B5D50)' }}>
+                {historico.guarda_legal_base_legal ?? 'Período legal de guarda ainda a confirmar — não descarte sem checar a norma aplicável.'}
+              </span>
+            </div>
             <p style={{ fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-texto-suave, #6B5D50)' }}>
               Cada renovação cria uma nova versão e mantém as anteriores — a guarda legal exige preservar o histórico.
             </p>

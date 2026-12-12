@@ -4,8 +4,51 @@
 -- Só LEITURA sobre compliance_documentos (dado EHS da vertical). Aditiva: cria RPC + ajuda + system_screens.
 -- SECURITY DEFINER valida a empresa (get_user_company_ids/is_admin), REVOKE anon/PUBLIC, GRANT authenticated.
 -- Code: desenvolvedor_5_g
+--
+-- Também atende req 46ba9408 (Guarda legal: Por tipo de documento): a guarda legal vira PARÂMETRO
+-- por tipo de documento (RD-107: nº de meses + base legal citada; tipo sem período legal confirmado
+-- fica "a confirmar", nunca número cravado no código). A tela mostra a guarda legal de cada documento.
 
--- 1) RPC de leitura do GED (versões + vigência) --------------------------------------------------
+-- 0) Guarda legal por tipo de documento (parâmetro, RD-107) --------------------------------------
+ALTER TABLE public.compliance_tipos_documento
+  ADD COLUMN IF NOT EXISTS guarda_legal_meses       integer,
+  ADD COLUMN IF NOT EXISTS guarda_legal_base_legal  text,
+  ADD COLUMN IF NOT EXISTS guarda_legal_referencia  text;   -- 'desligamento' | 'emissao' | 'validade'
+
+COMMENT ON COLUMN public.compliance_tipos_documento.guarda_legal_meses IS
+  'Guarda legal mínima do documento em meses (RD-107). NULL = período legal ainda a confirmar — não aplicar.';
+
+-- Guarda de 20 anos (240 meses) — saúde ocupacional e previdenciário, contada a partir do desligamento.
+-- Base: NR-7 item 7.4.5.3 (prontuário/registros do PCMSO) + Lei 8.213/91 (prazo previdenciário).
+UPDATE public.compliance_tipos_documento SET
+  guarda_legal_meses = 240,
+  guarda_legal_base_legal = 'NR-7 item 7.4.5.3 (registros do PCMSO) + Lei 8.213/91 (previdenciário): guarda mínima de 20 anos após o desligamento.',
+  guarda_legal_referencia = 'desligamento'
+WHERE slug IN ('aso','aso_prestador','audiometria_nr7','pcmso','ltcat',
+               'esocial_s2220_exames','esocial_s2240_mensal','esocial_s2210_cat','comprovante_esocial');
+
+-- PGR / inventário de riscos — histórico por no mínimo 20 anos (NR-1 item 1.5.7.3.2).
+UPDATE public.compliance_tipos_documento SET
+  guarda_legal_meses = 240,
+  guarda_legal_base_legal = 'NR-1 item 1.5.7.3.2: histórico do inventário de riscos (PGR/GRO) mantido por no mínimo 20 anos.',
+  guarda_legal_referencia = 'emissao'
+WHERE slug IN ('pgr');
+
+-- Ficha de EPI e Ordem de Serviço — prova de entrega/ciência ligada à exposição; guarda alinhada a 20 anos.
+UPDATE public.compliance_tipos_documento SET
+  guarda_legal_meses = 240,
+  guarda_legal_base_legal = 'NR-6 item 6.6.1 (ficha de EPI) / NR-1 item 1.7 (OS) + Lei 8.213/91: guarda alinhada à prova de exposição (20 anos).',
+  guarda_legal_referencia = 'desligamento'
+WHERE slug IN ('ficha_epi','os_funcionario');
+
+-- FGTS — prazo prescricional reduzido a 5 anos (60 meses) pelo STF RE 709.212.
+UPDATE public.compliance_tipos_documento SET
+  guarda_legal_meses = 60,
+  guarda_legal_base_legal = 'STF RE 709.212 (Tema 608): prazo prescricional do FGTS reduzido para 5 anos.',
+  guarda_legal_referencia = 'emissao'
+WHERE slug IN ('guia_fgts','negativa_fgts','relatorio_fgts');
+
+-- 1) RPC de leitura do GED (versões + vigência + guarda legal) -----------------------------------
 CREATE OR REPLACE FUNCTION public.fn_ehs_documentos_ged_listar(
   p_company_id uuid,
   p_status     text DEFAULT NULL,   -- vigente | a_vencer | vencido | sem_validade | NULL (todos)
@@ -58,6 +101,9 @@ BEGIN
       coalesce(t.categoria, t.grupo)             AS grupo,
       t.base_legal,
       b.numero_documento,
+      t.guarda_legal_meses,
+      t.guarda_legal_base_legal,
+      t.guarda_legal_referencia,
       coalesce(b.versao, 1)                      AS versao,
       coalesce(tm.n, 1)                          AS versoes_total,
       r.lineage_root,
@@ -173,7 +219,10 @@ VALUES
   'Separar, por exemplo, documentos de saúde dos de segurança.', 'Mostrar só "Saúde ocupacional".', 'Misturar grupos quando a auditoria pede um recorte.', 'compliance', 8, 'publicado'),
  ('ehs.documentos.historico', '/dashboard/ehs/documentos', 'Documentos e guarda', 'Histórico de versões',
   'A lista de todas as versões já existentes deste documento, da mais antiga à atual.',
-  'Provar a guarda legal: toda renovação fica registrada, nada é perdido.', 'v1 (emitida 2025) → v2 (renovada 2026, vigente).', 'Supor que só a versão atual conta para a fiscalização.', 'compliance', 9, 'publicado')
+  'Provar a guarda legal: toda renovação fica registrada, nada é perdido.', 'v1 (emitida 2025) → v2 (renovada 2026, vigente).', 'Supor que só a versão atual conta para a fiscalização.', 'compliance', 9, 'publicado'),
+ ('ehs.documentos.guarda_legal', '/dashboard/ehs/documentos', 'Documentos e guarda', 'Guarda legal',
+  'Por quanto tempo a lei exige manter o documento (mesmo depois de vencido), por tipo de documento, com a base legal.',
+  'Saber o que não pode ser descartado e por quanto tempo, para a fiscalização e a defesa em processos.', 'ASO: guardar por 20 anos após o desligamento (NR-7 + Lei 8.213/91).', 'Descartar um ASO vencido: a guarda legal vai muito além da validade.', 'compliance', 10, 'publicado')
 ON CONFLICT (chave) DO NOTHING;
 
 -- 3) catálogo de telas (RD-96: a tela existe em system_screens) -----------------------------------
