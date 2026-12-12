@@ -617,7 +617,7 @@ export default function PortalClienteObraPage({ params }: { params: Promise<{ id
                     <div style={{ display: 'grid', gap: 8 }}>
                       {documentos.map((d, i) => (
                         <div key={d.id} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', paddingBottom: 8, borderBottom: i < documentos.length - 1 ? `1px solid ${LINE}` : 'none' }}>
-                          <span style={{ fontSize: 10.5, fontWeight: 700, color: GOLD, textTransform: 'uppercase', letterSpacing: 0.5, minWidth: 92 }}>{pastaLabel(d.tipo)}</span>
+                          <span style={{ fontSize: 12, fontWeight: 700, color: GOLD, textTransform: 'uppercase', letterSpacing: 0.5, minWidth: 92 }}>{pastaLabel(d.tipo)}</span>
                           <span style={{ flex: '1 1 160px', fontSize: 13, color: ESP, fontWeight: 600, minWidth: 0, wordBreak: 'break-word' }}>{d.nome_arquivo}</span>
                           {d.tamanho_bytes ? <span style={{ fontSize: 11, color: MUT }}>{fmtBytes(d.tamanho_bytes)}</span> : null}
                           <span style={{ fontSize: 11, color: MUT }}>{fmtData(d.enviado_em)}</span>

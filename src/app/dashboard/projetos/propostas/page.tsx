@@ -614,7 +614,7 @@ export default function PropostasHubPage() {
                         })()}
                         {meuId && l.orcamentista_id === meuId && <span style={{ display: 'block', color: GOLD, fontWeight: 600, marginTop: 2 }}>você</span>}
                         {histOrc[l.id] && (
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, marginTop: 2, color: MUT, fontSize: 10.5 }} data-testid="hub-proposta-orcamentista-hist">
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, marginTop: 2, color: MUT, fontSize: 12 }} data-testid="hub-proposta-orcamentista-hist">
                             {histOrc[l.id].acao === 'removido' ? 'removido por' : 'por'} {histOrc[l.id].por || '—'} · {new Date(histOrc[l.id].em).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}
                             <AjudaCampo chave="projetos.propostas.orcamentista_hist" />
                           </span>
