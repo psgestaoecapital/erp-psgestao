@@ -244,7 +244,7 @@ export default function EstruturaObraPage({ params }: { params: Promise<{ id: st
                   {filhos(b.id).map((p) => (
                     <div key={p.id} style={{ display: 'grid', gap: 8 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.4, color: MUT, fontWeight: 700 }}>Pav.</span>
+                        <span style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.4, color: MUT, fontWeight: 700 }}>Pav.</span>
                         {linhaItem(p)}
                       </div>
                       <div style={{ paddingLeft: 18 }}>{areaLinha(p)}</div>
@@ -253,7 +253,7 @@ export default function EstruturaObraPage({ params }: { params: Promise<{ id: st
                         {filhos(p.id).map((u) => (
                           <div key={u.id} style={{ display: 'grid', gap: 4 }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                              <span style={{ fontSize: 10, color: MUT }}>•</span>
+                              <span style={{ fontSize: 12, color: MUT }}>•</span>
                               {linhaItem(u)}
                             </div>
                             <div style={{ paddingLeft: 18 }}>{areaLinha(u)}</div>
