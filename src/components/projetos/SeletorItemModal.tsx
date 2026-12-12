@@ -405,7 +405,7 @@ export function SeletorItemModal({
                   <button onClick={() => escolher(row.item)} className="flex w-full items-center justify-between gap-3 p-3 text-left hover:bg-[#3D2314]/5">
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        {row.selo && <span className="shrink-0 rounded bg-[#C8941A]/12 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#B07F12]">{row.selo}</span>}
+                        {row.selo && <span className="shrink-0 rounded bg-[#C8941A]/12 px-1.5 py-0.5 text-[12px] font-semibold uppercase tracking-wide text-[#B07F12]">{row.selo}</span>}
                         <span className="truncate font-medium text-[#3D2314]">{row.item.nome}</span>
                       </div>
                       <div className="text-xs text-[#3D2314]/60">

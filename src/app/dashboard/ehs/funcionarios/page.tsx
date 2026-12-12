@@ -600,7 +600,7 @@ function selectStyle() {
 }
 
 const filtroLbl: CSSProperties = { display: 'inline-flex', flexDirection: 'column', gap: 3 }
-const filtroCap: CSSProperties = { fontSize: 10, fontWeight: 700, color: 'rgba(61, 35, 20, 0.6)', textTransform: 'uppercase', letterSpacing: 1, display: 'inline-flex', alignItems: 'center', gap: 3 }
+const filtroCap: CSSProperties = { fontSize: 11, fontWeight: 700, color: 'rgba(61, 35, 20, 0.6)', textTransform: 'uppercase', letterSpacing: 1, display: 'inline-flex', alignItems: 'center', gap: 3 }
 
 function Th({ children }: { children: any }) {
   return (<th style={{ padding: '10px 16px', textAlign: 'left', fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: 'rgba(61, 35, 20, 0.65)' }}>{children}</th>)

@@ -17,7 +17,16 @@ export type GuardaResultado<T> = { pausado: boolean; desativado?: boolean; motiv
 // companyId/feature são OPCIONAIS: sem eles o helper se comporta como v1 (só teto global da PS).
 export async function aiGuardedCall<T>(
   sb: SupabaseClient,
-  opts: { origem: string; custoEstimado: number; companyId?: string; feature?: string; run: () => Promise<{ result: T; custoReal?: number }> },
+  opts: {
+    origem: string; custoEstimado: number; companyId?: string; feature?: string
+    // TETO PRÓPRIO DO CLIENTE (CEO 11/12, chamado Tryo · leitura de contrato): a feature é serviço pago pelo cliente e
+    // medida POR EMPRESA (ia_consumo_empresa → cobrança na assinatura). Não disputa o teto diário dos ROBÔS da PS
+    // (fn_budget_pode_executar, US$ 0,30/dia): passa pelo teto da empresa (fn_ia_empresa_pode_gastar, com padrão por
+    // feature no catálogo) e pelo teto GLOBAL das features de cliente (fn_ia_global_pode_gastar: limite diário/mensal do
+    // anthropic_budget_control). O gasto vai só para a medição por empresa — não consome a verba dos robôs.
+    tetoProprio?: boolean
+    run: () => Promise<{ result: T; custoReal?: number }>
+  },
 ): Promise<GuardaResultado<T>> {
   // 0) P0 CUSTO (CEO 01/11): porteiro ÚNICO do controle GLOBAL anthropic_budget_control
   //    (pausado / gold_pausado / limites de custo dia-mês). FAIL-CLOSED: se o controle não puder
@@ -35,10 +44,18 @@ export async function aiGuardedCall<T>(
     if (c && c.pode === false) return { pausado: true, motivo: c.motivo }
   }
 
-  // 2) teto global da PS (só BLOQUEIA em 'false' explícito — se a guarda em si falhar, não trava a feature)
-  const { data: gData } = await sb.rpc('fn_budget_pode_executar', { p_custo_estimado_usd: opts.custoEstimado })
-  const g = gData as { pode_executar?: boolean; motivo?: string } | null
-  if (g && g.pode_executar === false) return { pausado: true, motivo: g.motivo }
+  const tetoProprio = !!(opts.tetoProprio && opts.companyId && opts.feature)
+  if (tetoProprio) {
+    // 2a) teto GLOBAL das features de cliente (dia e mês). FAIL-CLOSED: sem resposta clara, não gasta.
+    const { data: tData, error: tErr } = await sb.rpc('fn_ia_global_pode_gastar', { p_feature: opts.feature, p_custo_estimado: opts.custoEstimado })
+    const t = tData as { pode?: boolean; motivo?: string } | null
+    if (tErr || !t || t.pode !== true) return { pausado: true, motivo: t?.motivo || 'teto_global_indisponivel' }
+  } else {
+    // 2) teto global da PS (só BLOQUEIA em 'false' explícito — se a guarda em si falhar, não trava a feature)
+    const { data: gData } = await sb.rpc('fn_budget_pode_executar', { p_custo_estimado_usd: opts.custoEstimado })
+    const g = gData as { pode_executar?: boolean; motivo?: string } | null
+    if (g && g.pode_executar === false) return { pausado: true, motivo: g.motivo }
+  }
 
   // 3) chama o modelo
   const { result, custoReal } = await opts.run()
@@ -48,6 +65,7 @@ export async function aiGuardedCall<T>(
   if (opts.companyId && opts.feature) {
     try { await sb.rpc('fn_ia_empresa_registrar_gasto', { p_company_id: opts.companyId, p_feature: opts.feature, p_custo_usd: custo, p_chamadas: 1 }) } catch { /* telemetria best-effort */ }
   }
-  try { await sb.rpc('fn_budget_registrar_gasto', { p_custo_usd: custo, p_origem: opts.origem }) } catch { /* telemetria best-effort */ }
+  // teto próprio: o gasto do cliente fica só na medição por empresa (cobrança), sem comer a verba diária dos robôs
+  if (!tetoProprio) { try { await sb.rpc('fn_budget_registrar_gasto', { p_custo_usd: custo, p_origem: opts.origem }) } catch { /* telemetria best-effort */ } }
   return { pausado: false, result }
 }

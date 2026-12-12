@@ -19,6 +19,9 @@ const ok = (c: boolean, m: string) => { if (c) console.log('✓', m); else { fal
 const sh = readFileSync(SCRIPT_FILA, 'utf8')
 ok(/ATUALIZA_NA_VEZ=\$\{ATUALIZA_NA_VEZ:-2\}/.test(sh), 'teto padrão de PRs em preparo = 2 (as próximas 1–2 a publicar)')
 ok(/\[ "\$ATUALIZA_NA_VEZ" -gt "\$LOTE_MAX" \] && ATUALIZA_NA_VEZ=\$LOTE_MAX/.test(sh), 'o teto de preparo nunca passa do teto do lote da rodada')
+// Eng. Chefe 10/12 (vazão): na fila de produção o preparo acompanha o lote de críticas (5), ajustável pela variável do repo.
+ok(/ATUALIZA_NA_VEZ: \$\{\{ vars\.ATUALIZA_NA_VEZ \|\| '5' \}\}/.test(readFileSync('.github/workflows/fila-merge.yml', 'utf8')),
+  'fila-merge.yml: preparo de até 5 PRs por rodada (= lote de críticas), ajustável por vars.ATUALIZA_NA_VEZ')
 ok(/mergeavel=\$\(mergeavel_de "\$n"\)/.test(sh) && /MERGEAVEL_TENTATIVAS/.test(sh), 'mergeable é relido (null = ainda calculando) antes de decidir o update-branch')
 const iRenum = sh.indexOf('if renumerar_migrations "$n"')
 ok(iRenum > 0 && /em_preparo" -ge "\$ATUALIZA_NA_VEZ" \][\s\S]{0,400}$/.test(sh.slice(0, iRenum)), 'renumeração confere a vaga ANTES de criar o commit')

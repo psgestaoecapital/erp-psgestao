@@ -188,6 +188,14 @@ export default function VeiculosPage() {
           {msg && <div style={{ fontSize: 12.5, color: OK, background: '#ECFDF5', border: `1px solid ${LINE}`, borderRadius: 8, padding: 8, marginBottom: 10 }} onClick={() => setMsg(null)}>{msg}</div>}
           {erro && <div role="alert" style={{ fontSize: 13, color: RED, background: '#FEE2E2', borderRadius: 8, padding: 10, marginBottom: 10 }}>{erro}</div>}
 
+          {!cliente && (
+            <div style={{ background: '#fff', border: `1px dashed ${LINE}`, borderRadius: 10, padding: 28, textAlign: 'center', color: ESP60, fontSize: 13, lineHeight: 1.6 }}>
+              <Car size={28} style={{ color: GOLD, marginBottom: 8 }} />
+              <div style={{ fontWeight: 700, color: ESP, fontSize: 14, marginBottom: 4 }}>Comece escolhendo o cliente</div>
+              <div>Busque o cliente no campo acima para ver, incluir ou editar os veículos (placas) dele. Depois você pode cadastrar um novo veículo ou importar as placas que já apareceram nas ordens de serviço.</div>
+            </div>
+          )}
+
           {cliente && (
             <>
               <div style={{ display: 'flex', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>

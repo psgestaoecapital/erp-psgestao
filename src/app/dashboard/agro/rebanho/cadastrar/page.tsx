@@ -345,14 +345,14 @@ export default function CadastrarRebanho() {
           <div className="text-sm font-semibold mb-1" style={{ color: ESP }}>Cabeçalho do manejo</div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className={lbl} style={{ color: ESP60 }}>Piquete / Área *</label>
+              <label className={lbl} style={{ color: ESP60 }}>Piquete / Área * <AjudaCampo chave="agro.rebanho.cadastrar.area_atual" rota={ROTA_CADASTRAR} /></label>
               <select className={inp} value={cab.area_atual_id} onChange={(e) => setCab({ ...cab, area_atual_id: e.target.value })} disabled={loadingSel}>
                 <option value="">— selecione —</option>
                 {areas.map((a) => <option key={a.id} value={a.id}>{a.nome} · {a.tipo.replace('_', ' ')}</option>)}
               </select>
             </div>
             <div>
-              <label className={lbl} style={{ color: ESP60 }}>Lote (opcional)</label>
+              <label className={lbl} style={{ color: ESP60 }}>Lote (opcional) <AjudaCampo chave="agro.rebanho.cadastrar.lote" rota={ROTA_CADASTRAR} /></label>
               <div className="flex gap-1.5 items-stretch">
                 <select className={inp} value={cab.lote_id} onChange={(e) => setCab({ ...cab, lote_id: e.target.value })} disabled={loadingSel}>
                   <option value="">— sem lote —</option>
@@ -368,25 +368,25 @@ export default function CadastrarRebanho() {
               </button>
             </div>
             <div>
-              <label className={lbl} style={{ color: ESP60 }}>Categoria *</label>
+              <label className={lbl} style={{ color: ESP60 }}>Categoria * <AjudaCampo chave="agro.rebanho.cadastrar.categoria" rota={ROTA_CADASTRAR} /></label>
               <select className={inp} value={cab.categoria} onChange={(e) => setCab({ ...cab, categoria: e.target.value })}>
                 {CATEGORIAS.map((c) => <option key={c.v} value={c.v}>{c.l}</option>)}
               </select>
             </div>
             <div>
-              <label className={lbl} style={{ color: ESP60 }}>Origem *</label>
+              <label className={lbl} style={{ color: ESP60 }}>Origem * <AjudaCampo chave="agro.rebanho.cadastrar.origem" rota={ROTA_CADASTRAR} /></label>
               <select className={inp} value={cab.origem} onChange={(e) => setCab({ ...cab, origem: e.target.value as 'nascido' | 'comprado' })}>
                 <option value="nascido">Nascido</option>
                 <option value="comprado">Comprado</option>
               </select>
             </div>
             <div>
-              <label className={lbl} style={{ color: ESP60 }}>Data de entrada *</label>
+              <label className={lbl} style={{ color: ESP60 }}>Data de entrada * <AjudaCampo chave="agro.rebanho.cadastrar.data_entrada" rota={ROTA_CADASTRAR} /></label>
               <input type="date" className={inp} value={cab.data_entrada} onChange={(e) => setCab({ ...cab, data_entrada: e.target.value })} />
             </div>
             {cab.origem === 'comprado' && (
               <div>
-                <label className={lbl} style={{ color: ESP60 }}>Fornecedor</label>
+                <label className={lbl} style={{ color: ESP60 }}>Fornecedor <AjudaCampo chave="agro.rebanho.cadastrar.fornecedor" rota={ROTA_CADASTRAR} /></label>
                 <input className={inp} placeholder="Nome do vendedor" value={cab.contraparte_nome} onChange={(e) => setCab({ ...cab, contraparte_nome: e.target.value })} />
               </div>
             )}

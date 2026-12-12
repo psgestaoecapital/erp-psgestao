@@ -471,7 +471,10 @@ function ItemCard({ item, idx, total, regiaoNome, companyId, save, onResponder, 
 
       {!expandido ? (
         <>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 16 }}>
+          <div style={{ fontSize: 12.5, color: C.espM, fontWeight: 700, textAlign: 'center', marginTop: 14 }}>
+            Estado do item <AjudaCampo chave="revenda.vistoria.estado_item" rota={ROTA_AJUDA} />
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 10 }}>
             {(['ok', 'desgaste', 'reparo', 'troca'] as Estado[]).map((e) => {
               const c = ESTADO_COR[e]
               const sel = item.estado === e
