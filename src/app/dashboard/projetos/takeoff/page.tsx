@@ -671,9 +671,15 @@ export default function TakeoffPage() {
   const etapas = etapasTakeoff({ planta, ambientes, orcamentoEscolhido: !!orcId, orcamentoGerado: orcGerado })
   const atual = etapaAtual(etapas)
 
+  // Sem empresa escolhida (consolidado/grupo) a tela mostrava só um texto solto, sem título (h1) — o h1
+  // "Takeoff por IA da planta" só existia depois de escolher a empresa. Agora o título vem sempre e o
+  // estado vazio orienta o próximo passo (RD-95/RD-98).
   if (!companyId) return (
-    <div className="min-h-screen bg-[#FAF7F2] p-6 text-sm text-[#3D2314]/60">
-      Selecione uma empresa especifica no topo do menu para abrir o takeoff.
+    <div className="min-h-screen bg-[#FAF7F2] p-4 space-y-4 max-w-4xl mx-auto text-[#3D2314]">
+      <h1 className="text-2xl sm:text-3xl text-[#3D2314]" style={{ fontFamily: 'ui-serif,Georgia,serif', fontWeight: 600 }}>Takeoff por IA da planta</h1>
+      <div className="rounded-2xl bg-white p-6 border border-[#E7DECF] text-sm text-[#3D2314]/60" data-testid="takeoff-sem-empresa">
+        Selecione uma empresa específica no topo do menu para abrir o takeoff. No modo consolidado ou de grupo, o take-off é feito por empresa.
+      </div>
     </div>
   )
 
