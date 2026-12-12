@@ -79,7 +79,7 @@ export default function ResultadoPorNegocioPage() {
 
   return (
     <div style={{ padding: '24px 16px', background: BG, minHeight: '100vh', color: ESP, maxWidth: 1180, margin: '0 auto' }}>
-      <div style={{ fontSize: 24, fontWeight: 800, letterSpacing: -0.3 }}>Resultado por negócio</div>
+      <h1 style={{ fontSize: 24, fontWeight: 800, letterSpacing: -0.3, margin: 0 }}>Resultado por negócio</h1>
       <div style={{ fontSize: 13, color: ESP60, marginBottom: 18 }}>
         Quanto cada negócio entrega depois dos seus custos e da sua parte do comum. As regras ficam em{' '}
         <a href="/dashboard/gestao-empresarial/centros-custo" style={{ color: GOLD, fontWeight: 600 }}>Centros de Custo</a>.

@@ -14,7 +14,7 @@ const ROTA = "/dashboard/projetos/calculadora";
 function CampoRegra({ rotulo, unidade, chave, valor, set, testid }: { rotulo: string; unidade: string; chave: string; valor: string; set: (v: string) => void; testid: string }) {
   return (
     <label className="block">
-      <span className="flex items-center text-[11px] uppercase tracking-wider text-[#3D2314]/55">{rotulo} ({unidade})<AjudaCampo chave={chave} rota={ROTA} /></span>
+      <span className="flex items-center text-[12px] uppercase tracking-wider text-[#3D2314]/55">{rotulo} ({unidade})<AjudaCampo chave={chave} rota={ROTA} /></span>
       <input value={valor} onChange={(e) => set(e.target.value)} inputMode="decimal" data-testid={testid}
         className="mt-1 w-full rounded-lg border border-[#3D2314]/12 bg-white px-2.5 py-1.5 text-sm" />
     </label>
@@ -80,13 +80,13 @@ export default function EditorRegras({ companyId, sistema, regraSalva, aoSalvar 
               const cls = "w-full rounded-lg border border-[#3D2314]/12 bg-white px-2 py-1.5 text-sm";
               return (
                 <div key={i} className="grid grid-cols-2 items-end gap-2 sm:grid-cols-6" data-testid={`calc-faixa-${i}`}>
-                  <label className="block"><span className="flex items-center text-[11px] text-[#3D2314]/55">De (m)<AjudaCampo chave="projetos.calculadora.regra.parede.faixa.de" rota={ROTA} /></span>
+                  <label className="block"><span className="flex items-center text-[12px] text-[#3D2314]/55">De (m)<AjudaCampo chave="projetos.calculadora.regra.parede.faixa.de" rota={ROTA} /></span>
                     <input className={cls} inputMode="decimal" value={f.de} onChange={(e) => set({ de: e.target.value })} data-testid={`calc-faixa-${i}-de`} /></label>
-                  <label className="block"><span className="flex items-center text-[11px] text-[#3D2314]/55">Até (m)<AjudaCampo chave="projetos.calculadora.regra.parede.faixa.ate" rota={ROTA} /></span>
+                  <label className="block"><span className="flex items-center text-[12px] text-[#3D2314]/55">Até (m)<AjudaCampo chave="projetos.calculadora.regra.parede.faixa.ate" rota={ROTA} /></span>
                     <input className={cls} inputMode="decimal" value={f.ate} onChange={(e) => set({ ate: e.target.value })} data-testid={`calc-faixa-${i}-ate`} /></label>
-                  <label className="block"><span className="flex items-center text-[11px] text-[#3D2314]/55">Perfil<AjudaCampo chave="projetos.calculadora.regra.parede.faixa.bitola" rota={ROTA} /></span>
+                  <label className="block"><span className="flex items-center text-[12px] text-[#3D2314]/55">Perfil<AjudaCampo chave="projetos.calculadora.regra.parede.faixa.bitola" rota={ROTA} /></span>
                     <select className={cls} value={f.bitola} onChange={(e) => set({ bitola: e.target.value })}>{BITOLAS.map((b) => <option key={b}>{b}</option>)}</select></label>
-                  <label className="block"><span className="flex items-center text-[11px] text-[#3D2314]/55">Montante a cada<AjudaCampo chave="projetos.calculadora.regra.parede.faixa.espacamento" rota={ROTA} /></span>
+                  <label className="block"><span className="flex items-center text-[12px] text-[#3D2314]/55">Montante a cada<AjudaCampo chave="projetos.calculadora.regra.parede.faixa.espacamento" rota={ROTA} /></span>
                     <select className={cls} value={f.espacamento} onChange={(e) => set({ espacamento: e.target.value })}>{ESPACAMENTOS.map((x) => <option key={x} value={String(x)}>{String(x).replace(".", ",")} m</option>)}</select></label>
                   <label className="flex items-center gap-1 pb-2 text-sm text-[#3D2314]/70"><input type="checkbox" checked={f.duplo} onChange={(e) => set({ duplo: e.target.checked })} />Duplo<AjudaCampo chave="projetos.calculadora.regra.parede.faixa.duplo" rota={ROTA} /></label>
                   <button onClick={() => setFaixas((o) => o.filter((_, j) => j !== i))} data-testid={`calc-faixa-${i}-remover`} className="rounded-full bg-[#3D2314]/5 px-3 py-1.5 text-sm text-[#3D2314]">Remover<AjudaCampo chave="projetos.calculadora.regra.parede.faixa.remover" rota={ROTA} /></button>

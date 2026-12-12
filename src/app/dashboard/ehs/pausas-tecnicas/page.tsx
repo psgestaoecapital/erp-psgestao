@@ -1101,7 +1101,7 @@ function SecaoElegiveis({ companyId }: { companyId: string }) {
         </div>
       )}
       <div style={{ ...card(), flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
-        <div style={{ fontSize: 12.5, fontWeight: 700, color: C.espresso }}>Marcar por função:</div>
+        <div style={{ fontSize: 12.5, fontWeight: 700, color: C.espresso, display: 'inline-flex', alignItems: 'center', gap: 5 }}>Marcar por função:<AjudaCampo chave="compliance.pausas.elegiveis.marcar_funcao" rota="/dashboard/ehs/pausas-tecnicas" /></div>
         <select style={inp()} value={bulkFuncao} onChange={e => setBulkFuncao(e.target.value)}><option value="">Selecione a função…</option>{funcoes.map(f => <option key={f} value={f}>{f}</option>)}</select>
         <select style={inp()} value={bulkTipo} onChange={e => setBulkTipo(e.target.value)}><option value="termica_253">Térmica (Art.253)</option><option value="psicofisiologica">Psicofisiológica (NR-36)</option></select>
         <Btn onClick={aplicarFuncao} disabled={!bulkFuncao}>Marcar todos dessa função</Btn>
@@ -1114,7 +1114,7 @@ function SecaoElegiveis({ companyId }: { companyId: string }) {
       <div style={{ overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
           <thead><tr style={{ textAlign: 'left', color: C.gray, borderBottom: `1px solid ${C.borderLt}` }}>
-            <th style={th()}>Colaborador</th><th style={th()}>Função</th><th style={{ ...th(), textAlign: 'center' }}>Psico (NR-36)</th><th style={{ ...th(), textAlign: 'center' }}>Térmica (253)</th>
+            <th style={th()}>Colaborador</th><th style={th()}>Função</th><th style={{ ...th(), textAlign: 'center' }}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>Psico (NR-36)<AjudaCampo chave="compliance.pausas.elegiveis.col_psico" rota="/dashboard/ehs/pausas-tecnicas" /></span></th><th style={{ ...th(), textAlign: 'center' }}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>Térmica (253)<AjudaCampo chave="compliance.pausas.elegiveis.col_termica" rota="/dashboard/ehs/pausas-tecnicas" /></span></th>
           </tr></thead>
           <tbody>
             {filtrados.map(c => (

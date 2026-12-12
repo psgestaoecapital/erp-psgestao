@@ -50,9 +50,15 @@ test.describe('Custos do posto — fatia F3 @pos-migration', () => {
     await page.goto('/dashboard/produtividade/custos-posto')
     await aguardarConteudo(page)
 
-    // escolher o posto do teste na lista — seleção determinística pelo data-testid do posto
-    // (a lista pode assentar logo depois do conteúdo; espera o posto do teste aparecer antes de clicar)
+    // escolher o posto do teste na lista — a planta DEMO Indústria tem dezenas de postos (numerados 01..30)
+    // e o criado pelo teste (sem ordem_linha) assenta no FIM da lista rolável (max-height 480, overflow auto).
+    // Usa a busca da própria tela para isolá-lo — como o usuário faria — tornando a seleção determinística,
+    // sem depender de rolagem nem da posição na lista. O número do posto é único (timestamp), então a busca
+    // devolve exatamente um resultado.
     await expect(page.getByTestId('cp-lista'), 'a lista de postos carregou').toBeVisible()
+    // busca pelo número do posto do teste: deixa a lista com um item só (determinístico mesmo
+    // com dezenas de postos na planta), como o usuário faria para achar um posto
+    await page.getByPlaceholder(/Buscar posto/).fill(numero)
     const btnPosto = page.getByTestId(`cp-posto-${numero}`)
     await expect(btnPosto, 'o posto criado pelo teste aparece na lista da planta').toBeVisible()
     await btnPosto.click()
@@ -83,10 +89,16 @@ test.describe('Custos do posto — fatia F3 @pos-migration', () => {
 
     // o histórico mostra a vigência e o custo por hora é calculado na tela
     await expect(page.getByText('Histórico de custos deste posto')).toBeVisible()
-    await expect(page.getByText(/\/h/)).toBeVisible()
+    // o custo por hora (texto que termina em "/h") aparece na tela. A planta DEMO Indústria tem vários
+    // postos COM custo informado (a tabela "Visão da empresa" renderiza "R$ x/h" por posto, além do card
+    // de detalhe do posto selecionado), então `getByText(/\/h/)` resolve para VÁRIOS elementos e o modo
+    // estrito do Playwright falha. Basta provar que pelo menos um custo/hora é exibido (`.first()`).
+    await expect(page.getByText(/\/h/).first()).toBeVisible()
 
-    // excluir o lançamento (RD-98 p4)
+    // excluir o lançamento (RD-98 p4): a exclusão confirma num modal do kit (RD-106, sem window.confirm),
+    // então depois do botão da linha é preciso confirmar no modal
     await page.getByTestId(`cp-excluir-${custos[0].id}`).click()
+    await page.getByRole('button', { name: 'Excluir lançamento' }).click()
     await expect(page.getByText('Lançamento excluído.')).toBeVisible()
     let depois: Custo[] = []
     for (let i = 0; i < 20; i++) {

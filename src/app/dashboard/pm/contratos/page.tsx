@@ -359,6 +359,19 @@ export default function ContratosPage() {
           ]}
         />
 
+        {/* tela 102 · req 724550c6 — fronteira P&M × GE na tela de Fees (mesmo padrão de #8214/#8223):
+            a tela diz o que é produção (P&M) e o que é faturamento/cobrança (GE), para não confundir o
+            fee (contrato recorrente na GE) com a produção que ele paga. Nenhum número muda nem o dinheiro
+            se move aqui. RD-106: tinta do token sobre a superfície, sem hex. RD-95: "?" com texto do banco. */}
+        <div style={{ margin: '0 0 12px', border: `1px solid ${BORDA}`, borderLeft: `3px solid ${DOURADO}`, borderRadius: 'var(--ps-raio-cartao, 12px)', background: 'var(--ps-superficie)', padding: '10px 12px' }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: 'var(--ps-texto)', marginBottom: 2 }}>
+            O fee é da GE; a produção é da P&M<AjudaCampo chave="pm.contratos.fronteira_ge" />
+          </div>
+          <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>
+            O <strong>fee</strong> (contrato recorrente e a <strong>cobrança</strong> ao cliente) nasce e é faturado na <strong>Gestão Empresarial</strong>. Aqui na P&M você acompanha a <strong>produção</strong> de cada fee — Briefing → Planejamento do mês → Jobs, contratado × realizado. O MRR mostrado é o valor do contrato na GE (leitura), não é cobrado por esta tela.
+          </div>
+        </div>
+
         {/* tela 124 · req 2f0014b0 · Modelo pronto de contrato escolhido na Cobrança: ponto de partida read-only com as
             cláusulas prontas (o dado CARREGA para cá) + atalho para elaborar o contrato na Gestão Empresarial. Como o
             contrato de fee nasce na GE, o modelo não cria nada aqui — ele mostra o que copiar. Dispensável (X). RD-106:
@@ -672,12 +685,46 @@ function EscopoModal({ contrato, servicos, onClose, onChanged, onToast }: { cont
   // valor_unitario é relido do item e reenviado para NÃO zerar o valor extraído do contrato (a RPC grava NULL
   // quando a chave não vem no payload). RLS do item já restringe por company_id.
   const [editId, setEditId] = useState<string | null>(null); const [valorUnit, setValorUnit] = useState('')
+  // req c3e03273 (tela 11) · limite de rodadas de ajuste INCLUÍDAS no fee, DEFINIDO aqui (grava
+  // agency_contratos.rodadas_incluidas). Leitura/escrita defensivas (RD-42): enquanto a coluna da #7847 não está na
+  // main, a leitura cai no catch e o campo some — o resto do modal segue normal. NULL/em branco = sem limite.
+  const [rodadasInc, setRodadasInc] = useState(''); const [rodadasRecurso, setRodadasRecurso] = useState(false)
+  const [salvandoRod, setSalvandoRod] = useState(false); const [rodErr, setRodErr] = useState<string | null>(null)
+  // RD-106: confirmação de exclusão por modal do kit (nada de window.confirm). Guarda o item a excluir.
+  const [confirmarItem, setConfirmarItem] = useState<string | null>(null)
 
   const load = async () => {
     setLoading(true)
     const { data } = await supabase.rpc('fn_agency_contrato_realizado', { p_contrato_id: contrato.contrato_id, p_periodo_ref: new Date().toISOString().slice(0, 8) + '01' })
     const j = data as { itens?: RealItem[] } | null
-    setItens(j?.itens ?? []); setLoading(false)
+    setItens(j?.itens ?? [])
+    // Lê o limite de rodadas do próprio contrato (RLS por empresa). Defensivo: se a coluna ainda não existe no
+    // banco (PR do banco não publicada), o erro cai no catch e o campo não aparece.
+    try {
+      const { data: cr, error: ce } = await supabase.from('agency_contratos')
+        .select('rodadas_incluidas').eq('id', contrato.contrato_id).maybeSingle()
+      if (ce) throw ce
+      const v = (cr as { rodadas_incluidas: number | null } | null)?.rodadas_incluidas
+      setRodadasInc(v != null ? String(v) : ''); setRodadasRecurso(true)
+    } catch { setRodadasRecurso(false) }
+    setLoading(false)
+  }
+  // Grava o limite de rodadas incluídas (em branco = sem limite). Inteiro >= 0. RLS por empresa filtra o UPDATE;
+  // a coluna tem GRANT UPDATE só para authenticated (anon revogado). Erro do banco em linguagem do usuário (CEO 01/12).
+  async function salvarRodadas() {
+    setRodErr(null)
+    const t = rodadasInc.trim()
+    let val: number | null = null
+    if (t !== '') {
+      const n = Number(t)
+      if (!Number.isInteger(n) || n < 0) { setRodErr('Digite um número inteiro a partir de 0, ou deixe em branco para sem limite.'); return }
+      val = n
+    }
+    setSalvandoRod(true)
+    const { error } = await supabase.from('agency_contratos').update({ rodadas_incluidas: val }).eq('id', contrato.contrato_id)
+    setSalvandoRod(false)
+    if (error) { setRodErr(/permission|rls|policy|acesso/i.test(error.message) ? 'Sem permissão para alterar este contrato de fee.' : erroAmigavel(error, 'Não foi possível salvar as rodadas incluídas agora. Tente de novo.')); return }
+    onToast(val == null ? 'Rodadas incluídas no fee: sem limite.' : `Rodadas incluídas no fee: ${val}.`); onChanged()
   }
   useEffect(() => { void load() }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -702,8 +749,11 @@ function EscopoModal({ contrato, servicos, onClose, onChanged, onToast }: { cont
     setEditId(null); setValorUnit('')
     setNovo({ servico_id: '', tipo_servico: '', quantidade_contratada: '', unidade: '', periodicidade: 'mensal' }); onToast(eraEdicao ? 'Item ALTERADO.' : 'Item adicionado.'); void load(); onChanged()
   }
-  async function excluir(item_id: string) {
-    if (!confirm('Excluir este item do escopo?\n\nEle sai da lista e fica o registro de quem e quando (auditoria). Dá para desfazer.')) return
+  // O botão "excluir" só abre o modal de confirmação; a exclusão de fato (com desfazer) roda ao confirmar.
+  // Mesmo padrão aprovado em pm/comissao (RD-106: sem window.confirm/alert/prompt).
+  function excluir(item_id: string) { setConfirmarItem(item_id) }
+  async function confirmarExclusao(item_id: string) {
+    setConfirmarItem(null)
     const { data: { user } } = await supabase.auth.getUser()
     const { data } = await supabase.rpc('fn_agency_contrato_item_excluir', { p_item_id: item_id, p_user: user?.id ?? null })
     if ((data as { ok?: boolean } | null)?.ok) { setDesfazer(item_id); onToast('Item EXCLUÍDO.'); void load(); onChanged() }
@@ -746,6 +796,20 @@ function EscopoModal({ contrato, servicos, onClose, onChanged, onToast }: { cont
   return (
     <Modal titulo={`Escopo — ${contrato.cliente_nome}`} onClose={onClose}>
       <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginBottom: 8 }}>Cada item casa com um serviço do catálogo (de-para). Sem quantidade = <b>sem limite contratado</b> (não gera alerta).</div>
+      {/* req c3e03273 (tela 11) · Rodadas de ajuste incluídas no fee — definidas aqui (grava agency_contratos
+          .rodadas_incluidas). Só aparece quando a coluna já está no banco (rodadasRecurso). Em branco = sem limite. */}
+      {rodadasRecurso && (
+        <div style={{ borderBottom: `1px solid ${OFFWHITE}`, paddingBottom: 10, marginBottom: 10 }}>
+          <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: TEXTM, marginBottom: 6 }}>Rodadas de ajuste incluídas no fee</div>
+          {rodErr && <div role="alert" style={{ background: 'color-mix(in srgb, var(--ps-vermelho) 18%, var(--ps-superficie))', color: RED, padding: '6px 10px', borderRadius: 7, fontSize: 'var(--ps-fs-xs, 12px)', marginBottom: 8 }}>{rodErr}</div>}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <input value={rodadasInc} onChange={(e) => setRodadasInc(e.target.value)} placeholder="em branco = sem limite" inputMode="numeric" style={{ ...inp, maxWidth: 220, ...estiloBordaInput(rodErr ? 'x' : null) }} data-testid="contrato-rodadas-incluidas" />
+            <AjudaCampo chave="pm.contratos.rodadas_incluidas" />
+            <button disabled={salvandoRod} onClick={() => void salvarRodadas()} style={{ ...btnOk, background: salvandoRod ? 'color-mix(in srgb, var(--ps-texto) 25%, var(--ps-superficie))' : DOURADO, color: 'var(--ps-superficie)', border: 'none', fontWeight: 700 }} data-testid="contrato-rodadas-salvar">{salvandoRod ? 'Salvando…' : 'Salvar'}</button>
+          </div>
+          <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 4 }}>Quantas rodadas de ajuste cada job deste cliente pode ter dentro do fee. A Aprovação do cliente mostra &ldquo;rodada X de Y (escopo do fee)&rdquo; e avisa quando o job passa do escopo.</div>
+        </div>
+      )}
       {loading ? <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>Carregando…</div> : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 12 }}>
           {itens.length === 0 && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, fontStyle: 'italic' }}>Nenhum item ainda.</div>}
@@ -800,6 +864,17 @@ function EscopoModal({ contrato, servicos, onClose, onChanged, onToast }: { cont
           <AjudaCampo chave="pm.contratos.escopo_adicionar" alinhar="fim" />
         </div>
       </div>
+      {confirmarItem && (
+        <Modal titulo="Excluir item do escopo" onClose={() => setConfirmarItem(null)}>
+          <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, margin: 0 }}>
+            O item sai da lista e fica o registro de quem excluiu e quando (auditoria). Dá para desfazer logo depois.
+          </p>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
+            <button onClick={() => setConfirmarItem(null)} style={btnSec}>Cancelar</button>
+            <button onClick={() => void confirmarExclusao(confirmarItem)} data-testid="contrato-escopo-excluir-confirmar" style={{ ...btnOk, border: 'none', background: RED, color: 'var(--ps-superficie)', fontWeight: 700 }}>Excluir item</button>
+          </div>
+        </Modal>
+      )}
     </Modal>
   )
 }

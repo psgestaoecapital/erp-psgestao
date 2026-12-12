@@ -157,10 +157,10 @@ export default function CustoFolhaSetor({ companyId, comp: compProp, competencia
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, minWidth: 420 }}>
               <thead style={{ background: BG }}>
                 <tr>
-                  <th style={{ textAlign: 'left', padding: '8px 12px', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', color: MUT }}>Competência</th>
-                  <th style={{ textAlign: 'right', padding: '8px 12px', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', color: MUT }}>Desligamentos</th>
-                  <th style={{ textAlign: 'right', padding: '8px 12px', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', color: MUT }}>Headcount</th>
-                  <th style={{ textAlign: 'right', padding: '8px 12px', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', color: MUT }}>Turnover</th>
+                  <th style={{ textAlign: 'left', padding: '8px 12px', fontSize: 12, fontWeight: 700, textTransform: 'uppercase', color: MUT }}>Competência</th>
+                  <th style={{ textAlign: 'right', padding: '8px 12px', fontSize: 12, fontWeight: 700, textTransform: 'uppercase', color: MUT }}>Desligamentos</th>
+                  <th style={{ textAlign: 'right', padding: '8px 12px', fontSize: 12, fontWeight: 700, textTransform: 'uppercase', color: MUT }}>Headcount</th>
+                  <th style={{ textAlign: 'right', padding: '8px 12px', fontSize: 12, fontWeight: 700, textTransform: 'uppercase', color: MUT }}>Turnover</th>
                 </tr>
               </thead>
               <tbody>

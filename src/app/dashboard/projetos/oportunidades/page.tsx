@@ -238,7 +238,7 @@ export default function OportunidadesPage() {
         <Kpi titulo="Perdidas"      valor={String(nPerdidas)} sub={brl(valorPerdido)} ajuda="projetos.oportunidades.kpi_perdidas" />
         <Kpi titulo="Total no funil" valor={String(totalOps)} sub={brl(valorTotal)} ajuda="projetos.oportunidades.kpi_total" />
       </div>
-      <p className="text-[11px] opacity-55 mb-4" style={{ maxWidth: 760 }}>
+      <p className="text-[12px] opacity-55 mb-4" style={{ maxWidth: 760 }}>
         Pipeline conta só as em aberto; <b>em aberto + ganhas + perdidas = total</b>. A soma das colunas do funil bate com o pipeline.
       </p>
 
@@ -305,9 +305,9 @@ export default function OportunidadesPage() {
 function Kpi({ titulo, valor, sub, destaque, ajuda }: { titulo: string; valor: string; sub?: string; destaque?: boolean; ajuda: string }) {
   return (
     <div className="rounded-xl p-3" style={{ background: OFFWHITE, minHeight: 76 }}>
-      <div className="text-[11px] uppercase leading-tight flex items-center gap-1"><span className="opacity-60">{titulo}</span><AjudaCampo chave={ajuda} /></div>
+      <div className="text-[12px] uppercase leading-tight flex items-center gap-1"><span className="opacity-60">{titulo}</span><AjudaCampo chave={ajuda} /></div>
       <div className="font-bold leading-tight" style={{ color: destaque ? DOURADO : ESPRESSO, fontSize: 18 }}>{valor}</div>
-      {sub && <div className="text-[10.5px] opacity-55 leading-tight mt-0.5">{sub}</div>}
+      {sub && <div className="text-[12px] opacity-55 leading-tight mt-0.5">{sub}</div>}
     </div>
   )
 }

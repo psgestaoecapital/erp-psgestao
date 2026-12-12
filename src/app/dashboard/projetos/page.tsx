@@ -62,6 +62,7 @@ const SITUACOES = [
 // 1-2-3 (não é um passo a passo obrigatório) — o grid comporta novos atalhos conforme o Hub cresce.
 const PASSOS = [
   { href: "/dashboard/projetos/oportunidades", titulo: "Funil de oportunidades", texto: "Registre o cliente e a obra que quer orçar." },
+  { href: "/dashboard/projetos/engenharia", titulo: "Engenharia", texto: "Take-off e quantitativo da planta, ligados ao orçamento." },
   { href: "/dashboard/projetos/obras", titulo: "Obras", texto: "Acompanhe escopo, status e fiscal de cada obra." },
   { href: "/dashboard/projetos/obras/resultado", titulo: "Resultado por obra", texto: "Previsto x realizado: custo, compras e margem." },
   { href: "/dashboard/projetos/agenda", titulo: "Agenda e tarefas", texto: "Compromissos, visitas e tarefas da obra em um só lugar." },

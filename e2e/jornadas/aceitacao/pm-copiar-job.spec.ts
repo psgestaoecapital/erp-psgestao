@@ -67,6 +67,16 @@ test.describe('P&M — copiar de um job pronto', () => {
   })
   test.afterAll(async () => {
     const agora = new Date().toISOString()
+    // Antes de mandar os jobs para a lixeira, pegue os ids (o original + todas as cópias levam a marca no título).
+    const jobsDoTeste = await dbSelect<{ id: string }>('agency_jobs', `company_id=eq.${DEMO_PM}&titulo=ilike.*${encodeURIComponent(MARCA)}*&select=id`).catch(() => [])
+    const ids = jobsDoTeste.map((j) => j.id)
+    if (origem && !ids.includes(origem)) ids.push(origem)
+    // Limpe também os lançamentos de hora que o gatilho espelha das tarefas concluídas (origem 'sistema'):
+    // sem isto eles sobrevivem ao soft-delete do job e poluem "Horas por job" e o cartão Lançamentos na DEMO
+    // (auditoria 10/12: 325 lançamentos de teste na DEMO P&M). Soft-delete, sem apagar nada.
+    if (ids.length) {
+      await dbPatch('agency_timesheet', `company_id=eq.${DEMO_PM}&job_id=in.(${ids.join(',')})&excluido_em=is.null`, { excluido_em: agora }).catch(() => {})
+    }
     // o original e todas as cópias (inclusive cópia de cópia) levam a marca no título
     await dbPatch('agency_jobs', `company_id=eq.${DEMO_PM}&titulo=ilike.*${encodeURIComponent(MARCA)}*&excluido_em=is.null`, { excluido_em: agora }).catch(() => {})
     if (origem) await dbPatch('agency_jobs', `id=eq.${origem}`, { excluido_em: agora }).catch(() => {})

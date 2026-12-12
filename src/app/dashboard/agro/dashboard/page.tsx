@@ -114,7 +114,7 @@ export default function DashboardAgroPage() {
     <Wrap>
       <header className="flex items-start justify-between gap-4 flex-wrap mb-4">
         <div>
-          <div className="text-xs uppercase tracking-widest font-semibold" style={{ color: GOLD }}>🌾 Agro</div>
+          <div className="text-xs uppercase tracking-widest font-semibold" style={{ color: GOLD }}>Agro</div>
           <h1 className="text-2xl sm:text-3xl mt-1" style={{ fontFamily: 'ui-serif,Georgia,serif', fontWeight: 600, color: ESP }}>Dashboard da Fazenda</h1>
           <p className="text-[13px] mt-1" style={{ color: ESP60 }}>Todas as atividades da empresa, por competência. Ajuste o período.</p>
         </div>

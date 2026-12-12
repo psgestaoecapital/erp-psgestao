@@ -61,6 +61,7 @@ export default function UsuariosOficinaPage() {
   const [email, setEmail] = useState('')
   const [convidando, setConvidando] = useState(false)
   const [removendoId, setRemovendoId] = useState<string | null>(null)
+  const [pedidoCopiado, setPedidoCopiado] = useState(false)
 
   const carregar = useCallback(async () => {
     if (!companyId) { setPessoas([]); setLoading(false); return }
@@ -111,9 +112,41 @@ export default function UsuariosOficinaPage() {
     </div>
   }
   if (!carregandoPapel && !podeGerir) {
-    return <div style={{ padding: 24, color: C.espressoM, background: C.bg, minHeight: '100vh' }}>
-      Esta tela é do dono da oficina.
-    </div>
+    const textoPedido = 'Preciso de acesso à tela "Usuários da Oficina" no PS Gestão para ajudar a gerenciar os mecânicos. Pode liberar meu acesso?'
+    const pedirAcesso = async () => {
+      try {
+        await navigator.clipboard.writeText(textoPedido)
+        setPedidoCopiado(true)
+        setTimeout(() => setPedidoCopiado(false), 4000)
+      } catch {
+        setPedidoCopiado(false)
+      }
+    }
+    return (
+      <div style={{ padding: 24, background: C.bg, minHeight: '100vh' }}>
+        <div style={{ maxWidth: 520, margin: '0 auto', background: C.white, border: `1px solid ${C.border}`, borderRadius: 12, padding: 20 }}>
+          <h1 style={{ margin: '0 0 8px', fontSize: 18, fontWeight: 700, color: C.espresso }}>Acesso restrito</h1>
+          <p style={{ margin: '0 0 6px', fontSize: 14, color: C.espresso, lineHeight: 1.5 }}>
+            Quem libera o acesso a esta tela é o <b>dono da oficina</b> ou um <b>gerente/administrador</b> da empresa.
+          </p>
+          <p style={{ margin: '0 0 16px', fontSize: 13, color: C.espressoM, lineHeight: 1.5 }}>
+            Peça a um deles para abrir <b>Usuários da Oficina</b> e liberar o seu acesso. Use o botão abaixo para copiar um pedido pronto e enviar pelo seu canal de sempre.
+          </p>
+          <button
+            type="button" onClick={() => void pedirAcesso()}
+            style={{ minHeight: 44, padding: '10px 18px', borderRadius: 8, border: 'none',
+              background: C.gold, color: C.espresso, fontWeight: 700, fontSize: 14, cursor: 'pointer' }}
+          >
+            Pedir acesso
+          </button>
+          {pedidoCopiado && (
+            <p style={{ margin: '12px 0 0', fontSize: 13, color: C.green }}>
+              Pedido copiado. Agora é só colar e enviar ao dono da oficina ou ao gerente.
+            </p>
+          )}
+        </div>
+      </div>
+    )
   }
 
   return (

@@ -363,7 +363,7 @@ export default function CockpitObraPage({ params }: { params: Promise<{ id: stri
     <div style={{ background: BG, minHeight: '100vh', padding: '20px 16px' }}>
       <div style={{ maxWidth: 820, margin: '0 auto' }} data-testid="hub-cockpit-obra">
         <Link href="/dashboard/projetos/obras?area=hub" style={{ fontSize: 12, color: GOLD, textDecoration: 'none', fontWeight: 600 }}>← Obras</Link>
-        <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700, marginTop: 8 }}>Hub · Obra</div>
+        <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700, marginTop: 8 }}>Hub · Obra</div>
         <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 24, fontWeight: 400, color: ESP, margin: '2px 0 2px' }}>
           Cockpit {r ? `· ${r.numero}${r.nome ? ` — ${r.nome}` : ''}` : ''}
         </h1>
@@ -371,7 +371,7 @@ export default function CockpitObraPage({ params }: { params: Promise<{ id: stri
           const s = STATUS_OBRA[r.status] ?? { label: r.status || 'Situação não informada', cor: MUT, bg: 'rgba(61,35,20,0.06)' }
           return (
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, margin: '4px 0 2px' }}>
-              <span data-testid="cockpit-status-obra" style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: s.cor, background: s.bg, borderRadius: 999, padding: '2px 10px' }}>{s.label}</span>
+              <span data-testid="cockpit-status-obra" style={{ display: 'inline-flex', alignItems: 'center', fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: s.cor, background: s.bg, borderRadius: 999, padding: '2px 10px' }}>{s.label}</span>
               <AjudaCampo chave="projetos.cockpit.status_obra" rota={ROTA} />
             </div>
           )
@@ -385,7 +385,7 @@ export default function CockpitObraPage({ params }: { params: Promise<{ id: stri
             <div data-testid="cockpit-erro" style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 14, padding: '32px 24px', textAlign: 'center', maxWidth: 440, margin: '20px auto 0' }}>
               <div style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 18, fontWeight: 400, color: ESP, marginBottom: 6 }}>Não foi possível abrir este cockpit</div>
               <div style={{ fontSize: 13, color: MUT, lineHeight: 1.5, marginBottom: codigoErro ? 8 : 18 }}>{erro}</div>
-              {codigoErro && <div data-testid="cockpit-erro-codigo" style={{ fontSize: 11, color: MUT, marginBottom: 18 }}>Código de referência: <b style={{ color: ESP, fontVariantNumeric: 'tabular-nums' }}>{codigoErro}</b></div>}
+              {codigoErro && <div data-testid="cockpit-erro-codigo" style={{ fontSize: 12, color: MUT, marginBottom: 18 }}>Código de referência: <b style={{ color: ESP, fontVariantNumeric: 'tabular-nums' }}>{codigoErro}</b></div>}
               <Link href="/dashboard/projetos/obras?area=hub" data-testid="cockpit-erro-voltar" style={{ display: 'inline-block', background: ESP, color: BG, borderRadius: 10, padding: '10px 20px', fontSize: 13, fontWeight: 700, textDecoration: 'none' }}>Voltar para Obras</Link>
             </div>
           )
@@ -393,7 +393,7 @@ export default function CockpitObraPage({ params }: { params: Promise<{ id: stri
             <>
               {/* §329 prontuário: navegação por assunto da obra — cada atalho abre a tela dona (sub-rota existente), sem sair do fluxo. */}
               <div data-testid="cockpit-prontuario-nav" style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: '10px 12px', marginBottom: 14 }}>
-                <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.6, color: GOLD, fontWeight: 700, marginBottom: 8 }}>
+                <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.6, color: GOLD, fontWeight: 700, marginBottom: 8 }}>
                   Prontuário da obra <AjudaCampo chave="projetos.cockpit.prontuario_navegacao" rota={ROTA} />
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
@@ -412,18 +412,18 @@ export default function CockpitObraPage({ params }: { params: Promise<{ id: stri
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10, marginBottom: 14 }}>
                 {cards.map((c) => (
                   <div key={c.k} data-testid={`cockpit-${c.k}`} style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 14 }}>
-                    <div style={{ fontSize: 11, color: MUT, textTransform: 'uppercase', letterSpacing: 0.5 }}>{c.l} <AjudaCampo chave={c.ajuda} rota={ROTA} /></div>
+                    <div style={{ fontSize: 12, color: MUT, textTransform: 'uppercase', letterSpacing: 0.5 }}>{c.l} <AjudaCampo chave={c.ajuda} rota={ROTA} /></div>
                     <div style={{ fontSize: 22, fontWeight: 700, color: c.cor ?? ESP, margin: '4px 0' }}>{c.v}</div>
                     {c.bar != null && (
                       <div style={{ height: 6, background: LINE, borderRadius: 999, margin: '2px 0 6px' }}>
                         <div style={{ width: `${Math.max(0, Math.min(100, c.bar))}%`, height: '100%', background: GOLD, borderRadius: 999 }} />
                       </div>
                     )}
-                    <div style={{ fontSize: 11, color: MUT }}>{c.sub}</div>
+                    <div style={{ fontSize: 12, color: MUT }}>{c.sub}</div>
                     {c.linhas && (
                       <div style={{ marginTop: 8, borderTop: `0.5px solid ${LINE}`, paddingTop: 6 }}>
                         {c.linhas.map((l) => (
-                          <div key={l.k} data-testid={`cockpit-${c.k}-${l.k}`} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: MUT, padding: '2px 0' }}>
+                          <div key={l.k} data-testid={`cockpit-${c.k}-${l.k}`} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: MUT, padding: '2px 0' }}>
                             <span>{l.l} <AjudaCampo chave={l.ajuda} rota={ROTA} /></span><span>{brl(l.v)}</span>
                           </div>
                         ))}
@@ -432,35 +432,35 @@ export default function CockpitObraPage({ params }: { params: Promise<{ id: stri
                   </div>
                 ))}
               </div>
-              <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.6, color: GOLD, fontWeight: 700, margin: '2px 0 8px' }}>Orçamento × desembolso</div>
+              <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.6, color: GOLD, fontWeight: 700, margin: '2px 0 8px' }}>Orçamento × desembolso</div>
               <div data-testid="cockpit-orcamento-desembolso" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10, marginBottom: 14 }}>
                 {orcamentoCards.map((c) => (
                   <div key={c.k} data-testid={`cockpit-${c.k}`} style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 14 }}>
-                    <div style={{ fontSize: 11, color: MUT, textTransform: 'uppercase', letterSpacing: 0.5 }}>{c.l} <AjudaCampo chave={c.ajuda} rota={ROTA} /></div>
+                    <div style={{ fontSize: 12, color: MUT, textTransform: 'uppercase', letterSpacing: 0.5 }}>{c.l} <AjudaCampo chave={c.ajuda} rota={ROTA} /></div>
                     <div style={{ fontSize: 22, fontWeight: 700, color: c.cor ?? ESP, margin: '4px 0' }}>{c.v}</div>
                     {c.bar != null && (
                       <div style={{ height: 6, background: LINE, borderRadius: 999, margin: '2px 0 6px' }}>
                         <div style={{ width: `${Math.max(0, Math.min(100, c.bar))}%`, height: '100%', background: GOLD, borderRadius: 999 }} />
                       </div>
                     )}
-                    <div style={{ fontSize: 11, color: MUT }}>{c.sub}</div>
+                    <div style={{ fontSize: 12, color: MUT }}>{c.sub}</div>
                   </div>
                 ))}
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10, marginBottom: 14 }}>
                 {indicadores.map((c) => (
                   <div key={c.k} data-testid={`cockpit-${c.k}`} style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 14 }}>
-                    <div style={{ fontSize: 11, color: MUT, textTransform: 'uppercase', letterSpacing: 0.5 }}>{c.l} <AjudaCampo chave={c.ajuda} rota={ROTA} /></div>
+                    <div style={{ fontSize: 12, color: MUT, textTransform: 'uppercase', letterSpacing: 0.5 }}>{c.l} <AjudaCampo chave={c.ajuda} rota={ROTA} /></div>
                     <div style={{ fontSize: 22, fontWeight: 700, color: c.cor ?? ESP, margin: '4px 0' }}>{c.v}</div>
-                    <div style={{ fontSize: 11, color: MUT }}>{c.sub}</div>
+                    <div style={{ fontSize: 12, color: MUT }}>{c.sub}</div>
                   </div>
                 ))}
                 <div data-testid="cockpit-curva-s" style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 14 }}>
-                  <div style={{ fontSize: 11, color: MUT, textTransform: 'uppercase', letterSpacing: 0.5 }}>Curva S <AjudaCampo chave="projetos.cockpit.curva_s" rota={ROTA} /></div>
+                  <div style={{ fontSize: 12, color: MUT, textTransform: 'uppercase', letterSpacing: 0.5 }}>Curva S <AjudaCampo chave="projetos.cockpit.curva_s" rota={ROTA} /></div>
                   <div style={{ fontSize: 13, fontWeight: 700, color: ESP, margin: '6px 0' }}>
                     {fisicoPct != null && tempoPct != null ? `Físico ${fisicoPct.toFixed(0)}% · Prazo ${tempoPct.toFixed(0)}%` : 'Previsto × realizado'}
                   </div>
-                  <div style={{ fontSize: 11, color: MUT, marginBottom: 8 }}>
+                  <div style={{ fontSize: 12, color: MUT, marginBottom: 8 }}>
                     {fisicoPct != null && tempoPct != null
                       ? (fisicoPct >= tempoPct ? 'Execução acompanha o tempo decorrido.' : 'Execução atrás do tempo decorrido — veja o ritmo.')
                       : 'O avanço físico acumulado × previsto aparece na curva do cronograma.'}
@@ -493,7 +493,7 @@ export default function CockpitObraPage({ params }: { params: Promise<{ id: stri
                           {resumoSemana.map((o, i) => (
                             <li key={i} data-testid="cockpit-resumo-item" style={{ borderTop: i === 0 ? 'none' : `0.5px solid ${LINE}`, paddingTop: i === 0 ? 0 : 8 }}>
                               <div style={{ fontSize: 12.5, color: ESP, fontWeight: 600 }}>{o.titulo}</div>
-                              {o.detalhe ? <div style={{ fontSize: 11, color: MUT, marginTop: 2, lineHeight: 1.45 }}>{o.detalhe}</div> : null}
+                              {o.detalhe ? <div style={{ fontSize: 12, color: MUT, marginTop: 2, lineHeight: 1.45 }}>{o.detalhe}</div> : null}
                             </li>
                           ))}
                         </ul>}
@@ -513,12 +513,12 @@ export default function CockpitObraPage({ params }: { params: Promise<{ id: stri
                           <li key={a.id} data-testid="cockpit-acao-item" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, borderTop: `0.5px solid ${LINE}`, paddingTop: 8 }}>
                             <div style={{ minWidth: 0 }}>
                               <div style={{ fontSize: 12.5, color: ESP, fontWeight: 600 }}>{a.codigo ? `${a.codigo} · ` : ''}{a.titulo}</div>
-                              <div style={{ fontSize: 11, color: MUT, marginTop: 2 }}>
+                              <div style={{ fontSize: 12, color: MUT, marginTop: 2 }}>
                                 {a.responsavel_nome || 'Sem responsável'}
                                 {a.quando ? ` · vence ${new Date(a.quando + 'T00:00:00').toLocaleDateString('pt-BR')}` : ' · sem prazo'}
                               </div>
                             </div>
-                            <span style={{ flexShrink: 0, fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, borderRadius: 999, padding: '2px 8px', color: a.atrasada ? VERM : GOLD, background: a.atrasada ? 'rgba(185,28,28,0.10)' : 'rgba(200,148,26,0.12)' }}>{a.atrasada ? 'Atrasada' : (a.status === 'em_andamento' ? 'Em andamento' : 'Aberta')}</span>
+                            <span style={{ flexShrink: 0, fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, borderRadius: 999, padding: '2px 8px', color: a.atrasada ? VERM : GOLD, background: a.atrasada ? 'rgba(185,28,28,0.10)' : 'rgba(200,148,26,0.12)' }}>{a.atrasada ? 'Atrasada' : (a.status === 'em_andamento' ? 'Em andamento' : 'Aberta')}</span>
                           </li>
                         ))}
                       </ul>}
@@ -539,11 +539,11 @@ export default function CockpitObraPage({ params }: { params: Promise<{ id: stri
                           <li key={d.id} data-testid="cockpit-diario-item" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, borderTop: `0.5px solid ${LINE}`, paddingTop: 8 }}>
                             <div style={{ minWidth: 0 }}>
                               <div style={{ fontSize: 12.5, color: ESP, fontWeight: 600 }}>{d.data ? new Date(d.data + 'T00:00:00').toLocaleDateString('pt-BR') : 'Sem data'}</div>
-                              <div style={{ fontSize: 11, color: MUT, marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              <div style={{ fontSize: 12, color: MUT, marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                 {d.atividades?.trim() || d.ocorrencias?.trim() || 'Sem atividades anotadas'}
                               </div>
                             </div>
-                            <span style={{ flexShrink: 0, fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, borderRadius: 999, padding: '2px 8px', color: GOLD, background: 'rgba(200,148,26,0.12)' }}>{(d.efetivo ?? 0)} no efetivo{(d.fotos?.length ?? 0) > 0 ? ` · ${d.fotos?.length} foto${(d.fotos?.length ?? 0) > 1 ? 's' : ''}` : ''}</span>
+                            <span style={{ flexShrink: 0, fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, borderRadius: 999, padding: '2px 8px', color: GOLD, background: 'rgba(200,148,26,0.12)' }}>{(d.efetivo ?? 0)} no efetivo{(d.fotos?.length ?? 0) > 0 ? ` · ${d.fotos?.length} foto${(d.fotos?.length ?? 0) > 1 ? 's' : ''}` : ''}</span>
                           </li>
                         ))}
                       </ul>}
@@ -567,11 +567,11 @@ export default function CockpitObraPage({ params }: { params: Promise<{ id: stri
                             <li key={e.id} data-testid="cockpit-etapa-atrasada-item" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, borderTop: `0.5px solid ${LINE}`, paddingTop: 8 }}>
                               <div style={{ minWidth: 0 }}>
                                 <div style={{ fontSize: 12.5, color: ESP, fontWeight: 600 }}>{e.nome}</div>
-                                <div style={{ fontSize: 11, color: MUT, marginTop: 2 }}>
+                                <div style={{ fontSize: 12, color: MUT, marginTop: 2 }}>
                                   {pct.toFixed(0)}% concluído{e.fim ? ` · prazo ${new Date(e.fim + 'T12:00:00').toLocaleDateString('pt-BR')}` : ' · sem prazo'}
                                 </div>
                               </div>
-                              {dias != null && <span style={{ flexShrink: 0, fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, borderRadius: 999, padding: '2px 8px', color: VERM, background: 'rgba(185,28,28,0.10)' }}>{dias} dia{dias === 1 ? '' : 's'} de atraso</span>}
+                              {dias != null && <span style={{ flexShrink: 0, fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, borderRadius: 999, padding: '2px 8px', color: VERM, background: 'rgba(185,28,28,0.10)' }}>{dias} dia{dias === 1 ? '' : 's'} de atraso</span>}
                             </li>
                           )
                         })}
@@ -593,7 +593,7 @@ export default function CockpitObraPage({ params }: { params: Promise<{ id: stri
                           <li key={m.id} data-testid="cockpit-aprovacao-item" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, borderTop: `0.5px solid ${LINE}`, paddingTop: 8 }}>
                             <div style={{ minWidth: 0 }}>
                               <div style={{ fontSize: 12.5, color: ESP, fontWeight: 600 }}>Medição nº {m.numero}</div>
-                              <div style={{ fontSize: 11, color: MUT, marginTop: 2 }}>
+                              <div style={{ fontSize: 12, color: MUT, marginTop: 2 }}>
                                 {m.competencia ? `Competência ${new Date(m.competencia + 'T12:00:00').toLocaleDateString('pt-BR', { month: '2-digit', year: 'numeric' })}` : 'Sem competência'} · Rascunho
                               </div>
                             </div>
@@ -618,7 +618,7 @@ export default function CockpitObraPage({ params }: { params: Promise<{ id: stri
                           <li key={f.nome} data-testid="cockpit-fornecedor-item" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, borderTop: `0.5px solid ${LINE}`, paddingTop: 8 }}>
                             <div style={{ minWidth: 0 }}>
                               <div style={{ fontSize: 12.5, color: ESP, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.nome}</div>
-                              <div style={{ fontSize: 11, color: MUT, marginTop: 2 }}>
+                              <div style={{ fontSize: 12, color: MUT, marginTop: 2 }}>
                                 {f.qtd} lançamento{f.qtd === 1 ? '' : 's'} · {brl(f.pago)} pago{f.pago < f.total ? ` de ${brl(f.total)}` : ''}
                               </div>
                             </div>
@@ -643,7 +643,7 @@ export default function CockpitObraPage({ params }: { params: Promise<{ id: stri
                           <li key={e.nome} data-testid="cockpit-equipe-item" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, borderTop: `0.5px solid ${LINE}`, paddingTop: 8 }}>
                             <div style={{ minWidth: 0 }}>
                               <div style={{ fontSize: 12.5, color: ESP, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{e.nome}</div>
-                              <div style={{ fontSize: 11, color: MUT, marginTop: 2 }}>
+                              <div style={{ fontSize: 12, color: MUT, marginTop: 2 }}>
                                 {e.horas.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} h apontada{e.horas === 1 ? '' : 's'}
                               </div>
                             </div>

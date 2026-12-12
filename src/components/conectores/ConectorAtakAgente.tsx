@@ -245,7 +245,7 @@ export function ConectorAtakAgente({ embutido = false }: { embutido?: boolean })
   }
 
   const inp: React.CSSProperties = { width: '100%', background: C.bg, border: '1px solid ' + C.bd, color: C.tx, padding: '8px 10px', borderRadius: 6, fontSize: 13, outline: 'none', boxSizing: 'border-box' }
-  const lbl: React.CSSProperties = { fontSize: 10, color: C.txd, marginBottom: 3, textTransform: 'uppercase', letterSpacing: 0.5 }
+  const lbl: React.CSSProperties = { fontSize: 12, color: C.txd, marginBottom: 3, textTransform: 'uppercase', letterSpacing: 0.5 }
   const dlBtn: React.CSSProperties = { padding: '9px 14px', borderRadius: 6, border: 'none', background: C.go, color: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer', textDecoration: 'none', display: 'inline-block' }
   const dlGhost: React.CSSProperties = { padding: '9px 12px', borderRadius: 6, border: '1px solid ' + C.bd, background: 'transparent', color: C.txm, fontSize: 12, fontWeight: 600, cursor: 'pointer', textDecoration: 'none', display: 'inline-block' }
 
@@ -278,13 +278,13 @@ export function ConectorAtakAgente({ embutido = false }: { embutido?: boolean })
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <span style={{ width: 12, height: 12, borderRadius: '50%', background: sem.cor, boxShadow: '0 0 0 3px ' + sem.cor + '25' }} />
           <b style={{ fontSize: 15 }}>{dados?.nome ?? 'Empresa'}</b>
-          <span style={{ fontSize: 11, fontWeight: 700, color: sem.cor, background: sem.cor + '15', padding: '2px 10px', borderRadius: 999 }}>{sem.label}</span>
-          {mon?.ultimo_sucesso && <span style={{ fontSize: 11, color: C.txm, marginLeft: 'auto' }}>
+          <span style={{ fontSize: 12, fontWeight: 700, color: sem.cor, background: sem.cor + '15', padding: '2px 10px', borderRadius: 999 }}>{sem.label}</span>
+          {mon?.ultimo_sucesso && <span style={{ fontSize: 12, color: C.txm, marginLeft: 'auto' }}>
             última carga {new Date(mon.ultimo_sucesso).toLocaleString('pt-BR')}
             {mon.ultimos_gravados ? ` · ${mon.ultimos_gravados} registros` : ''}
           </span>}
         </div>
-        <div style={{ fontSize: 11, color: C.txd, marginTop: 6 }}>
+        <div style={{ fontSize: 12, color: C.txd, marginTop: 6 }}>
           {mon?.ultimo_host ? `Máquina: ${mon.ultimo_host}` : 'Nenhum heartbeat recebido ainda — o Agente PS ainda não reportou.'}
           {mon?.ultima_versao ? ` · agente ${mon.ultima_versao}` : ''}
           {mon?.ultima_fase === 'falha' && mon?.ultimo_erro ? ` · último ciclo com erro: ${mon.ultimo_erro}` : ''}
@@ -296,7 +296,7 @@ export function ConectorAtakAgente({ embutido = false }: { embutido?: boolean })
           const online = min != null && min < 30   // 2 ciclos de ~15min
           if (!agente) return null
           return (
-            <div style={{ fontSize: 11, color: C.txm, marginTop: 6, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', borderTop: '1px solid ' + C.bd, paddingTop: 6 }}>
+            <div style={{ fontSize: 12, color: C.txm, marginTop: 6, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', borderTop: '1px solid ' + C.bd, paddingTop: 6 }}>
               <span style={{ fontWeight: 700, color: online ? C.g : C.r }}>{online ? '● online' : '○ offline'}</span>
               <span>Agente <b>{agente.versao_agente ?? '—'}</b></span>
               {agente.hostname && <span>· {agente.hostname}</span>}
@@ -328,10 +328,10 @@ export function ConectorAtakAgente({ embutido = false }: { embutido?: boolean })
           <div style={{ marginTop: 12 }}>
             <div style={lbl}>Domínios a coletar <AjudaCampo chave="conectores.atak_dominios" rota={ROTA_AJUDA} /></div>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              {dominiosDisp.length === 0 && <span style={{ fontSize: 11, color: C.txd }}>Nenhuma área de dados configurada para esta conexão ainda.</span>}
+              {dominiosDisp.length === 0 && <span style={{ fontSize: 12, color: C.txd }}>Nenhuma área de dados configurada para esta conexão ainda.</span>}
               {dominiosDisp.map((d) => {
                 const on = doms.has(d)
-                return <button key={d} title={d} onClick={() => toggleDom(d)} style={{ padding: '5px 12px', borderRadius: 999, fontSize: 11, fontWeight: 600, cursor: 'pointer', border: '1px solid ' + (on ? C.go : C.bd), background: on ? C.go + '18' : 'transparent', color: on ? C.gol : C.txm }}>{on ? '✓ ' : ''}{rotuloDominio(d)}</button>
+                return <button key={d} title={d} onClick={() => toggleDom(d)} style={{ padding: '5px 12px', borderRadius: 999, fontSize: 12, fontWeight: 600, cursor: 'pointer', border: '1px solid ' + (on ? C.go : C.bd), background: on ? C.go + '18' : 'transparent', color: on ? C.gol : C.txm }}>{on ? '✓ ' : ''}{rotuloDominio(d)}</button>
               })}
             </div>
           </div>
@@ -367,15 +367,15 @@ export function ConectorAtakAgente({ embutido = false }: { embutido?: boolean })
           {/* token do Agente PS (pro instalador .msi) */}
           {dados?.conexao?.agente_token && (
             <div style={{ marginTop: 12, padding: '10px 12px', borderRadius: 8, background: C.card2, border: '1px solid ' + C.bd }}>
-              <div style={{ fontSize: 10, color: C.txd, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }}>Token do Agente PS (cole na instalação)</div>
+              <div style={{ fontSize: 12, color: C.txd, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }}>Token do Agente PS (cole na instalação)</div>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                 <code style={{ fontSize: 12, color: C.tx, background: C.bg, padding: '4px 8px', borderRadius: 5, border: '1px solid ' + C.bd, wordBreak: 'break-all' }}>
                   {showToken ? dados.conexao.agente_token : dados.conexao.agente_token.slice(0, 8) + '…' + dados.conexao.agente_token.slice(-6)}
                 </code>
-                <button onClick={() => setShowToken((s) => !s)} style={{ fontSize: 11, color: C.b, background: 'transparent', border: 'none', cursor: 'pointer' }}>{showToken ? 'ocultar' : 'revelar'}</button>
-                <button onClick={copiarToken} style={{ fontSize: 11, color: C.gol, background: 'transparent', border: '1px solid ' + C.bd, borderRadius: 5, padding: '3px 8px', cursor: 'pointer' }}>copiar</button>
+                <button onClick={() => setShowToken((s) => !s)} style={{ fontSize: 12, color: C.b, background: 'transparent', border: 'none', cursor: 'pointer' }}>{showToken ? 'ocultar' : 'revelar'}</button>
+                <button onClick={copiarToken} style={{ fontSize: 12, color: C.gol, background: 'transparent', border: '1px solid ' + C.bd, borderRadius: 5, padding: '3px 8px', cursor: 'pointer' }}>copiar</button>
               </div>
-              <div style={{ fontSize: 10.5, color: C.txd, marginTop: 6 }}>É a identidade do agente naquela máquina — o agente puxa host/senha/domínios da nuvem com ele. Trate como senha.</div>
+              <div style={{ fontSize: 12, color: C.txd, marginTop: 6 }}>É a identidade do agente naquela máquina — o agente puxa host/senha/domínios da nuvem com ele. Trate como senha.</div>
             </div>
           )}
         </div>
@@ -385,7 +385,7 @@ export function ConectorAtakAgente({ embutido = false }: { embutido?: boolean })
       {empresaUnica && (
         <div style={{ background: C.card, border: '1px solid ' + C.bd, borderRadius: 10, padding: 16, marginTop: 12 }}>
           <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 4 }}>Instalar o Agente PS <AjudaCampo chave="conectores.atak_gerar_instalador" rota={ROTA_AJUDA} /></div>
-          <div style={{ fontSize: 11, color: C.txm, marginBottom: 12, lineHeight: 1.5 }}>
+          <div style={{ fontSize: 12, color: C.txm, marginBottom: 12, lineHeight: 1.5 }}>
             Gere o instalador desta empresa (1 clique), baixe o <b>.zip</b> e mande pro TI. Dentro vão o executável,
             a configuração com o <b>token desta empresa</b> e o guia. A <b>senha do SQL Server</b> o TI digita 1× na
             máquina — nunca sai da rede do cliente (Pilar 2).
@@ -407,7 +407,7 @@ export function ConectorAtakAgente({ embutido = false }: { embutido?: boolean })
             style={{ ...dlBtn, fontSize: 13, padding: '11px 18px', opacity: (dados?.conexao?.agente_token && busy !== 'zip' && checklist?.tudo_ok !== false) ? 1 : 0.5, cursor: (dados?.conexao?.agente_token && busy !== 'zip' && checklist?.tudo_ok !== false) ? 'pointer' : 'not-allowed' }}>
             {busy === 'zip' ? 'Gerando…' : <><Package size={14} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 4 }} />Gerar instalador (.zip)</>}
           </button>
-          <div style={{ fontSize: 10.5, color: C.txd, marginTop: 8 }}>
+          <div style={{ fontSize: 12, color: C.txd, marginTop: 8 }}>
             Baixa <code>instalador-{slug(dados?.nome ?? 'empresa')}.zip</code> com 5 arquivos: <b>agente-atak.exe</b>, <b>nssm.exe</b>,
             {' '}<b>config.json</b> (token embutido), <b>instalar.bat</b> e <b>LEIA-ME.md</b>. O TI extrai e dá duplo-clique no <code>instalar.bat</code>.
           </div>
@@ -415,7 +415,7 @@ export function ConectorAtakAgente({ embutido = false }: { embutido?: boolean })
         </div>
       )}
 
-      <div style={{ fontSize: 10.5, color: C.txm, marginTop: 12, lineHeight: 1.5 }}>
+      <div style={{ fontSize: 12, color: C.txm, marginTop: 12, lineHeight: 1.5 }}>
         <Lock size={12} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 4 }} /><b>Modelo self-service:</b> a <b>senha do SQL Server</b> fica na máquina do cliente (o TI preenche no <code>.env</code>) e
         <b> nunca trafega</b> pro nosso backend — só o <b>token do agente</b> identifica a empresa (Pilar 2). O monitor (semáforo)
         reflete o heartbeat real do coletor no <code>erp_sync_log</code> (RD-58).
@@ -428,11 +428,11 @@ function Header() {
   return (
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, flexWrap: 'wrap' }}>
       <div>
-        <div style={{ fontSize: 9, color: C.go, letterSpacing: 2, textTransform: 'uppercase' }}>Industrial · Administração</div>
+        <div style={{ fontSize: 12, color: C.go, letterSpacing: 2, textTransform: 'uppercase' }}>Industrial · Administração</div>
         <h1 style={{ fontSize: 22, fontWeight: 800, color: C.tx, margin: '2px 0 0' }}>Conectores (ERPs)</h1>
-        <div style={{ fontSize: 11, color: C.txd }}>Cadastre um frigorífico · a senha vai pro Vault · o Agente PS coleta e o monitor acende</div>
+        <div style={{ fontSize: 12, color: C.txd }}>Cadastre um frigorífico · a senha vai pro Vault · o Agente PS coleta e o monitor acende</div>
       </div>
-      <a href="/dashboard/industrial" style={{ color: C.go, fontSize: 11, textDecoration: 'none', padding: '5px 10px', border: '1px solid ' + C.bd, borderRadius: 6 }}>← Industrial</a>
+      <a href="/dashboard/industrial" style={{ color: C.go, fontSize: 12, textDecoration: 'none', padding: '5px 10px', border: '1px solid ' + C.bd, borderRadius: 6 }}>← Industrial</a>
     </div>
   )
 }

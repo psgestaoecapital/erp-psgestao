@@ -302,7 +302,7 @@ function ItemArrastavel({ item, onToggleVisivel }: { item: ConfigItem; onToggleV
   )
 }
 
-const previewTh: React.CSSProperties = { padding: '8px 10px', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: C.muted, textAlign: 'left' }
+const previewTh: React.CSSProperties = { padding: '8px 10px', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: C.muted, textAlign: 'left' }
 const previewTd: React.CSSProperties = { padding: '8px 10px', fontSize: 12, color: C.ink }
 
 function btnPrimario(disabled: boolean): React.CSSProperties {

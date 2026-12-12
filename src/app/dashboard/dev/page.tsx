@@ -2,10 +2,9 @@
 import { useState, useEffect, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
 import { authFetch } from '@/lib/authFetch';
-import PainelCodes from '@/components/dev/PainelCodes';
 import FluxoVivo from '@/components/dev/FluxoVivo';
 import CentralAoVivo from '@/components/dev/tv/CentralAoVivo';
-import { Activity, FileText, Bot, Wrench, Network, Tv } from 'lucide-react';
+import { Activity, FileText, Wrench, Network, Tv } from 'lucide-react';
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo';
 
 // Identidade PS (RD visual): Espresso #3D2314 (estrutura/texto) · Off-white #FAF7F2 (fundos) · Dourado #C8941A (destaques).
@@ -19,17 +18,18 @@ const PROD_URL="https://erp-psgestao.vercel.app";
 export default function DevPage() {
   // Duas telas irmãs (Leitura · Desenvolvimento) para os quatro usuários. As "Ferramentas do dev"
   // (SQL/deploy/segurança) são utilitário técnico — ficam FORA do seletor, atrás de porta ?dev=ferramentas.
-  const [view, setView] = useState<'aovivo'|'leitura'|'desenvolvimento'|'codes'|'fluxo'|'ferramentas'>(()=>{
+  const [view, setView] = useState<'aovivo'|'leitura'|'desenvolvimento'|'fluxo'|'ferramentas'>(()=>{
     if (typeof window!=='undefined' && new URLSearchParams(window.location.search).get('dev')==='ferramentas') return 'ferramentas';
-    // Aba "Codes" (CEO 07/10): rota própria /dashboard/dev/codes (system_screens) abre a Central já nela.
-    if (typeof window!=='undefined' && (/\/dashboard\/dev\/codes\/?$/.test(window.location.pathname) || new URLSearchParams(window.location.search).get('aba')==='codes')) return 'codes';
+    // Aba "Codes" REMOVIDA (CEO 10/12): a rota /dashboard/dev/codes redireciona para /dashboard/dev; o que o sócio usava
+    // ("Meu Code", "Conectar a minha Claude", Aprovações dos sócios) agora vive na tela principal (aba "Ao vivo").
     // Aba "Fluxo ao vivo" (CEO 29/10): rota própria /dashboard/dev/fluxo abre a Central já nela.
     if (typeof window!=='undefined' && (/\/dashboard\/dev\/fluxo\/?$/.test(window.location.pathname) || new URLSearchParams(window.location.search).get('aba')==='fluxo')) return 'fluxo';
     // Modo TV (CEO 05/12): a Central abre no painel "Ao vivo" (equipe PS). ?aba=leitura abre a leitura antiga.
     if (typeof window!=='undefined' && new URLSearchParams(window.location.search).get('aba')==='leitura') return 'leitura';
     return 'aovivo';
   });
-  // Aba Codes só aparece no seletor para a equipe PS (mesma regra da RLS: fn_dev_painel_pode_ver).
+  // As abas da equipe PS (Ao vivo, Fluxo ao vivo) só aparecem no seletor para quem é da equipe (regra da RLS:
+  // fn_dev_painel_pode_ver). A aba Codes foi removida (CEO 10/12).
   const [podeCodes,setPodeCodes]=useState(false);
   useEffect(()=>{
     let vivo=true;
@@ -106,7 +106,6 @@ export default function DevPage() {
           ...(podeCodes || view==='aovivo' ? [{id:'aovivo' as const,label:<span style={{display:'inline-flex',alignItems:'center',gap:6}}><Tv size={14} strokeWidth={1.5}/>Ao vivo</span>}] : []),
           {id:'leitura',label:<span style={{display:'inline-flex',alignItems:'center',gap:6}}><Activity size={14} strokeWidth={1.5}/>Leitura e diagnóstico</span>},
           {id:'desenvolvimento',label:<span style={{display:'inline-flex',alignItems:'center',gap:6}}><FileText size={14} strokeWidth={1.5}/>Desenvolvimento</span>},
-          ...(podeCodes || view==='codes' ? [{id:'codes' as const,label:<span style={{display:'inline-flex',alignItems:'center',gap:6}}><Bot size={14} strokeWidth={1.5}/>Codes</span>}] : []),
           ...(podeCodes || view==='fluxo' ? [{id:'fluxo' as const,label:<span style={{display:'inline-flex',alignItems:'center',gap:6}}><Network size={14} strokeWidth={1.5}/>Fluxo ao vivo</span>}] : []),
           // 'Ferramentas do dev' fica fora do seletor (porta ?dev=ferramentas) — utilitário técnico.
           ...(view==='ferramentas' ? [{id:'ferramentas' as const,label:<span style={{display:'inline-flex',alignItems:'center',gap:6}}><Wrench size={14} strokeWidth={1.5}/>Ferramentas do dev</span>}] : []),
@@ -121,7 +120,6 @@ export default function DevPage() {
       {view==='aovivo' && <div style={{ padding:16 }}><CentralAoVivo/></div>}
       {view==='leitura' && <div style={{ padding:16 }}><LeituraDiagnostico/></div>}
       {view==='desenvolvimento' && <div style={{ padding:16 }}><DesenvolvimentoDoc isAdmin={isAdmin}/></div>}
-      {view==='codes' && <div style={{ padding:16 }}><PainelCodes/></div>}
       {view==='fluxo' && <div style={{ padding:16 }}><FluxoVivo/></div>}
 
       {view==='ferramentas' && <>
@@ -169,6 +167,10 @@ const NOME_VERTICAL:Record<string,string>={
 // 26/09 (CEO): a Estrela Polar vive em erp_documento_vertical (vertical='estrela_polar'), como as verticais.
 // Não é vertical de produto (não entra em dev_vertical nem nas barras/auditoria): aparece fixa no seletor.
 const ESTRELA_POLAR='estrela_polar';
+// 10/12 (CEO): o Protocolo de Auditoria (palavra-chave "Auditoria") vive aqui também, versionado e aprovado como os
+// blueprints. Documento fixo como a Estrela Polar: não é vertical de produto (sem barras, orçamento nem telas).
+const PROTOCOLO_AUDITORIA='protocolo_auditoria';
+const DOC_FIXO=(v:string)=>v===ESTRELA_POLAR||v===PROTOCOLO_AUDITORIA;
 function fmtDia(iso:string|null):string{ if(!iso) return 'nunca'; const p=iso.split('-'); return p.length===3?`${p[2]}/${p[1]}/${p[0]}`:iso; }
 
 // Renderizador de markdown LEVE (sem dependência) — o público (CEO, André, Jordana, Rodrigo) não é dev:
@@ -325,7 +327,7 @@ function DesenvolvimentoDoc({isAdmin}:{isAdmin:boolean}){
     const cd=docs.length?new Set(docs):null;
     setVerticais(lista); setComDoc(cd); setDocEdits({}); setAreasEdits({}); setVertCarregada(true);
     const visiveis=lista.filter(v=>v.ativo&&(!cd||cd.has(v.doc_slug||v.slug)));
-    if(visiveis.length && vertical!==ESTRELA_POLAR && !visiveis.some(v=>v.slug===vertical)) setVertical(visiveis[0].slug);
+    if(visiveis.length && !DOC_FIXO(vertical) && !visiveis.some(v=>v.slug===vertical)) setVertical(visiveis[0].slug);
   }
   useEffect(()=>{ void carregarVerticais(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ },[]);
   async function incluirVertical(){
@@ -364,7 +366,7 @@ function DesenvolvimentoDoc({isAdmin}:{isAdmin:boolean}){
   }
   // O documento, o Aprovar e o Revogar usam COALESCE(doc_slug, slug); barras, orçamento e auditoria seguem pelo slug.
   const vAtual=verticais.find(v=>v.slug===vertical);
-  const docVertical=vertical===ESTRELA_POLAR?ESTRELA_POLAR:(vAtual?.doc_slug||vertical);
+  const docVertical=DOC_FIXO(vertical)?vertical:(vAtual?.doc_slug||vertical);
   async function carregarDoc(){
     setCarregando(true);setSemDoc(false);setDoc(null);setAprovadorNome(null);
     const{data}=await supabase.from('erp_documento_vertical')
@@ -383,10 +385,10 @@ function DesenvolvimentoDoc({isAdmin}:{isAdmin:boolean}){
   useEffect(()=>{(async()=>{
     setDisparo(null);setOrc(null);setVerVersao(null);
     // Sem a lista ainda não se sabe o doc_slug: mostra "Carregando…" em vez de "sem documento".
-    if(!vertCarregada && vertical!==ESTRELA_POLAR){ setCarregando(true); return; }
+    if(!vertCarregada && !DOC_FIXO(vertical)){ setCarregando(true); return; }
     await carregarDoc();
     // documento-mestre: sem orçamento de auditoria, barras nem telas — só o documento e o histórico
-    if(vertical===ESTRELA_POLAR){ setBarra(null); setAudit(null); return; }
+    if(DOC_FIXO(vertical)){ setBarra(null); setAudit(null); return; }
     const{data:o}=await supabase.rpc('fn_dev_vertical_orcamento',{p_vertical:vertical});
     if(o)setOrc(o as Orc);
     // A2 — as 3 barras desta vertical (mesma RPC da aba Leitura), pra não precisar trocar de aba.
@@ -438,9 +440,10 @@ function DesenvolvimentoDoc({isAdmin}:{isAdmin:boolean}){
         <select value={vertical} onChange={e=>setVertical(e.target.value)}
           style={{background:BG3,color:TX,border:`1px solid ${BD}`,borderRadius:8,padding:'6px 10px',fontSize:12,fontFamily:'inherit'}}>
           <option value={ESTRELA_POLAR}>⭐ Estrela Polar (documento-mestre)</option>
+          <option value={PROTOCOLO_AUDITORIA}>🛡️ Protocolo de Auditoria</option>
           {(verticais.filter(v=>v.ativo).length
             ? verticais.filter(v=>v.ativo&&(!comDoc||comDoc.has(v.doc_slug||v.slug))).map(v=>({k:v.slug,n:v.nome}))
-            : Object.entries(NOME_VERTICAL).filter(([k])=>k!==ESTRELA_POLAR).map(([k,n])=>({k,n}))
+            : Object.entries(NOME_VERTICAL).filter(([k])=>!DOC_FIXO(k)).map(([k,n])=>({k,n}))
           ).map(o=><option key={o.k} value={o.k}>{o.n}</option>)}
         </select>
         {isAdmin && <button onClick={()=>setGerVert(v=>!v)} style={{background:'transparent',color:GOL,border:`1px solid ${BD}`,borderRadius:8,padding:'6px 10px',fontSize:11.5,cursor:'pointer'}}>{gerVert?'Fechar':'⚙ Gerenciar verticais'}</button>}

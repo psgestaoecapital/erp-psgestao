@@ -5,7 +5,24 @@ name: Guarda de funções do banco (REVOKE anon + autoria auth.uid)
 # (p_user/p_usuario/...), reprova o PR. Só varre arquivos — não precisa de segredos nem do banco.
 on:
   pull_request:
+    # conserto-esteira (09/12): a guarda só lê supabase/migrations/*.sql (e a lista de anon aprovadas). PR que não toca
+    # nada disso tem o MESMO veredito da main — não gasta runner. O check não é exigido pelo nome (nem pela fila, que só
+    # exige o build-pr, nem pelo ruleset da main, que só exige check_migrations): filtrado, ele simplesmente não aparece.
+    paths:
+      - 'supabase/migrations/**'
+      - 'scripts/check-fn-guards.ts'
+      - 'scripts/anon-funcoes-aprovadas.ts'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/check-fn-guards.yml'
   workflow_dispatch:
+
+concurrency:
+  # conserto-esteira (Eng. Chefe 09/12, item 3620b90e): run superado do MESMO PR morre e libera o runner. Às 17:08Z de
+  # 09/12, 28 PRs sincronizadas de uma vez geraram 112 runs de CI por PR (4 por PR) e a fila/deploy ficaram QUEUED
+  # esperando runner. Só a checagem do head vigente importa (a fila avalia o head vigente).
+  group: check-fn-guards-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   check_fn_guards:

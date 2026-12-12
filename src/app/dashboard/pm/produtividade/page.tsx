@@ -327,6 +327,32 @@ export default function ProdutividadePage() {
     return { tot, livre: Math.max(0, cap - tot), util: cap > 0 ? Math.round((tot / cap) * 1000) / 10 : 0 };
   };
 
+  // Utilização por FUNÇÃO (req 9a3d9e1d, tela 121): a mesma leitura do heatmap, agregada pelo cargo da pessoa no
+  // período. Mostra, por função, quanto da capacidade virou hora apontada (utilização) e quanto disso é faturável.
+  const porFuncao = useMemo(() => {
+    const m = new Map<string, { funcao: string; pessoas: Set<string>; fat: number; nfat: number; cap: number }>();
+    for (const l of linhas) {
+      const chave = l.cargo && l.cargo.trim() ? l.cargo.trim() : "Sem função definida";
+      let g = m.get(chave);
+      if (!g) { g = { funcao: chave, pessoas: new Set(), fat: 0, nfat: 0, cap: 0 }; m.set(chave, g); }
+      g.pessoas.add(l.user_id);
+      g.fat += Number(l.horas_faturavel) || 0;
+      g.nfat += Number(l.horas_nao_faturavel) || 0;
+      g.cap += Number(l.capacidade_horas) || 0;
+    }
+    return Array.from(m.values()).map((g) => {
+      const tot = g.fat + g.nfat;
+      return {
+        funcao: g.funcao,
+        pessoas: g.pessoas.size,
+        fat: g.fat, nfat: g.nfat, tot, cap: g.cap,
+        util: g.cap > 0 ? Math.round((tot / g.cap) * 1000) / 10 : 0,
+        fatPct: tot > 0 ? Math.round((g.fat / tot) * 1000) / 10 : 0,
+        livre: Math.max(0, g.cap - tot),
+      };
+    }).sort((a, b) => b.util - a.util || a.funcao.localeCompare(b.funcao, "pt-BR"));
+  }, [linhas]);
+
   return (
     <PaginaPremium
       titulo="Utilização da equipe"
@@ -340,7 +366,7 @@ export default function ProdutividadePage() {
             key={w.s}
             type="button"
             onClick={() => setSemanasN(w.s)}
-            className={`min-h-[40px] rounded-lg border px-3 text-[length:var(--ps-fs-xs)] ${semanasN === w.s ? "border-[color:var(--ps-estrutura)] bg-[var(--ps-estrutura)] text-white" : "border-[color:var(--ps-borda)] text-[color:var(--ps-texto)]"}`}
+            className={`min-h-[40px] rounded-lg border px-3 text-[length:var(--ps-fs-xs)] ${semanasN === w.s ? "border-[color:var(--ps-estrutura)] bg-[var(--ps-estrutura)] text-[color:var(--ps-contraste,var(--ps-fundo))]" : "border-[color:var(--ps-borda)] text-[color:var(--ps-texto)]"}`}
           >
             {w.l}
           </button>
@@ -352,7 +378,7 @@ export default function ProdutividadePage() {
             key={k}
             type="button"
             onClick={() => setOrdem(k)}
-            className={`min-h-[40px] rounded-lg border px-3 text-[length:var(--ps-fs-xs)] ${ordem === k ? "border-[color:var(--ps-estrutura)] bg-[var(--ps-estrutura)] text-white" : "border-[color:var(--ps-borda)] text-[color:var(--ps-texto)]"}`}
+            className={`min-h-[40px] rounded-lg border px-3 text-[length:var(--ps-fs-xs)] ${ordem === k ? "border-[color:var(--ps-estrutura)] bg-[var(--ps-estrutura)] text-[color:var(--ps-contraste,var(--ps-fundo))]" : "border-[color:var(--ps-borda)] text-[color:var(--ps-texto)]"}`}
           >
             {l}
           </button>
@@ -463,7 +489,7 @@ export default function ProdutividadePage() {
                   key={d}
                   type="button"
                   onClick={() => setParadoDias(d)}
-                  className={`min-h-[40px] rounded-lg border px-3 text-[length:var(--ps-fs-xs)] ${paradoDias === d ? "border-[color:var(--ps-estrutura)] bg-[var(--ps-estrutura)] text-white" : "border-[color:var(--ps-borda)] text-[color:var(--ps-texto)]"}`}
+                  className={`min-h-[40px] rounded-lg border px-3 text-[length:var(--ps-fs-xs)] ${paradoDias === d ? "border-[color:var(--ps-estrutura)] bg-[var(--ps-estrutura)] text-[color:var(--ps-contraste,var(--ps-fundo))]" : "border-[color:var(--ps-borda)] text-[color:var(--ps-texto)]"}`}
                 >
                   {d}+ dias
                 </button>
@@ -762,6 +788,51 @@ export default function ProdutividadePage() {
             <p className="mt-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
               Utilização = horas apontadas ÷ capacidade (jornada × dias úteis da semana). Disponibilidade = horas livres (capacidade − apontadas). Passe o mouse (ou toque) numa célula para ver o detalhe de horas.
             </p>
+          </section>
+
+          <section className={cartao}>
+            <h2 className="mb-2 text-[length:var(--ps-fs-sm)] font-semibold text-[color:var(--ps-texto)]">
+              Utilização por função
+              <AjudaCampo chave="pm.produtividade.por_funcao" rota={ROTA} />
+            </h2>
+            {porFuncao.length === 0 ? (
+              <p className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
+                Nenhuma hora apontada no período para agrupar por função.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full border-separate border-spacing-1 text-[length:var(--ps-fs-xs)]" data-testid="produtividade-por-funcao">
+                  <thead>
+                    <tr>
+                      <th className="px-2 py-1 text-left font-semibold text-[color:var(--ps-texto)]">Função</th>
+                      <th className="px-2 py-1 text-right font-medium text-[color:var(--ps-texto-suave)]">Pessoas</th>
+                      <th className="px-2 py-1 text-right font-medium text-[color:var(--ps-texto-suave)]">Faturáveis</th>
+                      <th className="px-2 py-1 text-right font-medium text-[color:var(--ps-texto-suave)]">Não faturáveis</th>
+                      <th className="px-2 py-1 text-right font-medium text-[color:var(--ps-texto-suave)]">Capacidade</th>
+                      <th className="px-2 py-1 text-right font-semibold text-[color:var(--ps-texto)]">Utilização</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {porFuncao.map((g) => (
+                      <tr key={g.funcao}>
+                        <th scope="row" className="px-2 py-1 text-left font-normal text-[color:var(--ps-texto)]">{g.funcao}</th>
+                        <td className="px-2 py-1 text-right text-[color:var(--ps-texto-suave)]">{g.pessoas}</td>
+                        <td className="px-2 py-1 text-right text-[color:var(--ps-verde)]">{num(g.fat)} h</td>
+                        <td className="px-2 py-1 text-right text-[color:var(--ps-destaque)]">{num(g.nfat)} h</td>
+                        <td className="px-2 py-1 text-right text-[color:var(--ps-texto-suave)]">{num(g.cap)} h</td>
+                        <td className="px-2 py-1 text-right">
+                          <span className="block font-semibold text-[color:var(--ps-texto)]">{num(g.util)}%</span>
+                          <span className="block text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]" title="Parte das horas apontadas que foi faturável (em job de cliente)">{num(g.fatPct)}% faturável</span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p className="mt-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
+                  Função = cargo da pessoa no cadastro da equipe. Soma as horas de todas as pessoas da função no período. &ldquo;% faturável&rdquo; = horas em job de cliente ÷ horas apontadas da função.
+                </p>
+              </div>
+            )}
           </section>
         </div>
       )}

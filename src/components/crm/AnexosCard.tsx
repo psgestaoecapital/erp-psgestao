@@ -10,6 +10,7 @@
 
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 
 const ESP = '#3D2314', GOLD = '#C8941A', LINE = '#E7DED3', MUT = '#6b5444', VERM = '#B91C1C'
 const MAX = 50 * 1024 * 1024
@@ -83,6 +84,10 @@ const AnexosCard = forwardRef<AnexosCardHandle, Props>(function AnexosCard({ com
   const [linkDesc, setLinkDesc] = useState('')
   const [drag, setDrag] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
+  // Fotos pelo celular (CEO 11/12, Tryo): câmera direto (capture) e galeria — inclui as fotos recebidas no WhatsApp,
+  // que o celular guarda na galeria. Mesmo envio dos demais arquivos (categoria 'foto' pelo tipo da imagem).
+  const cameraRef = useRef<HTMLInputElement>(null)
+  const galeriaRef = useRef<HTMLInputElement>(null)
   const sessao = useRef<string>(novaChave())                 // pasta tmp desta sessão de edição
 
   const modoStaging = !vinculoId
@@ -256,7 +261,7 @@ const AnexosCard = forwardRef<AnexosCardHandle, Props>(function AnexosCard({ com
                     <button type="button" onClick={() => void abrirSalvo(a)} style={nomeBtn}>
                       {a.tipo === 'link' ? (a.url ?? 'link') : (a.nome_arquivo ?? 'arquivo')}
                     </button>
-                    {a.tamanho_bytes ? <span style={{ fontSize: 10.5, color: MUT, flexShrink: 0 }}>{fmtTam(a.tamanho_bytes)}</span> : null}
+                    {a.tamanho_bytes ? <span style={{ fontSize: 12, color: MUT, flexShrink: 0 }}>{fmtTam(a.tamanho_bytes)}</span> : null}
                   </div>
                   {a.descricao && <div style={{ marginTop: 4, fontSize: 11.5, color: ESP, whiteSpace: 'pre-wrap' }}>{a.descricao}</div>}
                 </div>
@@ -272,12 +277,21 @@ const AnexosCard = forwardRef<AnexosCardHandle, Props>(function AnexosCard({ com
     <div style={card}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
         <div style={titulo}>📎 Anexos {total > 0 && <span style={{ color: MUT, fontWeight: 400 }}>({total})</span>}</div>
-        <div style={{ display: 'flex', gap: 6 }}>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center' }}>
+          <button type="button" onClick={() => cameraRef.current?.click()} style={btn} data-testid="anexos-tirar-foto">Tirar foto</button>
+          <button type="button" onClick={() => galeriaRef.current?.click()} style={btn} data-testid="anexos-fotos-galeria">Fotos da galeria</button>
           <button type="button" onClick={() => inputRef.current?.click()} style={btn}>+ Arquivo</button>
           <button type="button" onClick={() => setLinkOpen((v) => !v)} style={btn}>+ Link</button>
+          <AjudaCampo chave="crm.anexos.fotos" />
         </div>
       </div>
       <input ref={inputRef} type="file" multiple style={{ display: 'none' }} onChange={(e) => { if (e.target.files?.length) void enviar(e.target.files) }} />
+      <div data-ajuda="crm.anexos.fotos" style={{ display: 'none' }}>
+        <input ref={cameraRef} type="file" accept="image/*" capture="environment" data-testid="anexos-camera-input"
+          onChange={(e) => { if (e.target.files?.length) void enviar(e.target.files); e.currentTarget.value = '' }} />
+        <input ref={galeriaRef} type="file" accept="image/*" multiple data-testid="anexos-galeria-input"
+          onChange={(e) => { if (e.target.files?.length) void enviar(e.target.files); e.currentTarget.value = '' }} />
+      </div>
 
       {linkOpen && (
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8, background: '#FBF6EA', border: `1px solid ${LINE}`, borderRadius: 8, padding: 8 }}>
@@ -317,8 +331,8 @@ const AnexosCard = forwardRef<AnexosCardHandle, Props>(function AnexosCard({ com
                   <button type="button" onClick={() => void abrirStaging(item)} style={nomeBtn}>
                     {item.tipo === 'link' ? (item.url ?? 'link') : (item.nome ?? 'arquivo')}
                   </button>
-                  {item.tamanho ? <span style={{ fontSize: 10.5, color: MUT, flexShrink: 0 }}>{fmtTam(item.tamanho)}</span> : null}
-                  <span title="Ainda não preso à proposta — será salvo no CRIAR" style={{ fontSize: 10, fontWeight: 700, color: GOLD, background: '#FFF3D6', borderRadius: 999, padding: '1px 7px', flexShrink: 0 }}>⏳ aguardando</span>
+                  {item.tamanho ? <span style={{ fontSize: 12, color: MUT, flexShrink: 0 }}>{fmtTam(item.tamanho)}</span> : null}
+                  <span title="Ainda não preso à proposta — será salvo no CRIAR" style={{ fontSize: 12, fontWeight: 700, color: GOLD, background: '#FFF3D6', borderRadius: 999, padding: '1px 7px', flexShrink: 0 }}>⏳ aguardando</span>
                 </div>
                 <textarea
                   defaultValue={item.descricao ?? ''}
@@ -337,7 +351,7 @@ const AnexosCard = forwardRef<AnexosCardHandle, Props>(function AnexosCard({ com
                   <button type="button" onClick={() => void abrirSalvo(a)} style={nomeBtn}>
                     {a.tipo === 'link' ? (a.url ?? 'link') : (a.nome_arquivo ?? 'arquivo')}
                   </button>
-                  {a.tamanho_bytes ? <span style={{ fontSize: 10.5, color: MUT, flexShrink: 0 }}>{fmtTam(a.tamanho_bytes)}</span> : null}
+                  {a.tamanho_bytes ? <span style={{ fontSize: 12, color: MUT, flexShrink: 0 }}>{fmtTam(a.tamanho_bytes)}</span> : null}
                 </div>
                 <textarea
                   defaultValue={a.descricao ?? ''}

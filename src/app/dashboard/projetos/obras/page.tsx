@@ -166,7 +166,7 @@ export default function ObrasPage() {
   return (
     <div style={{ background: BG, minHeight: '100vh', padding: '24px 18px' }}>
       <div style={{ maxWidth: 1120, margin: '0 auto' }}>
-        <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700 }}>Hub · Construção</div>
+        <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700 }}>Hub · Construção</div>
         <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 26, fontWeight: 400, color: ESP, margin: '2px 0 6px' }}>Obras</h1>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14, marginBottom: 14 }}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
@@ -329,7 +329,7 @@ function CalendarioConsolidado({ obras }: { obras: Obra[] }) {
             <div style={{ width: LW, flex: `0 0 ${LW}px` }} />
             <div style={{ position: 'relative', flex: 1, height: 18, borderBottom: `0.5px solid ${LINE}` }}>
               {span.meses.map((m, i) => (
-                <div key={i} style={{ position: 'absolute', left: `${m.leftPct}%`, width: `${m.widthPct}%`, textAlign: 'center', fontSize: 10.5, color: MUT, textTransform: 'capitalize', borderLeft: i ? `0.5px solid ${LINE}` : 'none' }}>{m.label}</div>
+                <div key={i} style={{ position: 'absolute', left: `${m.leftPct}%`, width: `${m.widthPct}%`, textAlign: 'center', fontSize: 12, color: MUT, textTransform: 'capitalize', borderLeft: i ? `0.5px solid ${LINE}` : 'none' }}>{m.label}</div>
               ))}
             </div>
           </div>
@@ -343,7 +343,7 @@ function CalendarioConsolidado({ obras }: { obras: Obra[] }) {
               <div key={o.id} style={{ display: 'flex', alignItems: 'center', marginBottom: 6 }}>
                 <div style={{ width: LW, flex: `0 0 ${LW}px`, paddingRight: 8, overflow: 'hidden' }}>
                   <Link href={`/dashboard/projetos/obras/${o.id}/cronograma`} style={{ fontSize: 12, fontWeight: 600, color: ESP, textDecoration: 'none', display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={o.nome}>{o.nome}</Link>
-                  <span style={{ fontSize: 10.5, color: MUT }}>{o.numero} · {st.label} · {pct}%</span>
+                  <span style={{ fontSize: 12, color: MUT }}>{o.numero} · {st.label} · {pct}%</span>
                 </div>
                 <div style={{ position: 'relative', flex: 1, height: 22 }}>
                   {span.meses.map((m, i) => (i ? <div key={i} style={{ position: 'absolute', left: `${m.leftPct}%`, top: 0, bottom: 0, borderLeft: `0.5px solid ${LINE}` }} /> : null))}
@@ -369,7 +369,7 @@ function CalendarioConsolidado({ obras }: { obras: Obra[] }) {
 function Coluna({ titulo, cor, obras, receita, fiscalPend, semOrcamento, onLigar, onStatus, busy, onAbrir, onFiscal, onEditar, onExcluir }: { titulo: string; cor: string; obras: Obra[]; receita: Record<string, Receita> | null; fiscalPend: Set<string>; semOrcamento: Set<string>; onLigar: (o: Obra) => void; onStatus: (o: Obra, s: string) => void; busy: string; onAbrir: (o: Obra) => void; onFiscal: (o: Obra) => void; onEditar: (o: Obra) => void; onExcluir: (o: Obra) => void }) {
   return (
     <div>
-      <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: cor, fontWeight: 700, marginBottom: 8 }}>{titulo} · {obras.length}</div>
+      <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: 1, color: cor, fontWeight: 700, marginBottom: 8 }}>{titulo} · {obras.length}</div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         {obras.length === 0 ? (
           <div data-testid={`obras-coluna-vazia-${titulo}`} style={{ fontSize: 12.5, color: MUT, lineHeight: 1.5, border: `0.5px dashed ${LINE}`, borderRadius: 10, padding: 14 }}>
@@ -395,10 +395,10 @@ function ObraCard({ o, fiscalPend, semOrcamento, onLigar, receita, onStatus, bus
     <div style={{ background: '#FFF', border: `0.5px solid ${LINE}`, borderLeft: `4px solid ${st.cor}`, borderRadius: 12, padding: 12 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          <span style={{ fontSize: 11, fontWeight: 700, color: st.cor, fontFamily: 'monospace' }}>{o.numero}</span>
+          <span style={{ fontSize: 12, fontWeight: 700, color: st.cor, fontFamily: 'monospace' }}>{o.numero}</span>
           {atrasada && (
             <span data-testid="obra-atrasada" title={`Prazo previsto: ${new Date(o.data_prevista_fim + 'T00:00:00').toLocaleDateString('pt-BR')}`}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 10, fontWeight: 700, color: VERM, background: '#FDECEC', border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '1px 6px' }}>
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 12, fontWeight: 700, color: VERM, background: '#FDECEC', border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '1px 6px' }}>
               <AlertTriangle size={11} aria-hidden />Atrasada
               <AjudaCampo chave="projetos.obras.atrasada" />
             </span>
@@ -407,13 +407,13 @@ function ObraCard({ o, fiscalPend, semOrcamento, onLigar, receita, onStatus, bus
         <span style={{ fontSize: 13.5, fontWeight: 700, color: ESP }}>{fmtR(o.valor_previsto)}</span>
       </div>
       <div title={o.nome} style={{ fontSize: 13.5, color: ESP, fontWeight: 600, marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{o.nome}</div>
-      <div style={{ fontSize: 11.5, color: MUT, marginTop: 1 }}>{o.cliente_nome || 'Cliente não informado'}{local ? ` · ${local}` : ''}</div>
+      <div style={{ fontSize: 12, color: MUT, marginTop: 1 }}>{o.cliente_nome || 'Cliente não informado'}{local ? ` · ${local}` : ''}</div>
 
       {/* §314 · modelo de contratação + papel (própria=proprietário × gerenciada=p/ contratante). Só aparece quando classificado na ficha. */}
       {contr && (
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 6 }}>
           <span data-testid="obra-selo-contratacao" title={contr.papel ? `${contr.etiqueta} — ${contr.papel}` : contr.etiqueta}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10, fontWeight: 700, color: contr.cor, background: '#fff', border: `0.5px solid ${contr.cor}33`, borderRadius: 6, padding: '2px 7px' }}>
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 700, color: contr.cor, background: '#fff', border: `0.5px solid ${contr.cor}33`, borderRadius: 6, padding: '2px 7px' }}>
             <HardHat size={11} aria-hidden />{contr.etiqueta}{contr.papel ? <span style={{ fontWeight: 600, color: MUT }}>· {contr.papel}</span> : null}
           </span>
           <AjudaCampo chave="projetos.obras.selo_contratacao" />
@@ -424,7 +424,7 @@ function ObraCard({ o, fiscalPend, semOrcamento, onLigar, receita, onStatus, bus
         <div style={{ background: BG, borderRadius: 6, height: 8, overflow: 'hidden' }}>
           <div style={{ width: `${o.pct_conclusao}%`, height: '100%', background: st.cor, opacity: 0.85 }} />
         </div>
-        <div style={{ fontSize: 10.5, color: MUT, marginTop: 2, display: 'flex', justifyContent: 'space-between' }}>
+        <div style={{ fontSize: 12, color: MUT, marginTop: 2, display: 'flex', justifyContent: 'space-between' }}>
           <span>{o.pct_conclusao}% concluído</span>
           <span>{o.responsavel_nome || 'sem responsável'}</span>
         </div>
@@ -433,7 +433,7 @@ function ObraCard({ o, fiscalPend, semOrcamento, onLigar, receita, onStatus, bus
       {/* Pendência fiscal só importa enquanto a obra ainda pode emitir NFS-e (em andamento ou pausada).
           Obra concluída/cancelada não dispara mais nota — o alerta aqui era ruído (achado do auditor). */}
       {fiscalPend && (o.status === 'em_andamento' || o.status === 'pausada') && (
-        <button onClick={() => onFiscal(o)} data-testid="obra-fiscal-pendente" style={{ marginTop: 8, display: 'flex', alignItems: 'flex-start', gap: 6, width: '100%', textAlign: 'left', fontSize: 11.5, color: AMBAR, background: '#FEF6E7', border: `0.5px solid ${LINE}`, borderRadius: 8, padding: '6px 8px', cursor: 'pointer', lineHeight: 1.35 }}>
+        <button onClick={() => onFiscal(o)} data-testid="obra-fiscal-pendente" style={{ marginTop: 8, display: 'flex', alignItems: 'flex-start', gap: 6, width: '100%', textAlign: 'left', fontSize: 12, color: AMBAR, background: '#FEF6E7', border: `0.5px solid ${LINE}`, borderRadius: 8, padding: '6px 8px', cursor: 'pointer', lineHeight: 1.35 }}>
           <AlertTriangle size={13} aria-hidden style={{ flexShrink: 0, marginTop: 1 }} /><span style={{ flex: 1 }}>Falta CNO/código municipal ou endereço — a NFS-e de construção não sai. Toque para completar.</span>
           <AjudaCampo chave="projetos.obras.fiscal_pendente" />
         </button>
@@ -441,7 +441,7 @@ function ObraCard({ o, fiscalPend, semOrcamento, onLigar, receita, onStatus, bus
 
       {/* HUB (CEO 04/12 · item 2): obra sem orçamento ligado não tem de onde puxar o valor previsto. Oferece a ligação. */}
       {semOrcamento && (
-        <button onClick={() => onLigar(o)} data-testid="obra-ligar-orcamento" style={{ marginTop: 8, display: 'flex', alignItems: 'flex-start', gap: 6, width: '100%', textAlign: 'left', fontSize: 11.5, color: AMBAR, background: '#FEF6E7', border: `0.5px solid ${LINE}`, borderRadius: 8, padding: '6px 8px', cursor: 'pointer', lineHeight: 1.35 }}>
+        <button onClick={() => onLigar(o)} data-testid="obra-ligar-orcamento" style={{ marginTop: 8, display: 'flex', alignItems: 'flex-start', gap: 6, width: '100%', textAlign: 'left', fontSize: 12, color: AMBAR, background: '#FEF6E7', border: `0.5px solid ${LINE}`, borderRadius: 8, padding: '6px 8px', cursor: 'pointer', lineHeight: 1.35 }}>
           <AlertTriangle size={13} aria-hidden style={{ flexShrink: 0, marginTop: 1 }} /><span style={{ flex: 1 }}>Sem orçamento ligado — o valor previsto fica R$ 0. Toque para ligar a uma proposta e puxar valor e escopo.</span>
           <AjudaCampo chave="projetos.obras.ligar_orcamento" />
         </button>
@@ -450,31 +450,31 @@ function ObraCard({ o, fiscalPend, semOrcamento, onLigar, receita, onStatus, bus
       <ResultadoObra r={receita} />
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
-        <button onClick={() => onAbrir(o)} style={{ fontSize: 11, fontWeight: 700, padding: '4px 10px', borderRadius: 6, cursor: 'pointer', border: `1px solid ${GOLD}`, background: '#FBF4E4', color: '#A57A15' }}>
+        <button onClick={() => onAbrir(o)} style={{ fontSize: 12, fontWeight: 700, padding: '4px 10px', borderRadius: 6, cursor: 'pointer', border: `1px solid ${GOLD}`, background: '#FBF4E4', color: '#A57A15' }}>
           Ver escopo
         </button>
-        <Link href={`/dashboard/projetos/obras/${o.id}/cockpit?area=hub`} style={{ fontSize: 11, fontWeight: 700, padding: '4px 10px', borderRadius: 6, border: `1px solid ${LINE}`, background: '#fff', color: ESP, textDecoration: 'none' }}>Cockpit</Link>
-        <Link href={`/dashboard/projetos/obras/${o.id}/linha-do-tempo?area=hub`} style={{ fontSize: 11, fontWeight: 700, padding: '4px 10px', borderRadius: 6, border: `1px solid ${LINE}`, background: '#fff', color: ESP, textDecoration: 'none' }}>
+        <Link href={`/dashboard/projetos/obras/${o.id}/cockpit?area=hub`} style={{ fontSize: 12, fontWeight: 700, padding: '4px 10px', borderRadius: 6, border: `1px solid ${LINE}`, background: '#fff', color: ESP, textDecoration: 'none' }}>Cockpit</Link>
+        <Link href={`/dashboard/projetos/obras/${o.id}/linha-do-tempo?area=hub`} style={{ fontSize: 12, fontWeight: 700, padding: '4px 10px', borderRadius: 6, border: `1px solid ${LINE}`, background: '#fff', color: ESP, textDecoration: 'none' }}>
           Linha do tempo
         </Link>
-        <Link href={`/dashboard/projetos/obras/${o.id}/rdo?area=hub`} style={{ fontSize: 11, fontWeight: 700, padding: '4px 10px', borderRadius: 6, border: `1px solid ${LINE}`, background: '#fff', color: ESP, textDecoration: 'none' }}>
+        <Link href={`/dashboard/projetos/obras/${o.id}/rdo?area=hub`} style={{ fontSize: 12, fontWeight: 700, padding: '4px 10px', borderRadius: 6, border: `1px solid ${LINE}`, background: '#fff', color: ESP, textDecoration: 'none' }}>
           Diário (RDO)
         </Link>
-        <button onClick={() => onFiscal(o)} title="CNO e endereço para a NFS-e de construção (E0370)" style={{ fontSize: 11, fontWeight: 700, padding: '4px 10px', borderRadius: 6, cursor: 'pointer', border: `1px solid ${LINE}`, background: '#fff', color: ESP }}>
+        <button onClick={() => onFiscal(o)} title="CNO e endereço para a NFS-e de construção (E0370)" style={{ fontSize: 12, fontWeight: 700, padding: '4px 10px', borderRadius: 6, cursor: 'pointer', border: `1px solid ${LINE}`, background: '#fff', color: ESP }}>
           <Receipt size={12} aria-hidden style={{ display: 'inline', verticalAlign: -2, marginRight: 4 }} />Dados fiscais
         </button>
         {(PROXIMOS[o.status] ?? []).map((p) => (
           <button key={p.s} onClick={() => onStatus(o, p.s)} disabled={busy}
-            style={{ fontSize: 11, fontWeight: 600, padding: '4px 10px', borderRadius: 6, cursor: busy ? 'default' : 'pointer', border: `1px solid ${LINE}`, background: p.s === 'concluida' ? '#EAF5EE' : '#FFF', color: p.s === 'cancelada' ? VERM : ESP, opacity: busy ? 0.5 : 1 }}>
+            style={{ fontSize: 12, fontWeight: 600, padding: '4px 10px', borderRadius: 6, cursor: busy ? 'default' : 'pointer', border: `1px solid ${LINE}`, background: p.s === 'concluida' ? '#EAF5EE' : '#FFF', color: p.s === 'cancelada' ? VERM : ESP, opacity: busy ? 0.5 : 1 }}>
             {p.l}
           </button>
         ))}
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-          <button onClick={() => onEditar(o)} data-testid="obra-editar" style={{ fontSize: 11, fontWeight: 700, padding: '4px 10px', borderRadius: 6, cursor: 'pointer', border: `1px solid ${LINE}`, background: '#fff', color: ESP }}>Editar</button>
+          <button onClick={() => onEditar(o)} data-testid="obra-editar" style={{ fontSize: 12, fontWeight: 700, padding: '4px 10px', borderRadius: 6, cursor: 'pointer', border: `1px solid ${LINE}`, background: '#fff', color: ESP }}>Editar</button>
           <AjudaCampo chave="projetos.obras.acao_editar" />
         </span>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-          <button onClick={() => onExcluir(o)} data-testid="obra-excluir" style={{ fontSize: 11, fontWeight: 700, padding: '4px 10px', borderRadius: 6, cursor: 'pointer', border: `1px solid ${LINE}`, background: '#fff', color: VERM }}>Excluir</button>
+          <button onClick={() => onExcluir(o)} data-testid="obra-excluir" style={{ fontSize: 12, fontWeight: 700, padding: '4px 10px', borderRadius: 6, cursor: 'pointer', border: `1px solid ${LINE}`, background: '#fff', color: VERM }}>Excluir</button>
           <AjudaCampo chave="projetos.obras.acao_excluir" />
         </span>
         <AjudaCampo chave="projetos.obras.acoes_card" />
@@ -490,15 +490,15 @@ const fmtRc = (v: number) => Number(v || 0).toLocaleString('pt-BR', { style: 'cu
 function ResultadoObra({ r }: { r: Receita | null | undefined }) {
   const cel = (label: string, valor: string, cor: string, testId: string, ajuda: string) => (
     <div>
-      <div style={{ fontSize: 9.5, textTransform: 'uppercase', letterSpacing: 0.6, color: MUT, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 2 }}>{label}<AjudaCampo chave={ajuda} /></div>
+      <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.6, color: MUT, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 2 }}>{label}<AjudaCampo chave={ajuda} /></div>
       <div data-testid={testId} style={{ fontSize: 12.5, fontWeight: 700, color: cor, fontVariantNumeric: 'tabular-nums' }}>{valor}</div>
     </div>
   )
   return (
     <div data-testid="obra-resultado" style={{ marginTop: 10, background: BG, border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '8px 10px' }}>
-      <div style={{ fontSize: 10.5, fontWeight: 700, color: ESP, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 2 }}>Resultado da obra<AjudaCampo chave="projetos.obras.resultado_card" /></div>
+      <div style={{ fontSize: 12, fontWeight: 700, color: ESP, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 2 }}>Resultado da obra<AjudaCampo chave="projetos.obras.resultado_card" /></div>
       {r === undefined ? (
-        <div style={{ fontSize: 11.5, color: MUT }}>Não deu para carregar o faturado agora.</div>
+        <div style={{ fontSize: 12, color: MUT }}>Não deu para carregar o faturado agora.</div>
       ) : (
         <>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(80px,1fr))', gap: 8 }}>
@@ -518,7 +518,7 @@ function ResultadoObra({ r }: { r: Receita | null | undefined }) {
             const cor = margem >= 0 ? VERDE : VERM
             return (
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6, paddingTop: 6, borderTop: `0.5px solid ${LINE}` }}>
-                <span style={{ fontSize: 9.5, textTransform: 'uppercase', letterSpacing: 0.6, color: MUT, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                <span style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.6, color: MUT, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 2 }}>
                   Resultado realizado<AjudaCampo chave="projetos.obras.res_margem" />
                 </span>
                 <span data-testid="obra-margem" style={{ fontSize: 13, fontWeight: 800, color: temBase ? cor : MUT, fontVariantNumeric: 'tabular-nums' }}>
@@ -527,7 +527,7 @@ function ResultadoObra({ r }: { r: Receita | null | undefined }) {
               </div>
             )
           })()}
-          <div style={{ fontSize: 10.5, color: MUT, marginTop: 4 }} data-testid="obra-notas">
+          <div style={{ fontSize: 12, color: MUT, marginTop: 4 }} data-testid="obra-notas">
             {r && r.notas > 0
               ? `${r.notas} NFS-e autorizada(s)`
               : (Number(r?.receita_reconhecida ?? 0) > 0 || Number(r?.custo ?? 0) > 0)
@@ -642,8 +642,8 @@ function EscopoModal({ obra, onClose, onChanged }: { obra: Obra; onClose: () => 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 8, flexWrap: 'wrap' }}>
             <span style={{ fontSize: 12, fontWeight: 700, color: ESP }}>Itens do escopo {esc ? `(${esc.total_itens})` : ''}</span>
             <div style={{ display: 'flex', gap: 8 }}>
-              <button onClick={() => setAddAberto((v) => !v)} disabled={busy} style={{ fontSize: 11.5, fontWeight: 700, padding: '6px 12px', borderRadius: 8, cursor: 'pointer', border: `1px solid ${GOLD}`, color: '#A57A15', background: '#FBF4E4' }}>+ Adicionar item</button>
-              <button disabled title="Disponível na próxima entrega" style={{ fontSize: 11.5, fontWeight: 700, padding: '6px 12px', borderRadius: 8, cursor: 'not-allowed', border: `1px solid ${LINE}`, color: MUT, background: '#F2ECE2' }}>Nova medição</button>
+              <button onClick={() => setAddAberto((v) => !v)} disabled={busy} style={{ fontSize: 12, fontWeight: 700, padding: '6px 12px', borderRadius: 8, cursor: 'pointer', border: `1px solid ${GOLD}`, color: '#A57A15', background: '#FBF4E4' }}>+ Adicionar item</button>
+              <button disabled title="Disponível na próxima entrega" style={{ fontSize: 12, fontWeight: 700, padding: '6px 12px', borderRadius: 8, cursor: 'not-allowed', border: `1px solid ${LINE}`, color: MUT, background: '#F2ECE2' }}>Nova medição</button>
             </div>
           </div>
 
@@ -686,7 +686,7 @@ function EscopoModal({ obra, onClose, onChanged }: { obra: Obra; onClose: () => 
                         <td style={{ ...td, textAlign: 'center' }}>
                           <button onClick={() => setConfirmar(it)} disabled={busy || it.quantidade_medida > 0}
                             title={it.quantidade_medida > 0 ? 'Item já medido — não pode ser removido' : 'Remover do escopo'}
-                            style={{ fontSize: 11, padding: '3px 8px', borderRadius: 6, border: `1px solid ${LINE}`, background: '#fff', color: it.quantidade_medida > 0 ? MUT : VERM, cursor: (busy || it.quantidade_medida > 0) ? 'not-allowed' : 'pointer', opacity: it.quantidade_medida > 0 ? 0.5 : 1 }}>excluir</button>
+                            style={{ fontSize: 12, padding: '3px 8px', borderRadius: 6, border: `1px solid ${LINE}`, background: '#fff', color: it.quantidade_medida > 0 ? MUT : VERM, cursor: (busy || it.quantidade_medida > 0) ? 'not-allowed' : 'pointer', opacity: it.quantidade_medida > 0 ? 0.5 : 1 }}>excluir</button>
                         </td>
                       </tr>
                     ))}
@@ -756,7 +756,7 @@ function FiscalObraModal({ obra, onClose, onSaved }: { obra: Obra; onClose: () =
     onSaved(); onClose()
   }
   const inp: React.CSSProperties = { border: `1px solid ${LINE}`, borderRadius: 8, padding: '8px 10px', fontSize: 12.5, color: ESP, background: '#fff', width: '100%', boxSizing: 'border-box' }
-  const lbl: React.CSSProperties = { fontSize: 10.5, color: MUT, fontWeight: 600, display: 'block', marginBottom: 3 }
+  const lbl: React.CSSProperties = { fontSize: 12, color: MUT, fontWeight: 600, display: 'block', marginBottom: 3 }
   const campo = (label: string, k: keyof typeof f, ph = '', ajuda = '') => (
     <label style={{ display: 'block' }}><span style={lbl}>{label}{ajuda && <AjudaCampo chave={ajuda} />}</span>
       <input style={inp} value={f[k]} placeholder={ph} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></label>
@@ -774,14 +774,14 @@ function FiscalObraModal({ obra, onClose, onSaved }: { obra: Obra; onClose: () =
           </div>
           {carregando ? <div style={{ padding: 20, textAlign: 'center', color: MUT }}>Carregando…</div> : (
             <>
-              <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: GOLD, fontWeight: 700, marginBottom: 8 }}>Identificação da obra</div>
+              <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.5, color: GOLD, fontWeight: 700, marginBottom: 8 }}>Identificação da obra</div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 10, marginBottom: 14 }}>
                 {campo('CNO (Cadastro Nacional de Obras)', 'cno', 'ex.: 12.345.67890/12', 'projetos.obras.fiscal_cno')}
                 {campo('Código de obra municipal (se o município usar)', 'codigo_obra_municipal', '', 'projetos.obras.fiscal_codigo_municipal')}
                 {campo('ART / RRT (opcional)', 'art', '', 'projetos.obras.fiscal_art')}
               </div>
-              {!temId && <div style={{ fontSize: 11.5, color: '#B45309', marginBottom: 12, display: 'flex', gap: 6, alignItems: 'flex-start' }}><AlertTriangle size={14} aria-hidden style={{ flexShrink: 0, marginTop: 1 }} /><span>Falta o CNO ou o código municipal — sem um dos dois a nota de construção não sai.</span></div>}
-              <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: GOLD, fontWeight: 700, marginBottom: 8 }}>Endereço da obra</div>
+              {!temId && <div style={{ fontSize: 12, color: '#B45309', marginBottom: 12, display: 'flex', gap: 6, alignItems: 'flex-start' }}><AlertTriangle size={14} aria-hidden style={{ flexShrink: 0, marginTop: 1 }} /><span>Falta o CNO ou o código municipal — sem um dos dois a nota de construção não sai.</span></div>}
+              <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.5, color: GOLD, fontWeight: 700, marginBottom: 8 }}>Endereço da obra</div>
               {/* #82/CEP · o IBGE nasce do CEP (nunca digitado) — fecha o erro que mandava ISS pro estado errado */}
               <CepEndereco
                 ibgeObrigatorio
@@ -834,7 +834,7 @@ function EditarObraModal({ obra, onClose, onSaved }: { obra: Obra; onClose: () =
     onSaved(); onClose()
   }
   const inp: React.CSSProperties = { border: `1px solid ${LINE}`, borderRadius: 8, padding: '8px 10px', fontSize: 12.5, color: ESP, background: '#fff', width: '100%', boxSizing: 'border-box' }
-  const lbl: React.CSSProperties = { fontSize: 10.5, color: MUT, fontWeight: 600, display: 'block', marginBottom: 3 }
+  const lbl: React.CSSProperties = { fontSize: 12, color: MUT, fontWeight: 600, display: 'block', marginBottom: 3 }
   const campo = (label: string, k: keyof typeof f, ajuda: string, tipo = 'text', testId?: string) => (
     <label style={{ display: 'block' }}><span style={lbl}>{label}<AjudaCampo chave={ajuda} /></span>
       <input style={inp} type={tipo} value={f[k]} data-testid={testId} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></label>
@@ -888,7 +888,7 @@ function ExcluirObraModal({ obra, onClose, onDone }: { obra: Obra; onClose: () =
       <div onClick={(e) => e.stopPropagation()} style={{ background: BG, borderRadius: 14, width: '100%', maxWidth: 480, padding: 18 }}>
         <div style={{ fontSize: 15, fontWeight: 700, color: ESP }}>Excluir a obra {obra.numero}?</div>
         <div style={{ fontSize: 12.5, color: MUT, marginTop: 6, lineHeight: 1.5 }}>{obra.nome}. A obra sai da lista, mas fica guardada na auditoria (quem excluiu, quando e o motivo). Obra com medição ou NFS-e não pode ser excluída — use Cancelar.</div>
-        <label style={{ display: 'block', marginTop: 12 }}><span style={{ fontSize: 10.5, color: MUT, fontWeight: 600 }}>Motivo *<AjudaCampo chave="projetos.obras.acao_excluir" /></span>
+        <label style={{ display: 'block', marginTop: 12 }}><span style={{ fontSize: 12, color: MUT, fontWeight: 600 }}>Motivo *<AjudaCampo chave="projetos.obras.acao_excluir" /></span>
           <input data-testid="excluir-motivo" value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: obra cadastrada em duplicidade" style={{ border: `1px solid ${LINE}`, borderRadius: 8, padding: '8px 10px', fontSize: 12.5, color: ESP, background: '#fff', width: '100%', boxSizing: 'border-box', marginTop: 3 }} /></label>
         {msg && <div style={{ background: '#FBEAEA', color: VERM, borderRadius: 8, padding: '8px 10px', fontSize: 12, marginTop: 10 }}>{msg}</div>}
         <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
@@ -953,7 +953,7 @@ function LigarOrcamentoModal({ obra, onClose, onLigado }: { obra: Obra; onClose:
           <div style={{ marginTop: 12, fontSize: 12.5, color: MUT, lineHeight: 1.5, border: `0.5px dashed ${LINE}`, borderRadius: 10, padding: 14 }}>Nenhuma proposta aprovada ou convertida nesta empresa para ligar. Aprove um orçamento em <Link href="/dashboard/projetos/propostas" style={{ color: ESP, fontWeight: 600 }}>Propostas</Link>.</div>
         ) : (
           <label style={{ display: 'block', marginTop: 12 }}>
-            <span style={{ fontSize: 10.5, color: MUT, fontWeight: 600 }}>Proposta <AjudaCampo chave="projetos.obras.ligar_orcamento" /></span>
+            <span style={{ fontSize: 12, color: MUT, fontWeight: 600 }}>Proposta <AjudaCampo chave="projetos.obras.ligar_orcamento" /></span>
             <select data-testid="ligar-orc-select" value={sel} onChange={(e) => setSel(e.target.value)} style={{ border: `1px solid ${LINE}`, borderRadius: 8, padding: '8px 10px', fontSize: 12.5, color: ESP, background: '#fff', width: '100%', boxSizing: 'border-box', marginTop: 3 }}>
               <option value="">— escolha a proposta —</option>
               {orcs.map((x) => <option key={x.id} value={x.id}>{x.numero} · {x.cliente_nome || 'sem cliente'} · {fmtR(Number(x.total || 0))}{x.status === 'convertido' ? ' (virou pedido)' : ''}</option>)}
@@ -974,11 +974,11 @@ function MiniKpi({ label, valor, cor }: { label: string; valor: string; cor: str
   return (
     <div style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '9px 11px' }}>
       <div style={{ fontSize: 15, fontWeight: 700, color: cor }}>{valor}</div>
-      <div style={{ fontSize: 10.5, color: MUT, marginTop: 1, textTransform: 'uppercase', letterSpacing: 0.4 }}>{label}</div>
+      <div style={{ fontSize: 12, color: MUT, marginTop: 1, textTransform: 'uppercase', letterSpacing: 0.4 }}>{label}</div>
     </div>
   )
 }
-const th: React.CSSProperties = { padding: '7px 9px', fontSize: 10.5, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.4, whiteSpace: 'nowrap' }
+const th: React.CSSProperties = { padding: '7px 9px', fontSize: 12, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.4, whiteSpace: 'nowrap' }
 const thR: React.CSSProperties = { ...th, textAlign: 'right' }
 const td: React.CSSProperties = { padding: '6px 9px' }
 const tdR: React.CSSProperties = { ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }

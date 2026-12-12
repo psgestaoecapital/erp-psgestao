@@ -43,10 +43,41 @@ jobs:
       SUPABASE_SERVICE_ROLE_KEY: placeholder-service-key-build-only
     steps:
       - uses: actions/checkout@v4
+        with:
+          # regras rápidas de tela (abaixo) comparam a PR com a base: o checkout do pull_request é o commit de merge
+          # (HEAD^1 = a main usada no merge, HEAD^2 = a ponta da PR); profundidade 2 traz os dois pais.
+          fetch-depth: 2
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: 'npm'
       - run: npm ci
+      # REGRAS RÁPIDAS DE TELA NA PR (CEO 09/12 23:33, "Liga"). Desde 22/10 a suíte `gates` roda SÓ na main (pós-merge,
+      # informativa) — a #8333 publicou 2 campos sem "?" e deixou a main vermelha por ~1h10 (conserto #8345). Aqui, ANTES
+      # do merge e sem runner novo (mesmo job, depois do npm ci que já existe; segundos), rodam só as duas réguas que
+      # olham texto de tela: RD-95 ("?" em campo NOVO/ALTERADO da PR) e RD-100 (nome de terceiro em texto visível).
+      # Eng. Chefe 10/12: + formato da chave de ajuda (grupo.campo) nas migrations e telas — as #8347 e #8357 quebraram o
+      # deploy-migrations da main (erp_ajuda_campo_chave_check) e seguraram todas as migrations da fila.
+      # Falha = build-pr vermelho = a fila não publica. As outras ~90 regras continuam só na main.
+      # A base é a main do commit de merge (HEAD^1): o gate do RD-95 usa o merge-base com origin/main.
+      # Sem commit de merge (2 pais), FALHA (fail-closed) — nunca passa sem ter conferido.
+      - name: Regras rápidas de tela (RD-95 "?", RD-100 nome de terceiro, formato da chave de ajuda)
+        run: |
+          set -euo pipefail
+          if ! git rev-parse -q --verify 'HEAD^2' > /dev/null; then
+            echo "::error::checkout sem commit de merge da PR (HEAD^2 ausente) — regras de tela não puderam comparar com a base"
+            exit 1
+          fi
+          git update-ref refs/remotes/origin/main 'HEAD^1'
+          out=$(npx tsx scripts/gates/check-ajuda-campo-telas-alteradas.ts 2>&1) || { echo "$out"; echo "::error::RD-95: campo novo/alterado sem \"?\" (AjudaCampo)"; exit 1; }
+          echo "$out"
+          if grep -q 'não rodou' <<< "$out"; then echo "::error::RD-95 não conseguiu comparar com a base"; exit 1; fi
+          npx tsx scripts/gates/check-sem-nome-de-terceiros-ui.ts || { echo "::error::RD-100: nome de sistema de terceiro em texto visível"; exit 1; }
+          npx tsx scripts/gates/check-ajuda-chave-formato.ts || { echo "::error::chave de ajuda fora do formato grupo.campo (erp_ajuda_campo_chave_check quebraria o deploy-migrations)"; exit 1; }
+      # GATES AFETADOS (Eng. Chefe 11/12): a main ficou ~14 h vermelha porque a #8620 mudou um arquivo que um gate lê
+      # (check-hub-subnav-sem-corte) e a suíte `gates` não roda em PR. Aqui rodam SÓ os gates estáticos que citam um
+      # arquivo desta PR (scripts/merge/gates-afetados.ts; segundos, mesmo runner). Vermelho = a PR não publica.
+      - name: Gates afetados pela PR (só os que leem arquivos alterados)
+        run: npx tsx scripts/rodar-gates.ts --afetados
       - name: next build (compilação — a mesma validação que rodava no preview da Vercel)
         run: npx next build

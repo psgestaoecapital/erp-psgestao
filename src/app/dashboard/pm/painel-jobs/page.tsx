@@ -4,12 +4,13 @@
 // Job parado há mais de 180 dias e não concluído = "Encerrado (legado)", fora dos números (decisão CEO 05/10).
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { BarChart3, Filter, Save, Trash2, FileDown, FileSpreadsheet, Sparkles } from "lucide-react";
+import { Filter, Save, Trash2, FileDown, FileSpreadsheet, Sparkles } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis } from "recharts";
 import { supabase } from "@/lib/supabase";
 import { useCompanyIds } from "@/lib/useCompanyIds";
 import EmpresaNaoResolvida from "@/components/pm/EmpresaNaoResolvida";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
+import { PaginaPremium } from "@/components/comum/PaginaPremium"; // kit RD-106 — casco único da tela (largura/fundo/cabeçalho)
 import { FaixaKpi } from "@/components/comum/FaixaKpi"; // kit RD-106 — faixa de indicadores (tokens --ps-*)
 import { CardGrafico } from "@/components/comum/CardGrafico"; // kit RD-106 — casco de gráfico (título + "?" + altura + vazio)
 import { corSerie } from "@/theme/grafico-tema"; // cores das séries pelos tokens --ps-grafico-1..8 (nunca hex solto)
@@ -221,26 +222,22 @@ export default function PainelJobsPage() {
   ];
 
   return (
-    <div className="min-h-screen bg-[var(--ps-fundo)] px-4 py-6 text-[color:var(--ps-estrutura)] print:bg-white">
-      <div className="mx-auto" style={{ maxWidth: 'var(--ps-pagina-max, 1440px)' }}>
-        <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <div className="text-[length:var(--ps-fs-xs)] font-bold uppercase tracking-widest text-[color:var(--ps-destaque)]">P&amp;M · Relatórios</div>
-            <h1 className="flex items-center gap-2 text-[length:var(--ps-fs-xl)] font-bold"><BarChart3 size={24} /> Painel de Jobs</h1>
-            <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">{ind.total} jobs no filtro{nLegado > 0 && !filtro.incluir_legado ? ` · ${nLegado} encerrados (legado) fora dos números` : ""}</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 print:hidden">
-            <button onClick={() => setFiltroAberto((v) => !v)} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 text-[length:var(--ps-fs-sm)]"><Filter size={14} /> Filtro{nFiltros ? ` (${nFiltros})` : ""}</button>
-            <AjudaCampo chave="pm.painel_jobs.acao_filtro" />
-            <button onClick={excel} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 text-[length:var(--ps-fs-sm)]"><FileSpreadsheet size={14} /> Excel</button>
-            <AjudaCampo chave="pm.painel_jobs.acao_excel" />
-            <button onClick={pdf} disabled={gerandoPdf} data-testid="painel-pdf" className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 text-[length:var(--ps-fs-sm)] disabled:opacity-50"><FileDown size={14} /> {gerandoPdf ? "Gerando…" : "PDF"}</button>
-            <AjudaCampo chave="pm.painel_jobs.acao_pdf" />
-            <button onClick={gerarInsights} disabled={gerando || ind.total === 0} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[var(--ps-estrutura)] px-3 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-contraste)] disabled:opacity-50"><Sparkles size={14} /> {gerando ? "Analisando…" : "Insights com IA"}</button>
-            <AjudaCampo chave="pm.painel_jobs.acao_insights" />
-          </div>
-        </header>
-
+    <PaginaPremium
+      titulo="Painel de Jobs"
+      subtitulo={`${ind.total} jobs no filtro${nLegado > 0 && !filtro.incluir_legado ? ` · ${nLegado} encerrados (legado) fora dos números` : ""}`}
+      acaoPrincipal={(
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
+          <button onClick={() => setFiltroAberto((v) => !v)} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 text-[length:var(--ps-fs-sm)]"><Filter size={14} /> Filtro{nFiltros ? ` (${nFiltros})` : ""}</button>
+          <AjudaCampo chave="pm.painel_jobs.acao_filtro" />
+          <button onClick={excel} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 text-[length:var(--ps-fs-sm)]"><FileSpreadsheet size={14} /> Excel</button>
+          <AjudaCampo chave="pm.painel_jobs.acao_excel" />
+          <button onClick={pdf} disabled={gerandoPdf} data-testid="painel-pdf" className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 text-[length:var(--ps-fs-sm)] disabled:opacity-50"><FileDown size={14} /> {gerandoPdf ? "Gerando…" : "PDF"}</button>
+          <AjudaCampo chave="pm.painel_jobs.acao_pdf" />
+          <button onClick={gerarInsights} disabled={gerando || ind.total === 0} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[var(--ps-estrutura)] px-3 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-contraste)] disabled:opacity-50"><Sparkles size={14} /> {gerando ? "Analisando…" : "Insights com IA"}</button>
+          <AjudaCampo chave="pm.painel_jobs.acao_insights" />
+        </div>
+      )}
+    >
         {erro && <div className="mb-3 rounded-lg border border-[color:var(--ps-vermelho)] bg-[var(--ps-superficie)] p-3 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-vermelho)]">{erro}</div>}
         {/* RD-51 (Pdois 07/10): número zerado nunca calado — diz se a empresa não tem job ou se o filtro esconde todos */}
         {!carregando && !erro && jobs.length === 0 && (
@@ -271,22 +268,22 @@ export default function PainelJobsPage() {
               ))}
             </div>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <div><label className={rotulo}>Cliente<AjudaCampo chave="pm.painel_jobs.filtro_cliente" /></label><Multi valor={rascunho.clientes} opcoes={listas.clientes} onChange={(v) => set("clientes", v)} /></div>
-              <div><label className={rotulo}>Grupo de clientes<AjudaCampo chave="pm.painel_jobs.filtro_grupo" /></label><Multi valor={rascunho.grupos} opcoes={listas.grupos} onChange={(v) => set("grupos", v)} /></div>
-              <div><label className={rotulo}>Campanha<AjudaCampo chave="pm.painel_jobs.filtro_campanha" /></label><Multi valor={rascunho.campanhas} opcoes={listas.campanhas} onChange={(v) => set("campanhas", v)} /></div>
-              <div><label className={rotulo}>Responsável<AjudaCampo chave="pm.painel_jobs.filtro_responsavel" /></label><Multi valor={rascunho.responsaveis} opcoes={listas.responsaveis} onChange={(v) => set("responsaveis", v)} /></div>
-              <div><label className={rotulo}>Peça / serviço<AjudaCampo chave="pm.painel_jobs.filtro_servico" /></label><Multi valor={rascunho.servicos} opcoes={listas.servicos} onChange={(v) => set("servicos", v)} /></div>
-              <div><label className={rotulo}>Situação<AjudaCampo chave="pm.painel_jobs.filtro_situacao" /></label><Multi valor={rascunho.status} opcoes={SITUACOES.map((s) => ({ id: s.v, nome: s.l }))} onChange={(v) => set("status", v)} /></div>
-              <div><label className={rotulo}>Prioridade<AjudaCampo chave="pm.painel_jobs.filtro_prioridade" /></label><Multi valor={rascunho.prioridades} opcoes={["baixa", "media", "alta", "urgente"].map((p) => ({ id: p, nome: p }))} onChange={(v) => set("prioridades", v)} /></div>
-              <div><label className={rotulo}>Título contém<AjudaCampo chave="pm.painel_jobs.filtro_titulo" /><input className={campo} value={rascunho.titulo ?? ""} onChange={(e) => set("titulo", e.target.value)} /></label></div>
-              <div><label className={rotulo}>Código do job<AjudaCampo chave="pm.painel_jobs.filtro_codigo" /><input className={campo} value={rascunho.codigo ?? ""} onChange={(e) => set("codigo", e.target.value)} /></label></div>
-              <div><label className={rotulo}>Data de<AjudaCampo chave="pm.painel_jobs.filtro_data_tipo" />
+              <div className="min-w-0"><label className={rotulo}>Cliente<AjudaCampo chave="pm.painel_jobs.filtro_cliente" /></label><Multi valor={rascunho.clientes} opcoes={listas.clientes} onChange={(v) => set("clientes", v)} /></div>
+              <div className="min-w-0"><label className={rotulo}>Grupo de clientes<AjudaCampo chave="pm.painel_jobs.filtro_grupo" /></label><Multi valor={rascunho.grupos} opcoes={listas.grupos} onChange={(v) => set("grupos", v)} /></div>
+              <div className="min-w-0"><label className={rotulo}>Campanha<AjudaCampo chave="pm.painel_jobs.filtro_campanha" /></label><Multi valor={rascunho.campanhas} opcoes={listas.campanhas} onChange={(v) => set("campanhas", v)} /></div>
+              <div className="min-w-0"><label className={rotulo}>Responsável<AjudaCampo chave="pm.painel_jobs.filtro_responsavel" /></label><Multi valor={rascunho.responsaveis} opcoes={listas.responsaveis} onChange={(v) => set("responsaveis", v)} /></div>
+              <div className="min-w-0"><label className={rotulo}>Peça / serviço<AjudaCampo chave="pm.painel_jobs.filtro_servico" /></label><Multi valor={rascunho.servicos} opcoes={listas.servicos} onChange={(v) => set("servicos", v)} /></div>
+              <div className="min-w-0"><label className={rotulo}>Situação<AjudaCampo chave="pm.painel_jobs.filtro_situacao" /></label><Multi valor={rascunho.status} opcoes={SITUACOES.map((s) => ({ id: s.v, nome: s.l }))} onChange={(v) => set("status", v)} /></div>
+              <div className="min-w-0"><label className={rotulo}>Prioridade<AjudaCampo chave="pm.painel_jobs.filtro_prioridade" /></label><Multi valor={rascunho.prioridades} opcoes={["baixa", "media", "alta", "urgente"].map((p) => ({ id: p, nome: p }))} onChange={(v) => set("prioridades", v)} /></div>
+              <div className="min-w-0"><label className={rotulo}>Título contém<AjudaCampo chave="pm.painel_jobs.filtro_titulo" /><input className={campo} value={rascunho.titulo ?? ""} onChange={(e) => set("titulo", e.target.value)} /></label></div>
+              <div className="min-w-0"><label className={rotulo}>Código do job<AjudaCampo chave="pm.painel_jobs.filtro_codigo" /><input className={campo} value={rascunho.codigo ?? ""} onChange={(e) => set("codigo", e.target.value)} /></label></div>
+              <div className="min-w-0"><label className={rotulo}>Data de<AjudaCampo chave="pm.painel_jobs.filtro_data_tipo" />
                 <select className={campo} value={rascunho.data_tipo ?? "prazo"} onChange={(e) => set("data_tipo", e.target.value as FiltroPainel["data_tipo"])}>
                   <option value="prazo">Prazo</option><option value="criacao">Criação</option><option value="entrega">Entrega</option>
                 </select></label></div>
-              <div><label className={rotulo}>De<AjudaCampo chave="pm.painel_jobs.filtro_data_de" /><input type="date" className={campo} value={rascunho.data_de ?? ""} onChange={(e) => set("data_de", e.target.value)} /></label></div>
-              <div><label className={rotulo}>Até<AjudaCampo chave="pm.painel_jobs.filtro_data_ate" /><input type="date" className={campo} value={rascunho.data_ate ?? ""} onChange={(e) => set("data_ate", e.target.value)} /></label></div>
-              <div><label className={rotulo}>Atrasados<AjudaCampo chave="pm.painel_jobs.filtro_atrasados" />
+              <div className="min-w-0"><label className={rotulo}>De<AjudaCampo chave="pm.painel_jobs.filtro_data_de" /><input type="date" className={campo} value={rascunho.data_de ?? ""} onChange={(e) => set("data_de", e.target.value)} /></label></div>
+              <div className="min-w-0"><label className={rotulo}>Até<AjudaCampo chave="pm.painel_jobs.filtro_data_ate" /><input type="date" className={campo} value={rascunho.data_ate ?? ""} onChange={(e) => set("data_ate", e.target.value)} /></label></div>
+              <div className="min-w-0"><label className={rotulo}>Atrasados<AjudaCampo chave="pm.painel_jobs.filtro_atrasados" />
                 <select className={campo} value={rascunho.atrasados ?? ""} onChange={(e) => set("atrasados", (e.target.value || undefined) as FiltroPainel["atrasados"])}>
                   <option value="">Todos</option><option value="sim">Só atrasados</option><option value="nao">Sem atraso</option>
                 </select></label></div>
@@ -351,16 +348,16 @@ export default function PainelJobsPage() {
               ) : (
                 <div className="grid gap-4 lg:grid-cols-2">
                   {/* Por cliente */}
-                  <div className="overflow-x-auto">
+                  <div className="min-w-0 overflow-x-auto">
                     <h3 className="mb-1 text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-wider text-[color:var(--ps-texto-suave)]">Por cliente</h3>
                     <table className="w-full text-[length:var(--ps-fs-sm)]">
                       <thead>
                         <tr className="text-left text-[color:var(--ps-texto-suave)]">
-                          <th className="py-1 pr-2 font-semibold">Cliente</th>
-                          <th className="py-1 px-2 text-right font-semibold">No prazo</th>
-                          <th className="py-1 px-2 text-right font-semibold">Em risco</th>
-                          <th className="py-1 px-2 text-right font-semibold">Estourado</th>
-                          <th className="py-1 pl-2 text-right font-semibold">Total</th>
+                          <th className="py-1 pr-2 font-semibold"><span className="inline-flex items-center gap-1">Cliente<AjudaCampo chave="pm.painel_jobs.saude_col_cliente" /></span></th>
+                          <th className="py-1 px-2 text-right font-semibold"><span className="inline-flex items-center justify-end gap-1">No prazo<AjudaCampo chave="pm.painel_jobs.saude_col_no_prazo" /></span></th>
+                          <th className="py-1 px-2 text-right font-semibold"><span className="inline-flex items-center justify-end gap-1">Em risco<AjudaCampo chave="pm.painel_jobs.saude_col_em_risco" /></span></th>
+                          <th className="py-1 px-2 text-right font-semibold"><span className="inline-flex items-center justify-end gap-1">Estourado<AjudaCampo chave="pm.painel_jobs.saude_col_estourado" /></span></th>
+                          <th className="py-1 pl-2 text-right font-semibold"><span className="inline-flex items-center justify-end gap-1">Total<AjudaCampo chave="pm.painel_jobs.saude_col_total" /></span></th>
                         </tr>
                       </thead>
                       <tbody>
@@ -380,7 +377,7 @@ export default function PainelJobsPage() {
                   </div>
 
                   {/* Por projeto (job), narrado pelo chip selecionado */}
-                  <div>
+                  <div className="min-w-0">
                     <h3 className="mb-1 text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-wider text-[color:var(--ps-texto-suave)]">
                       Por projeto{saudeFiltro ? ` · ${SAUDE_ROTULO[saudeFiltro]}` : ""} ({saudeJobs.length})
                     </h3>
@@ -474,7 +471,6 @@ export default function PainelJobsPage() {
             </section>
           </>
         )}
-      </div>
-    </div>
+    </PaginaPremium>
   );
 }

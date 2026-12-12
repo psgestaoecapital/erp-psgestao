@@ -371,7 +371,7 @@ export default function ClientesPage() {
                 <div style={{ flex: 1, minWidth: 160 }}>
                   <div style={{ fontSize: 14, fontWeight: 700, color: ESP, display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                     {nomeOf(c)}
-                    <span title={tipo === 'PF' ? 'Pessoa física' : 'Pessoa jurídica'} style={{ fontSize: 10, fontWeight: 800, letterSpacing: 0.5, padding: '2px 7px', borderRadius: 5, background: CREAM, color: GOLD_D }}>{tipo}</span>
+                    <span title={tipo === 'PF' ? 'Pessoa física' : 'Pessoa jurídica'} style={{ fontSize: 12, fontWeight: 800, letterSpacing: 0.5, padding: '2px 7px', borderRadius: 5, background: CREAM, color: GOLD_D }}>{tipo}</span>
                   </div>
                   <div style={{ fontSize: 11, color: MUT }}>{docLabel(tipo)}: {docOf(c) === '—' ? <i>não informado</i> : docOf(c)}{c.cidade ? ` · ${c.cidade}${c.uf ? '/' + c.uf : ''}` : ''}</div>
                   <div style={{ fontSize: 11, color: contato ? MUT : RED }}>{contato || 'Sem telefone nem e-mail — complete em Editar'}</div>
@@ -386,7 +386,7 @@ export default function ClientesPage() {
                       <span style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', fontSize: 11, color: MUT }}>
                         {obraRecenteCidade[c.id] && <span>{obraRecenteCidade[c.id]}</span>}
                         {rc && rc.margemPrevista !== 0 && (
-                          <span data-testid="hub-cliente-margem" title="Margem prevista do orçamento da obra (receita prevista − custo previsto)" style={{ fontSize: 10.5, fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: rc.margemPrevista >= 0 ? GREEN_BG : RED_BG, color: rc.margemPrevista >= 0 ? GREEN : RED, whiteSpace: 'nowrap' }}>
+                          <span data-testid="hub-cliente-margem" title="Margem prevista do orçamento da obra (receita prevista − custo previsto)" style={{ fontSize: 12, fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: rc.margemPrevista >= 0 ? GREEN_BG : RED_BG, color: rc.margemPrevista >= 0 ? GREEN : RED, whiteSpace: 'nowrap' }}>
                             Margem prev. {brlCurto(rc.margemPrevista)}{rc.margemPct != null ? ` · ${rc.margemPct.toLocaleString('pt-BR', { maximumFractionDigits: 0 })}%` : ''}
                           </span>
                         )}
@@ -430,7 +430,7 @@ export default function ClientesPage() {
                     <AjudaCampo chave="projetos.clientes.acao.nova_obra" />
                     <Link href={linkNovaOportunidade(c.id)} data-testid="hub-cliente-nova-oportunidade" style={{ ...btnOutline, textDecoration: 'none' }}>Nova oportunidade</Link>
                     <AjudaCampo chave="projetos.clientes.acao.oportunidade" />
-                    <Link href={`/dashboard/orcamentos?cliente=${c.id}`} data-testid="hub-cliente-nova-proposta" style={{ ...btnOutline, textDecoration: 'none' }}>Nova proposta</Link>
+                    <Link href={`/dashboard/projetos/orcamentos?cliente=${c.id}`} data-testid="hub-cliente-nova-proposta" style={{ ...btnOutline, textDecoration: 'none' }}>Nova proposta</Link>
                     <AjudaCampo chave="projetos.clientes.acao.proposta" />
                   </div>
                   {(c.logradouro || c.bairro || c.cep) && (
@@ -453,7 +453,7 @@ export default function ClientesPage() {
                           <span style={{ fontSize: 13, fontWeight: 600, color: ESP }}>{o.numero ? `${o.numero} · ` : ''}{o.nome || '(sem nome)'}</span>
                           <span style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                             {ro && ro.margemPrevista !== 0 && (
-                              <span title="Margem prevista do orçamento desta obra" style={{ fontSize: 10.5, fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: ro.margemPrevista >= 0 ? GREEN_BG : RED_BG, color: ro.margemPrevista >= 0 ? GREEN : RED, whiteSpace: 'nowrap' }}>Margem {brlCurto(ro.margemPrevista)}{ro.margemPct != null ? ` · ${ro.margemPct.toLocaleString('pt-BR', { maximumFractionDigits: 0 })}%` : ''}</span>
+                              <span title="Margem prevista do orçamento desta obra" style={{ fontSize: 12, fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: ro.margemPrevista >= 0 ? GREEN_BG : RED_BG, color: ro.margemPrevista >= 0 ? GREEN : RED, whiteSpace: 'nowrap' }}>Margem {brlCurto(ro.margemPrevista)}{ro.margemPct != null ? ` · ${ro.margemPct.toLocaleString('pt-BR', { maximumFractionDigits: 0 })}%` : ''}</span>
                             )}
                             <span style={{ fontSize: 11, color: MUT }}>{rotuloStatusObra(o.status)}{o.obra_endereco ? ` · ${o.obra_endereco}` : ''}{o.obra_cidade ? ` · ${o.obra_cidade}${o.obra_uf ? '/' + o.obra_uf : ''}` : ''} · abrir ›</span>
                           </span>
@@ -544,7 +544,7 @@ export default function ClientesPage() {
             <div style={{ fontSize: 16, fontWeight: 700, color: ESP, marginBottom: 8 }}>Nova obra para {nomeOf(novaObraAlvo.c)}</div>
             <div style={{ fontSize: 13.5, color: MUT, lineHeight: 1.5, marginBottom: 12 }}>Dê um nome à obra. Ela nasce com o endereço {novaObraAlvo.op ? 'da venda' : 'do cliente'} e com a numeração padrão (OBR-AAAA-NNNN).</div>
             <label style={{ display: 'block', marginBottom: 16 }}>
-              <span style={{ display: 'block', fontSize: 11, color: MUT, fontWeight: 700, marginBottom: 4 }}>Nome da obra *</span>
+              <span style={{ display: 'block', fontSize: 11, color: MUT, fontWeight: 700, marginBottom: 4 }}>Nome da obra *<AjudaCampo chave="projetos.clientes.nova_obra_nome" /></span>
               <input autoFocus value={novaObraNome} onChange={(e) => setNovaObraNome(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && novaObraNome.trim()) void novaObra() }} data-testid="hub-cliente-nova-obra-nome" style={{ width: '100%', padding: '10px 12px', border: `1px solid ${LINE}`, borderRadius: 8, fontSize: 14, color: ESP, background: '#FFF', boxSizing: 'border-box' }} />
             </label>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
@@ -593,7 +593,7 @@ function BlocoComercial({ ops, props, abrirObra, comObra }: { ops: Oportunidade[
         {props.length === 0 ? <div style={{ fontSize: 12, color: MUT, fontStyle: 'italic' }}>Nenhuma proposta ainda. Use “Nova proposta”.</div> : (
           <div style={{ display: 'grid', gap: 6 }}>
             {props.map((x) => (
-              <Link key={x.id} href={`/dashboard/orcamentos?id=${x.id}`} style={linha}>
+              <Link key={x.id} href={`/dashboard/projetos/orcamentos?id=${x.id}`} style={linha}>
                 <span style={{ fontSize: 13, fontWeight: 600, color: ESP }}>{x.numero ? `Proposta ${x.numero}` : 'Proposta sem número'}</span>
                 <span style={{ fontSize: 11, color: MUT }}>{x.status || 'rascunho'} · {brl(x.total)} · abrir ›</span>
               </Link>
@@ -622,7 +622,7 @@ function Casca({ children }: { children: React.ReactNode }) {
 function Indicador({ rotulo, valor, ajuda, alerta, dica }: { rotulo: string; valor: string; ajuda: string; alerta?: boolean; dica?: string }) {
   return (
     <div style={{ background: '#FFF', border: `0.5px solid ${alerta ? RED + '55' : LINE}`, borderRadius: 10, padding: '10px 14px' }}>
-      <div style={{ fontSize: 10, color: MUT, textTransform: 'uppercase', letterSpacing: 0.5, display: 'flex', alignItems: 'center', gap: 4 }}>{rotulo} <AjudaCampo chave={ajuda} /></div>
+      <div style={{ fontSize: 12, color: MUT, textTransform: 'uppercase', letterSpacing: 0.5, display: 'flex', alignItems: 'center', gap: 4 }}>{rotulo} <AjudaCampo chave={ajuda} /></div>
       <div style={{ fontSize: 22, fontWeight: 700, color: alerta ? RED : ESP, marginTop: 2 }}>{valor}</div>
       {dica && <div style={{ fontSize: 11, color: MUT, marginTop: 2 }}>{dica}</div>}
     </div>
@@ -634,7 +634,7 @@ function Box({ children }: { children: React.ReactNode }) {
 function Campo({ label, v, on, ajuda }: { label: string; v: string; on: (v: string) => void; ajuda: string }) {
   return (
     <label style={{ display: 'block', marginBottom: 10 }}>
-      <span style={{ display: 'block', fontSize: 10, color: MUT, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 3 }}>{label} <AjudaCampo chave={ajuda} /></span>
+      <span style={{ display: 'block', fontSize: 12, color: MUT, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 3 }}>{label} <AjudaCampo chave={ajuda} /></span>
       <input value={v} onChange={(e) => on(e.target.value)} style={{ ...inp, width: '100%' }} />
     </label>
   )

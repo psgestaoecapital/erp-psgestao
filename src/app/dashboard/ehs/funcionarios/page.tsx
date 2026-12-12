@@ -9,6 +9,7 @@ import { useCompanyIds } from '@/lib/useCompanyIds'
 import { supabase } from '@/lib/supabase'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import NovoFuncionarioModal from '../_components/NovoFuncionarioModal'
+import { JornadaEsocialLote } from '@/components/rh/JornadaEsocialLote'
 
 const ROTA = '/dashboard/ehs/funcionarios'
 
@@ -45,6 +46,26 @@ type Funcionario = {
   compliance_resumo: { total: number; em_dia: number; pct: number }
 }
 
+// EC 141/2026 (fim da escala 6x1) — RD-107. Lê fn_rh_vinculos_ajustar_resumo/_listar (já na main).
+type Ec141Resumo = {
+  company_id: string
+  razao_social: string | null
+  nome_fantasia: string | null
+  qtd_precisa_ajuste: number
+  qtd_sem_tp_jornada: number
+  prazo_s2206: string | null
+}
+type Ec141Item = {
+  funcionario_id: string
+  company_id?: string
+  nome_completo: string
+  data_admissao: string | null
+  tp_jornada: string | null
+  descricao: string | null
+  vigencia_fim: string | null
+  prazo_s2206: string | null
+}
+
 export default function FuncionariosPage() {
   const { companyIds, companies } = useCompanyIds()
   const [funcs, setFuncs] = useState<Funcionario[]>([])
@@ -62,6 +83,13 @@ export default function FuncionariosPage() {
   const [msgImport, setMsgImport] = useState<string | null>(null)
   // id do funcionário cuja ação (desligar/reativar) está em andamento — desabilita o botão da própria linha
   const [acaoBusy, setAcaoBusy] = useState<string | null>(null)
+  // EC 141/2026 — aviso de vínculos a ajustar (RD-107)
+  const [ec141, setEc141] = useState<Ec141Resumo[]>([])
+  const [ec141Open, setEc141Open] = useState(false)
+  const [ec141Lista, setEc141Lista] = useState<Ec141Item[] | null>(null)
+  const [ec141ListaBusy, setEc141ListaBusy] = useState(false)
+  // incrementa quando o lote grava, para o aviso acima recontar
+  const [ec141Rev, setEc141Rev] = useState(0)
 
   // useCompanyIds devolve um array novo a cada render — estabiliza pelo CSV ordenado.
   const companyIdsKey = useMemo(() => [...(companyIds ?? [])].sort().join(','), [companyIds])
@@ -143,6 +171,48 @@ export default function FuncionariosPage() {
       setAcaoBusy(null)
     }
   }
+
+  // EC 141/2026: carrega o resumo de vínculos a ajustar das empresas do usuário (RPC escopada por get_user_company_ids).
+  useEffect(() => {
+    let vivo = true
+    ;(async () => {
+      const { data, error } = await supabase.rpc('fn_rh_vinculos_ajustar_resumo')
+      if (!vivo) return
+      if (error) { setEc141([]); return }
+      setEc141((data as Ec141Resumo[]) || [])
+    })()
+    return () => { vivo = false }
+  }, [companyIdsKey, ec141Rev])
+
+  // Agrega só as empresas em tela (o resumo vem de todas as do usuário).
+  const ec141Ag = useMemo(() => {
+    const scope = new Set(companyIdsKey ? companyIdsKey.split(',') : [])
+    const rows = ec141.filter((r) => scope.has(r.company_id))
+    const semTp = rows.reduce((s, r) => s + (Number(r.qtd_sem_tp_jornada) || 0), 0)
+    const precisa = rows.reduce((s, r) => s + (Number(r.qtd_precisa_ajuste) || 0), 0)
+    const prazo = rows.find((r) => r.prazo_s2206)?.prazo_s2206 ?? null
+    const comPrecisa = rows.filter((r) => (Number(r.qtd_precisa_ajuste) || 0) > 0)
+    return { semTp, precisa, total: semTp + precisa, prazo, comPrecisa }
+  }, [ec141, companyIdsKey])
+
+  // "Ver quais": lista só os vínculos em código que encerra (o fn_..._listar não traz os "sem tipo de jornada").
+  const abrirLista = useCallback(async () => {
+    if (ec141Open) { setEc141Open(false); return }
+    setEc141Open(true)
+    if (ec141Lista) return
+    setEc141ListaBusy(true)
+    try {
+      const acc: Ec141Item[] = []
+      for (const r of ec141Ag.comPrecisa) {
+        const { data, error } = await supabase.rpc('fn_rh_vinculos_ajustar_listar', { p_company_id: r.company_id, p_apenas_precisa_ajuste: true })
+        if (error) continue
+        for (const it of (data as Ec141Item[]) || []) acc.push({ ...it, company_id: r.company_id })
+      }
+      setEc141Lista(acc)
+    } finally {
+      setEc141ListaBusy(false)
+    }
+  }, [ec141Open, ec141Lista, ec141Ag])
 
   const funcsFiltrados = useMemo(() => {
     return funcs.filter((f: Funcionario) => {
@@ -229,6 +299,91 @@ export default function FuncionariosPage() {
         {erro && (
           <div style={{ backgroundColor: C.redBg, color: C.red, padding: '12px 16px', borderRadius: 8, marginBottom: 16, fontSize: 14 }}>
             {erro}
+          </div>
+        )}
+
+        {ec141Ag.total > 0 && (
+          <section style={{ backgroundColor: C.amberBg, border: `1px solid ${C.amber}33`, borderRadius: 12, padding: '14px 16px', marginBottom: 16 }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, flexWrap: 'wrap' }}>
+              <strong style={{ color: C.amber, fontSize: 14 }}>Vínculos a ajustar — EC 141/2026 (fim da escala 6x1)</strong>
+              <AjudaCampo chave="compliance.funcionarios.ec141_aviso" rota={ROTA} />
+            </div>
+            <ul style={{ margin: '8px 0 0', paddingLeft: 18, color: C.espresso, fontSize: 13, lineHeight: 1.6 }}>
+              {ec141Ag.semTp > 0 && (
+                <li>
+                  {ec141Ag.semTp} funcionário(s) ativo(s) ainda <strong>sem Tipo de jornada (eSocial)</strong> definido — use <strong>Definir em lote</strong> logo abaixo (com a sugestão pelo ponto) ou o cadastro de cada um, antes de 16/12/2026.
+                </li>
+              )}
+              {ec141Ag.precisa > 0 && (
+                <li>
+                  {ec141Ag.precisa} em um código que <strong>deixa de ser aceito a partir de 16/12/2026</strong>{ec141Ag.prazo ? ` — gere o S-2206 até ${fmtData(ec141Ag.prazo)}` : ''}.{' '}
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                    <button
+                      onClick={abrirLista}
+                      style={{ padding: 0, border: 'none', background: 'none', color: C.amber, fontSize: 13, fontWeight: 700, cursor: 'pointer', textDecoration: 'underline' }}
+                    >
+                      {ec141Open ? 'Ocultar' : 'Ver quais'}
+                    </button>
+                    <AjudaCampo chave="compliance.funcionarios.ec141_ver_lista" rota={ROTA} />
+                  </span>
+                </li>
+              )}
+            </ul>
+            {ec141Open && ec141Ag.precisa > 0 && (
+              <div style={{ marginTop: 10 }}>
+                {ec141ListaBusy ? (
+                  <div style={{ fontSize: 13, color: C.muted }}>Carregando…</div>
+                ) : ec141Lista && ec141Lista.length > 0 ? (
+                  <div style={{ overflowX: 'auto', backgroundColor: 'white', borderRadius: 8, border: `1px solid ${C.borderLt}` }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
+                      <thead>
+                        <tr style={{ backgroundColor: C.beigeLt }}>
+                          <Th>Funcionário</Th>
+                          <Th>Admissão</Th>
+                          <Th>Tipo de jornada atual</Th>
+                          <Th>Prazo S-2206</Th>
+                          <Th>Ação</Th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {ec141Lista.map((it: Ec141Item, i: number) => (
+                          <tr key={it.funcionario_id} style={{ borderTop: i === 0 ? 'none' : `1px solid ${C.borderLt}` }}>
+                            <Td>
+                              <Link href={`/dashboard/ehs/funcionarios/${it.funcionario_id}`} style={{ color: C.espresso, textDecoration: 'none', fontWeight: 600 }}>{it.nome_completo}</Link>
+                            </Td>
+                            <Td>{fmtData(it.data_admissao)}</Td>
+                            <Td>
+                              <div>{it.tp_jornada || '—'}</div>
+                              {it.descricao && <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>{it.descricao}</div>}
+                            </Td>
+                            <Td>{fmtData(it.prazo_s2206)}</Td>
+                            <Td>
+                              <Link href={`/dashboard/ehs/funcionarios/${it.funcionario_id}`} style={{ padding: '6px 12px', borderRadius: 6, border: `1px solid ${C.amber}`, backgroundColor: 'white', color: C.amber, fontSize: 12, fontWeight: 600, textDecoration: 'none' }}>
+                                Ajustar
+                              </Link>
+                            </Td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div style={{ fontSize: 13, color: C.muted }}>Nenhum vínculo em código a encerrar no momento.</div>
+                )}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* RD-107 · EC 141/2026: tipo de jornada em lote + sugestão pelo ponto (mesmo componente do Quadro de pessoal) */}
+        {empresasNoEscopo.length > 0 && (
+          <div style={{ marginBottom: 16 }}>
+            <JornadaEsocialLote
+              empresas={empresasNoEscopo}
+              rota={ROTA}
+              prefixoAjuda="compliance.funcionarios.jornada_lote"
+              onAlterou={() => { setEc141Rev((n) => n + 1); setEc141Lista(null); setEc141Open(false) }}
+            />
           </div>
         )}
 
@@ -445,7 +600,7 @@ function selectStyle() {
 }
 
 const filtroLbl: CSSProperties = { display: 'inline-flex', flexDirection: 'column', gap: 3 }
-const filtroCap: CSSProperties = { fontSize: 10, fontWeight: 700, color: 'rgba(61, 35, 20, 0.6)', textTransform: 'uppercase', letterSpacing: 1, display: 'inline-flex', alignItems: 'center', gap: 3 }
+const filtroCap: CSSProperties = { fontSize: 11, fontWeight: 700, color: 'rgba(61, 35, 20, 0.6)', textTransform: 'uppercase', letterSpacing: 1, display: 'inline-flex', alignItems: 'center', gap: 3 }
 
 function Th({ children }: { children: any }) {
   return (<th style={{ padding: '10px 16px', textAlign: 'left', fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: 'rgba(61, 35, 20, 0.65)' }}>{children}</th>)
@@ -453,4 +608,10 @@ function Th({ children }: { children: any }) {
 
 function Td({ children, mono }: { children: any; mono?: boolean }) {
   return (<td style={{ padding: '10px 16px', verticalAlign: 'top', fontFamily: mono ? 'ui-monospace, SFMono-Regular, Menlo, monospace' : undefined }}>{children}</td>)
+}
+
+function fmtData(d: string | null): string {
+  if (!d) return '—'
+  const dt = new Date(d.length <= 10 ? `${d}T00:00:00` : d)
+  return isNaN(dt.getTime()) ? '—' : dt.toLocaleDateString('pt-BR')
 }

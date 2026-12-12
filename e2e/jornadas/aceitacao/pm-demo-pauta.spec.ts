@@ -6,7 +6,7 @@
 //   Prints em e2e/diagnostico-host/ (sobem como artefato do run).
 
 import { test, expect, aguardarConteudo } from '../../support/fixtures'
-import { dbSelect, registrarJornada, obterSessionPayload } from '../../support/api'
+import { dbSelect, dbPatch, registrarJornada, obterSessionPayload } from '../../support/api'
 
 const DEMO_PM = 'b0700000-0000-4000-a000-000000000002'
 const SUPABASE_URL = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || ''
@@ -23,6 +23,21 @@ test.describe('PM-A — Pauta da demonstração pronta para mostrar', () => {
     return (await r.json()) as T
   }
   test.beforeAll(async () => { token = (JSON.parse(await obterSessionPayload()) as { access_token: string }).access_token })
+
+  // PREPARAÇÃO (conserto-quarentena pm-demo-pauta, Eng. Chefe 12/12): o atalho "vence hoje" conta
+  // data_prazo::date = hoje no fuso America/Sao_Paulo (fn__pauta_filtrar). O seed da DEMO tem datas
+  // ABSOLUTAS, então ao virar a meia-noite BRT o bucket "hoje" encolhe para < 3 e o expect da linha 40
+  // quebrava sozinho (dependência de data do seed, lição #17). Em vez de depender do seed, FIXAMOS aqui
+  // os próprios jobs: as 4 maiores rodadas demo-pauta vivas, com cliente e em andamento, passam a vencer
+  // HOJE a cada execução. Sem tocar nos expects. Só na DEMO P&M (is_demo), via service_role.
+  test.beforeAll(async () => {
+    const hojeSP = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date()) // YYYY-MM-DD
+    const alvos = await dbSelect<{ id: string }>('agency_jobs',
+      `company_id=eq.${DEMO_PM}&tags=cs.{demo-pauta}&excluido_em=is.null&cliente_id=not.is.null` +
+      `&status=in.(nao_iniciada,em_producao,em_aprovacao,aguardando)&order=numero.desc&limit=4&select=id`)
+    if (alvos.length)
+      await dbPatch('agency_jobs', `id=in.(${alvos.map((a) => a.id).join(',')})`, { data_prazo: hojeSP })
+  })
   test.afterEach(async ({}, testInfo) => {
     await registrarJornada('aceitacao-pm-demo-pauta', testInfo.status === testInfo.expectedStatus ? 'verde' : 'vermelho', testInfo.title)
   })

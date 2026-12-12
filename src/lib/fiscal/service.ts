@@ -3,6 +3,7 @@ import { situacaoCertificado } from './certificadoValidade'
 import { FocusNFeProvider } from './providers/focusnfe'
 import { decryptApiKey } from './decrypt'
 import { FiscalError } from './errors'
+import type { ModeloInutilizacao, PedidoInutilizacao } from './inutilizacao'
 import type {
   FiscalProvider,
   NFSeRequest,
@@ -48,6 +49,9 @@ export interface FiscalService {
     motivoRejeicao?: string
     providerRaw: unknown
   }>
+  // RD-107 · dossiê SC-PR item 1 · inutilização de faixa (JSON bruto do emissor; interpretado em src/lib/fiscal/inutilizacao.ts)
+  inutilizarNumeracao(modelo: ModeloInutilizacao, pedido: PedidoInutilizacao): Promise<Record<string, unknown>>
+  consultarInutilizacoes(modelo: ModeloInutilizacao, filtro?: { numeroInicial?: number; numeroFinal?: number; dataRecebimentoInicial?: string; dataRecebimentoFinal?: string }): Promise<unknown>
   mdeListar(req: MDeListaRequest): Promise<MDeListaResponse>
   mdeManifestar(req: MDeManifestarRequest): Promise<MDeManifestarResponse>
   mdeBaixarXml(chave: string): Promise<string>
@@ -193,6 +197,8 @@ export async function createFiscalService(
     baixarXmlNota: (c) => provider.baixarXmlNota(c),
     cancelarNFe: (c, j) => provider.cancelarNFe(c, j),
     cartaCorrecaoNFe: (c, x) => provider.cartaCorrecaoNFe(c, x),
+    inutilizarNumeracao: (m, p) => (provider as FocusNFeProvider).inutilizarNumeracao(m, p),
+    consultarInutilizacoes: (m, f) => (provider as FocusNFeProvider).consultarInutilizacoes(m, f),
     mdeListar: (req) => provider.mdeListar(req),
     mdeManifestar: (req) => provider.mdeManifestar(req),
     mdeBaixarXml: (c) => provider.mdeBaixarXml(c),

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Fragmento esperado: NFSe/infNFSe/DPS/infDPS/IBSCBS/gPgtoVinc (NT 2026.006 — vinculo com a transacao
+     de pagamento iniciada antes da emissao: boleto/Pix dinamico). No leiaute NFS-e (diferente da NF-e),
+     nPag/idTransacao/tpMeioPgto/CNPJReceb/CNPJBasePSP sao ELEMENTOS filhos de pgto (nao atributos).
+     Ordem conforme a aba "LEIAUTE DPS_NFS-e - RT" (NT 009 v1.02) e o catalogo fiscal_nfse_rtc_leiaute.
+     tpMeioPgto CONFIRMADO no catalogo: 15=Boleto, 17=Pix QRCode dinamico, 18=TED, 20=PIX estatico,
+     23=Pix automatico, 24=TEF. Aqui 17 (Pix QRCode dinamico). CNPJs e idTransacao ILUSTRATIVOS. -->
+<gPgtoVinc>
+  <pgto>
+    <nPag>1</nPag>
+    <idTransacao>PIX-ILUSTRATIVO-0001</idTransacao>
+    <tpMeioPgto>17</tpMeioPgto>
+    <CNPJReceb>00000000000191</CNPJReceb>
+    <CNPJBasePSP>00000000</CNPJBasePSP>
+  </pgto>
+</gPgtoVinc>

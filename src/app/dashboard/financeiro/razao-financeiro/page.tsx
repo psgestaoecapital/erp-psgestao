@@ -387,21 +387,21 @@ function RazaoLinha({ r, aberta, saldoFinalCor, onToggle }: { r: RazaoConta; abe
 function Card({ label, valor, cor, destaque, sub, ajudaChave }: { label: string; valor: string; cor: string; destaque?: boolean; sub?: string; ajudaChave?: string }) {
   return (
     <div style={{ background: destaque ? '#FFF8E7' : '#FFFFFF', border: '0.5px solid rgba(61,35,20,0.12)', borderLeft: `3px solid ${cor}`, borderRadius: 8, padding: '14px 16px' }}>
-      <div style={{ display: 'flex', alignItems: 'center', fontSize: 10, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 6 }}>
+      <div style={{ display: 'flex', alignItems: 'center', fontSize: 11, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 6 }}>
         {label}
         {ajudaChave && <AjudaCampo chave={ajudaChave} rota={ROTA_AJUDA} />}
       </div>
       <div style={{ fontSize: 18, fontWeight: 600, color: cor, fontVariantNumeric: 'tabular-nums' }}>{valor}</div>
-      {sub && <div style={{ fontSize: 10, color: 'rgba(61,35,20,0.45)', marginTop: 4 }}>{sub}</div>}
+      {sub && <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.45)', marginTop: 4 }}>{sub}</div>}
     </div>
   )
 }
 
 const input: React.CSSProperties = { background: '#FFFFFF', border: '0.5px solid rgba(61,35,20,0.2)', borderRadius: 6, padding: '8px 10px', fontSize: 13, color: '#3D2314', fontFamily: 'inherit', width: '100%', boxSizing: 'border-box' }
 const campoFiltro: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4 }
-const campoCaption: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', fontSize: 10.5, fontWeight: 600, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.6 }
+const campoCaption: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', fontSize: 11, fontWeight: 600, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.6 }
 const th: React.CSSProperties = { textAlign: 'left', padding: '12px 14px', fontSize: 11, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.8, fontWeight: 600, whiteSpace: 'nowrap' }
-const thSmall: React.CSSProperties = { textAlign: 'left', padding: '8px 10px', fontSize: 10, color: 'rgba(61,35,20,0.5)', textTransform: 'uppercase', letterSpacing: 0.6, fontWeight: 600, whiteSpace: 'nowrap' }
+const thSmall: React.CSSProperties = { textAlign: 'left', padding: '8px 10px', fontSize: 11, color: 'rgba(61,35,20,0.5)', textTransform: 'uppercase', letterSpacing: 0.6, fontWeight: 600, whiteSpace: 'nowrap' }
 const td: React.CSSProperties = { padding: '10px 14px', color: '#3D2314', whiteSpace: 'nowrap' }
 const tdSmall: React.CSSProperties = { padding: '7px 10px', color: '#3D2314' }
 const primaryBtn: React.CSSProperties = { background: '#C8941A', color: '#3D2314', border: 'none', padding: '10px 18px', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: 'pointer' }

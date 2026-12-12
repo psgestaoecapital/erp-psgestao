@@ -76,7 +76,7 @@ export function BdiSlider({
             className={`w-full ${c.accent}`}
             aria-label={label}
           />
-          <div className="mt-0.5 flex justify-between text-[10px] text-[#3D2314]/40">
+          <div className="mt-0.5 flex justify-between text-[12px] text-[#3D2314]/40">
             <span>0%</span>
             <span>{max}%</span>
           </div>
