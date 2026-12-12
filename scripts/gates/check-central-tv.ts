@@ -5,7 +5,7 @@
 // por fn_dev_painel_pode_ver e fechada a anon/PUBLIC; (4) cada indicador tem "?" com chave semeada; (5) nada de hex solto.
 import { readFileSync, readdirSync } from 'node:fs'
 import {
-  ATUALIZA_MS, JANELA_PUB_PADRAO, LIMIARES_PADRAO, META_ESSENCIAIS, empilhar, lerLimiares, mostradoresPiscando, rotuloEixo,
+  ATUALIZA_MS, JANELA_PUB_PADRAO, LIMIARES_PADRAO, META_ESSENCIAIS, empilhar, empilharVertical, lerLimiares, mostradoresPiscando, rotuloEixo,
   TV_3_COLUNAS_PX, alertasTv, textoMergeAutorizado, textoPrazo, tomAbertas, tomCronometro, tomEstado, type EventoFeed, type Publicacoes, type Prazo, type Topo,
 } from '../../src/lib/dev/centralTv'
 import { loteEmCurso, LOTE_MAX_PADRAO, type EsteiraEstado as EsteiraEstadoEmCurso } from '../../src/lib/dev/esteiraEmCurso'
@@ -59,10 +59,12 @@ ok(tomAbertas(10, 10) === 'amarelo' && tomAbertas(11, 10) === 'vermelho' && tomA
 ok(tomEstado('parado', false) === 'vermelho' && tomEstado('rodando', true) === 'neutro', 'Code parado = vermelho; pausado = neutro')
 ok(textoPrazo(-3) === 'venceu há 3 d' && textoPrazo(0) === 'vence hoje' && textoPrazo(9) === 'faltam 9 dias', 'contagem regressiva do prazo legal')
 ok(rotuloEixo('2026-12-05') === '05/12' && rotuloEixo('2026-12-05T14') === '14h', 'eixo por dia (dd/mm) e por hora (HHh)')
-const pub: Publicacoes = { ok: true, gerado_em: '', janela: '30d', por_hora: false, codes: ['a', 'b', 'c'], total_publicadas: 6, total_abertas: 2,
-  serie: [{ rotulo: '2026-12-05', abertas: 2, publicadas: 6, por_code: { a: 3, b: 2, c: 1 } }] }
+const pub: Publicacoes = { ok: true, gerado_em: '', janela: '30d', por_hora: false, codes: ['a', 'b', 'c'], verticais: ['P&M', 'Hub'], total_publicadas: 6, total_abertas: 2,
+  serie: [{ rotulo: '2026-12-05', abertas: 2, publicadas: 6, por_code: { a: 3, b: 2, c: 1 }, por_vertical: { 'P&M': 4, Hub: 2 } }] }
 const e = empilhar(pub, { a: 'Dev A' }, 2)
 ok(e.series.map((x) => x.nome).join(',') === 'Dev A,b,outros' && e.linhas[0].__outros === 1 && e.linhas[0].a === 3, 'empilhado por Code soma o resto em "outros" sem perder publicação')
+const empVert = empilharVertical(pub)
+ok(empVert.series.map((x) => x.chave).join(',') === 'P&M,Hub' && empVert.linhas[0]['P&M'] === 4 && empVert.linhas[0].Hub === 2, 'empilhado por vertical usa a ordem do banco (por volume) e os valores por balde')
 ok(central.includes("'fn_dev_tv_graficos'") && central.includes("'fn_dev_tv_publicacoes'"), 'os gráficos leem fn_dev_tv_graficos e fn_dev_tv_publicacoes')
 const mig2 = readFileSync('supabase/migrations/20261207114045_dev_central_tv_graficos.sql', 'utf8')
 const corpos2 = mig2.split('$$').filter((_, i) => i % 2 === 1)
