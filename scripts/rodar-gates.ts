@@ -7,9 +7,10 @@
 //
 //   tsx scripts/rodar-gates.ts            (todos)
 //   tsx scripts/rodar-gates.ts etiquetas  (só os que têm "etiquetas" no nome)
-import { readdirSync, existsSync, appendFileSync } from 'node:fs'
+import { readdirSync, existsSync, appendFileSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { gatesAfetados } from './merge/gates-afetados'
 
 // CEO 22/10 (esteira contínua): um check OBRIGATÓRIO tem que ser LEGÍVEL e LIMITADO. Um gate que trava não pode estourar
 // o job inteiro de forma opaca — cada gate tem teto de tempo (POR_GATE_MS), e os culpados vão para o GITHUB_STEP_SUMMARY
@@ -25,8 +26,12 @@ const argv = process.argv.slice(2)
 let filtro = ''
 let shardI = 0
 let shardN = 0
+// --afetados (Eng. Chefe 11/12): só os gates estáticos que citam um arquivo alterado pela PR (scripts/merge/gates-afetados.ts).
+// Arquivos: GATES_ARQUIVOS (um por linha) ou o diff do commit de merge da PR (HEAD^1..HEAD).
+let afetados = false
 for (let k = 0; k < argv.length; k++) {
   const a = argv[k]
+  if (a === '--afetados') { afetados = true; continue }
   const inline = a.match(/^--shard=(\d+)\/(\d+)$/)
   if (a === '--shard') {
     const v = argv[++k] ?? ''
@@ -52,7 +57,22 @@ if (todos.length === 0) {
 }
 // a fatia deste shard (ou todos). A verificação "todos vazio" fica ANTES do recorte: shard sem nenhum gate (N > total)
 // é legítimo e passa — a cobertura é a UNIÃO das fatias, não cada fatia isolada.
-const gates = shardN > 0 ? todos.filter((_, i) => i % shardN === shardI - 1) : todos
+let gates = shardN > 0 ? todos.filter((_, i) => i % shardN === shardI - 1) : todos
+if (afetados) {
+  let lista = process.env.GATES_ARQUIVOS ?? ''
+  if (!lista.trim()) {
+    const d = spawnSync('git', ['diff', '--name-only', 'HEAD^1', 'HEAD'], { encoding: 'utf8' })
+    if (d.status !== 0) { console.error(`[gates] --afetados: não consegui ler o diff da PR (HEAD^1..HEAD): ${d.stderr}`); process.exit(1) }
+    lista = d.stdout
+  }
+  const arquivos = lista.split('\n').map((l) => l.trim()).filter(Boolean)
+  const sel = gatesAfetados(gates.map((nome) => ({ nome, fonte: readFileSync(join(DIR, nome), 'utf8') })), arquivos)
+  console.log(`[gates] --afetados: ${arquivos.length} arquivo(s) na PR → ${sel.rodar.length} gate(s) a rodar`)
+  for (const n of sel.rodar) console.log(`  · ${n} — ${sel.motivo[n]}`)
+  for (const n of sel.pulados) console.log(`  - ${n} — ${sel.motivo[n]}`)
+  if (sel.rodar.length === 0) { console.log('[gates] --afetados: nenhum gate estático lê os arquivos desta PR — nada a rodar'); process.exit(0) }
+  gates = sel.rodar
+}
 const rotulo = shardN > 0 ? ` [shard ${shardI}/${shardN}: ${gates.length} de ${todos.length}]` : ''
 
 const tsxLocal = join('node_modules', '.bin', process.platform === 'win32' ? 'tsx.cmd' : 'tsx')
