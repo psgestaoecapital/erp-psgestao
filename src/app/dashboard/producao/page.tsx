@@ -607,7 +607,7 @@ function ProducaoPageInner() {
             {id === 'kanban' ? 'Kanban' : id === 'jobs' ? 'Jobs (lista)' : id === 'calendario' ? 'Calendário' : id === 'timeline' ? 'Linha do tempo' : id === 'mapa' ? 'Mapa' : id === 'clientes' ? 'Clientes' : 'Timesheet'}
           </button>
         ))}
-        <span style={{ display: 'inline-flex', alignItems: 'center', marginLeft: 4 }}><AjudaCampo chave="pm.jobs.abas" /></span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', marginLeft: 4, flexShrink: 0 }}><AjudaCampo chave="pm.jobs.abas" /></span>
       </nav>
 
       {/* ─── TAB: KANBAN ─── */}
@@ -2007,8 +2007,12 @@ const btnLink: CSSProperties = {
   padding: '8px 14px', border: `1px solid ${BORDA}`, borderRadius: 10,
   color: ESPRESSO, fontSize: 'var(--ps-fs-sm, 14px)', textDecoration: 'none', background: OFFWHITE,
 }
+// A barra de abas rola DENTRO de si no tablet/celular (overflowX) em vez de empurrar a página inteira.
+// Antes, as 7 abas numa linha fixa (flex sem wrap/scroll) estouravam a largura em 871 px e criavam
+// rolagem lateral na tela toda (auditoria 11/12). Mesmo padrão contido do Kanban/tabelas desta tela.
 const tabBar: CSSProperties = {
   display: 'flex', gap: 4, marginBottom: 16, borderBottom: `1px solid ${BORDA}`,
+  flexWrap: 'nowrap', overflowX: 'auto', WebkitOverflowScrolling: 'touch', scrollbarWidth: 'thin',
 }
 function tabBtn(active: boolean): CSSProperties {
   return {
@@ -2016,7 +2020,7 @@ function tabBtn(active: boolean): CSSProperties {
     padding: '10px 16px', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: active ? 600 : 400,
     color: active ? DOURADO : ESPRESSO,
     borderBottom: active ? `2px solid ${DOURADO}` : '2px solid transparent',
-    marginBottom: -1, minHeight: 44,
+    marginBottom: -1, minHeight: 44, flexShrink: 0, whiteSpace: 'nowrap',
   }
 }
 const boardWrap: CSSProperties = {
