@@ -447,7 +447,7 @@ export default function AprovacaoPage() {
               </div>
             )}
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--ps-space-3)', marginBottom: 'var(--ps-space-3)', flexWrap: 'wrap' }}>
-              <div style={{ display: 'flex', alignItems: 'center', flex: 1, minWidth: 220, gap: 6 }}>
+              <div data-ajuda="pm.aprovacao.busca" style={{ display: 'flex', alignItems: 'center', flex: 1, minWidth: 220, gap: 6 }}>
                 <span style={{ position: 'relative', flex: 1, display: 'flex', alignItems: 'center' }}>
                   <Search size={16} strokeWidth={1.75} aria-hidden style={{ position: 'absolute', left: 10, color: TEXTM }} />
                   <input value={busca} onChange={(e) => { setBusca(e.target.value); setMostrar(PAGINA) }} placeholder="Buscar por título, número ou cliente…" style={{ ...inpBusca, paddingLeft: 32 }} data-testid="aprovacao-busca" />
