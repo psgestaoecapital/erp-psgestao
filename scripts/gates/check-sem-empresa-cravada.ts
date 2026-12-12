@@ -9,7 +9,7 @@ import { join } from 'node:path'
 
 const PENDENTES = new Set<string>([
   // rotas de teste de integração com empresa real cravada — tarefa ao Dev 3 (12/12): ler a empresa do usuário logado
-  'src/app/api/banco/sicoob/ping/route.ts:b26c19c0-bf6d-495b-b8d1-9fa8d6896725',
+  // (sicoob/ping já consertado — empresa vem do parâmetro `company`, PR RD-108)
   'src/app/api/integracoes/iopoint/ping/route.ts:975365cc-9e5a-4251-9022-68c6bfde10d8',
   'src/app/api/omie/sync/route.ts:1163bb56-616b-435d-a9a3-621e562dfb55',
   // seed da DEMO: id fixo de registro de demonstração (não é empresa de cliente)

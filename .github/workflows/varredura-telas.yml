@@ -1,0 +1,85 @@
+name: Varredura automática de telas (cobertura)
+
+# P0 CEO 10/12 (caixa cc515a7a): robô Playwright que varre as rotas do blueprint logado na DEMO de
+# produção (NUNCA empresa real — RD-69) e grava a cobertura (blueprint_tela_cobertura). SÓ leitura da DEMO;
+# a única escrita é a cobertura pela porta fn_blueprint_cobertura_registrar. FORA da raia demo-e2e.
+#
+# Disparo (regra do CEO: 1×/dia após um deploy-migrations VERDE da main; sem pg_cron, sem despertador):
+#  - workflow_dispatch: manual, escolhe a vertical;
+#  - schedule diário: antes de varrer, o passo "Guarda" confere que o último deploy-migrations da main foi
+#    success; se não foi, sai verde sem varrer (debounce natural de 1×/dia pela agenda).
+
+on:
+  workflow_dispatch:
+    inputs:
+      vertical:
+        description: 'Vertical do blueprint (pm, hub_projetos, industria, ...)'
+        required: false
+        default: 'pm'
+  schedule:
+    - cron: '30 7 * * *'   # 1×/dia; a Guarda garante que só roda após deploy-migrations verde
+
+# Grupo próprio: NÃO usa a concorrência da raia demo-e2e (não escreve na DEMO, não segura a fila/@pos).
+concurrency:
+  group: varredura-telas
+  cancel-in-progress: false
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  varrer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Guarda — só roda após deploy-migrations verde da main (schedule)
+        id: guarda
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          concl=$(gh api "repos/${{ github.repository }}/actions/workflows/deploy-migrations.yml/runs?branch=main&status=completed&per_page=1" --jq '.workflow_runs[0].conclusion // "none"')
+          echo "último deploy-migrations da main: $concl"
+          if [ "$concl" != "success" ]; then
+            echo "deploy-migrations não está verde ($concl) — varredura adiada."
+            echo "pular=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "pular=0" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@v4
+        if: github.event_name != 'schedule' || steps.guarda.outputs.pular == '0'
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Instalar dependências
+        if: github.event_name != 'schedule' || steps.guarda.outputs.pular == '0'
+        run: npm ci
+
+      - name: Instalar Chromium (mesmo pacote que o robô usa)
+        if: github.event_name != 'schedule' || steps.guarda.outputs.pular == '0'
+        run: node node_modules/playwright/cli.js install --with-deps chromium
+
+      - name: Rodar a varredura
+        if: github.event_name != 'schedule' || steps.guarda.outputs.pular == '0'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          PLAYWRIGHT_USER_EMAIL: ${{ secrets.PLAYWRIGHT_USER_EMAIL }}
+          PLAYWRIGHT_USER_PASSWORD: ${{ secrets.PLAYWRIGHT_USER_PASSWORD }}
+          PROD_BASE_URL: https://erp-psgestao.vercel.app
+          VARREDURA_VERTICAL: ${{ github.event.inputs.vertical || 'pm' }}
+        run: npx tsx scripts/varredura/varrer-telas.ts
+
+      - name: Guardar as fotos e o relatório
+        if: always() && (github.event_name != 'schedule' || steps.guarda.outputs.pular == '0')
+        uses: actions/upload-artifact@v4
+        with:
+          name: varredura-${{ github.event.inputs.vertical || 'pm' }}
+          path: scripts/varredura/saida/
+          if-no-files-found: ignore

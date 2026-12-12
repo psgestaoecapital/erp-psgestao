@@ -44,7 +44,7 @@ export default function PessoasList({ companyId, tipo }: Props) {
     'id, company_id, nome_fantasia, razao_social, cnpj_cpf, cpf_cnpj, tipo_pessoa, ie, inscricao_municipal, contribuinte_icms, email, telefone, whatsapp, cep, logradouro, numero, bairro, complemento, cidade, uf, ativo, tags' +
     // Colunas comerciais só existem em erp_clientes (editadas no PessoaForm — RD-98). Fornecedor não as tem.
     (tabela === 'erp_clientes'
-      ? ', codigo_ibge_municipio, codigo, limite_credito, condicao_pagamento_padrao, prazo_medio_dias, segmento, regime_tributario, origem, vendedor_nome, observacoes'
+      ? ', codigo_ibge_municipio, codigo, limite_credito, condicao_pagamento_padrao, prazo_medio_dias, segmento, regime_tributario, origem, porte, vendedor_nome, observacoes'
       // Dados bancários para pagamento só existem em erp_fornecedores (editados no PessoaForm — RD-98).
       : ', banco, agencia, conta, pix')
 

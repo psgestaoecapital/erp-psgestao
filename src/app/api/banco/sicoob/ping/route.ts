@@ -15,7 +15,8 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 const BANCO = '756'
-const COMPANY_PS = 'b26c19c0-bf6d-495b-b8d1-9fa8d6896725'
+// RD-108: nada de empresa cravada no código. A empresa a testar vem do parâmetro `company`
+// (rota de diagnóstico protegida pelo PING_SICOOB_SECRET — o operador informa qual empresa testar).
 
 function tsEq(a: string, b: string): boolean {
   const A = Buffer.from(a)
@@ -39,7 +40,10 @@ async function handle(req: NextRequest) {
       return NextResponse.json({ ok: false, status: 401, erro: 'token invalido' }, { status: 401 })
     }
 
-    const company = url.searchParams.get('company') || COMPANY_PS
+    const company = url.searchParams.get('company') || ''
+    if (!company) {
+      return NextResponse.json({ ok: false, status: 400, erro: 'parametro "company" obrigatorio (RD-108: sem empresa cravada)' }, { status: 400 })
+    }
     const ambiente = (url.searchParams.get('ambiente') || 'homologacao') as SicoobAmbiente
     if (ambiente !== 'producao' && ambiente !== 'homologacao') {
       return NextResponse.json({ ok: false, status: 400, erro: 'ambiente invalido' }, { status: 400 })

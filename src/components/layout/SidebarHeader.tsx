@@ -44,7 +44,21 @@ export default function SidebarHeader() {
   const [empresas, setEmpresas] = useState<EmpresaResumo[]>([])
   const [empresaSelId, setEmpresaSelId] = useState<string | null>(() => lerEmpresaId())
   const [open, setOpen] = useState(false)
+  // UP-B2 (CEO 07/12): logo do PRODUTO enviado pela equipe PS em Configurações › Marca (bucket público
+  // 'marca', caminho fixo 'logo-ps'). Sem envio → cai no logo-texto padrão do repo (fallback abaixo).
+  const [marcaUrl, setMarcaUrl] = useState<string | null>(null)
   const ref = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    let vivo = true
+    void supabase.storage.from('marca').list('', { search: 'logo-ps' }).then(({ data, error }) => {
+      if (!vivo || error) return
+      if ((data ?? []).some((o) => o.name === 'logo-ps')) {
+        setMarcaUrl(supabase.storage.from('marca').getPublicUrl('logo-ps').data.publicUrl)
+      }
+    })
+    return () => { vivo = false }
+  }, [])
 
   useEffect(() => {
     let ignore = false
@@ -144,8 +158,15 @@ export default function SidebarHeader() {
           decide rica vs hub por plano). Multi-tenant safe: empresa
           Commerce/Industrial/Agro tambem cai na landing certa dela. */}
       <Link href="/dashboard" className="block px-4 pt-4 pb-3 hover:opacity-90 transition-opacity">
-        <div className="text-[16px] font-medium text-[#FAF7F2] leading-tight">PS Gestão</div>
-        <div className="text-[11px] text-[#FAF7F2]/70 uppercase tracking-[1px] mt-0.5">Capital · ERP</div>
+        {marcaUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={marcaUrl} alt="PS Gestão" className="max-h-9 w-auto object-contain" />
+        ) : (
+          <>
+            <div className="text-[16px] font-medium text-[#FAF7F2] leading-tight">PS Gestão</div>
+            <div className="text-[11px] text-[#FAF7F2]/70 uppercase tracking-[1px] mt-0.5">Capital · ERP</div>
+          </>
+        )}
       </Link>
 
       <div className="px-3 pb-3 space-y-2">

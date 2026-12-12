@@ -93,6 +93,13 @@ Inativos (pausados, não entram na lista de trabalho): `dev7claudeps`, `rodrigo-
 <!-- END:protocolo-sessao -->
 
 <!-- BEGIN:provas-producao -->
+# Anéis "Verticais rumo a 95%" avançam na publicação (CEO 12/12/2026 09:15) — vale para TODOS os Codes
+Quando a PR entrega POR INTEIRO um requisito ESSENCIAL do blueprint, ponha no corpo a linha
+**`Atende: req <8 primeiros hex do id do requisito>`** (vários separados por vírgula; ex.: `Atende: req 421a73f6, req ab86a094`).
+Na publicação, o banco registra a cobertura `atendido` (gatilho em `erp_dev_entrega.atende_req`) e o anel da vertical avança
+na hora. **Fatia parcial NÃO entra** no "Atende:" (cite o requisito só no título/descrição). A auditoria diária reaudita essas
+coberturas e grava `parcial`/`quebrado` quando não for verdade — declarar "Atende" sem entregar é retrabalho registrado.
+Gate: `scripts/gates/check-aneis-avancam-publicacao.ts`.
 # Aba "Codes" da Central de Desenvolvimento (CEO 07/10 14:30) — toda PR diz qual Code a fez
 **Toda PR leva no corpo a linha `Code: <nome da rotina>`** (ex.: `Code: code-desenvolvedor-3`; o mesmo identificador da caixa).
 O workflow `registrar-entrega.yml` grava cada PR aberta, pronta, publicada (merge) ou fechada em `erp_dev_entrega` (o
