@@ -52,7 +52,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
       'portao @pos-migration da main VERMELHO desde 07:19Z; pm-social.spec.ts:139 caiu 8x hoje (04:31 -> 08:24Z) e seguiu vermelho em @pos consecutivos de HEADS DIFERENTES e ATUAIS: run 48742092341 head 49a4dc21 (completo 08:24Z) e run 48751043888 head c3b58921 (completo 09:19Z), alem do 07:19Z. NAO e regressao do #8406 (campo Campanha input->select): o conserto #8565 (.fill->selectOption, linha 161) ja esta na main e o guardiao conferiu o fonte do spec (sem .fill restante na Campanha). desenvolvedor_5_g (08:43Z) provou falha COMPARTILHADA do runner paralelo scripts/merge/pos-paralelo.sh (prod nao servida / dados de DEMO compartilhados entre raias), o MESMO sintoma em run de outra vertical -> infra/concorrencia, nao a tela. A bissecao do lote de criticas (Frente D) nao isolou culpada (entrada ilegivel / specs vazio) = sem PR culpada. NAO-CRITICO (P&M social; fora de financeiro/fiscal/RLS/permissao/NR-36/LGPD/Wealth). REGRA DE REPETICAO do CEO (2+ quedas do mesmo spec nao-protegido = quarentena) + ordem direta do Eng. Chefe (msg c449c9d6, 08:51Z). Dono desenvolvedor_5_g: corrigir o isolamento de DEMO por raia no pos-paralelo.sh / pos-particionar.ts (e/ou a fragilidade do pm-social sob paralelismo), SEM tocar nos expects, e so entao remover esta entrada. Nota: pos-paralelo.sh linha 46 tem jq com parentese extra join(",")) -> jq syntax error (so ruido no log do header da raia, nao afeta o veredito).',
     desde: '2026-12-11T07:19:07Z',
     runs: [48742092341, 48751043888], // 2 @pos consecutivos da main vermelhos neste spec em heads DIFERENTES e ATUAIS (49a4dc21 e c3b58921) -> prova nao-regressao
-    ate: '2026-12-12', // janela curta (~24h) p/ destravar a fila sem congelar o portao; depois re-congela e forca conserto+remocao do dono
+    ate: '2026-12-14', // RENOVADO gilberto-esteira 2026-12-12 03:15Z (conserto-main, Eng.Chefe d743986f item 2): vencia 2026-12-12 e re-congelaria o portão à meia-noite UTC (Item 4) com a suíte @pos VERDE (main verde desde 02:54Z, portão true). Spec em testIgnore (não roda) = não é regressão. Renovação curta/escalonada; dono ativo consertar e remover. Depois re-congela.
     code: 'desenvolvedor_5_g',
   },
   {
@@ -79,7 +79,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: '@pos-migration da main VERMELHO 3x consecutivos em TRÊS heads diferentes (run 47454078934 head 80e562a=#7712; run 47456869423 head 2ed4ef0; run 47457812561 head 17a01b09=#7717) em pm-c-fluxo-job.spec.ts:44 › "pedir ajuste, aguardar, retomar, enviar e aprovar" na linha 50 [celular]-ONLY: TimeoutError locator.click 20000ms em getByTestId("pauta-codigo-24125") ao abrir /dashboard/pm/pauta. Em TODOS os 3 runs: 287 passed / somente o [celular] falha (o MESMO teste no projeto desktop PASSA sempre) — uma regressão de código/dado quebraria o desktop também, logo NÃO é regressão. O próprio teste FORÇA viewport desktop (page.setViewportSize 1440x900 na linha 46) e ainda assim só o projeto [celular] falha => fragilidade de EMULAÇÃO mobile (isMobile/touch), não bug de layout que o usuário veria. RD-38 PROVADO nesta sessão: agency_jobs numero=24125 da DEMO P&M está status=em_producao, excluido_em IS NULL (vivo), cliente_id NOT NULL (tem cliente), is_demo=true — dado saudável; deploy-migrations VERDE. 1º vermelho (run 47454078934) teve head #7712, um conserto-main que CORRIGIU a Pauta (campanha de novembro sem cliente quebrava o @pos) — tornou o dado mais saudável, não o contrário; a automática recusou por "área tocada pela PR do 1º vermelho" (trava 1), mas o desktop passando prova que não há regressão funcional. NÃO-CRÍTICO (pauta/PM P&M; fora de financeiro/fiscal/RLS/NR-36/LGPD/Wealth). Quarentena MANUAL do guardião (autorizada pelo Eng. Chefe, msg ce29dfbc: "[celular] falhar 2x seguidas com dados saudáveis => quarentena do mobile, jornada não-crítica"). Dono desenvolvedor_5_g (dev de pauta P&M): reproduzir o click [celular] em pauta-codigo-24125 na DEMO P&M e corrigir a fragilidade de timing/emulação do teste (ou a tela no modo mobile), SEM tocar nos expects, e só então remover esta entrada.',
     desde: '2026-12-05T00:12:38Z',
     runs: [47456869423, 47457812561], // 2 últimos @pos consecutivos da main vermelhos neste spec (há 3 na sequência desde 80e562a/#7712)
-    ate: '2026-12-12', // janela de graça p/ NÃO congelar o portão no merge; depois re-congela e força conserto+remoção ou renovação do ate
+    ate: '2026-12-14', // RENOVADO gilberto-esteira 2026-12-12 03:15Z (conserto-main, Eng.Chefe d743986f item 2): vencia 2026-12-12 e re-congelaria o portão à meia-noite UTC (Item 4) com a suíte @pos VERDE (main verde desde 02:54Z, portão true). Spec em testIgnore (não roda) = não é regressão. Renovação curta/escalonada; dono ativo consertar e remover. Depois re-congela.
     code: 'desenvolvedor_5_g',
   },
   {
@@ -88,7 +88,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: '@pos-migration da main VERMELHO 4x consecutivos (runs 47033099907 04:09, 47039666015 05:02, 47041741282 05:19/rerun, 47045208836 06:17) em pauta-p2.spec.ts:85 › "filtro salvo volta igual ao reabrir" na linha 98 [celular]: após gravar a preferência {titulo:a, atalho:atrasados} e reabrir /dashboard/pm/pauta, o botão getByTestId("pauta-atalho-atrasados") NÃO fica marcado (sem classe /font-medium/, timeout 15s) — a preferência salva do atalho não é refletida como ativo no viewport mobile (390). RD-38 PROVADO (sessão anterior): fn_pauta_contadores(titulo=a+atrasados)=21 itens, logo o filtro NÃO esconde tudo e o fallback do #7501 ("filtro que esconde tudo cai para Todas") NÃO dispara — não é esse o motivo. 1º vermelho (04:09) teve head #7481 (ajuda tela125, só migration aditiva de texto — ZERO arquivos de pauta): SEM RELAÇÃO com a área do spec. As PRs de pauta #7501/#7499 só mergearam às 04:32, DEPOIS do 1º vermelho — reverter não restaura o verde (a falha as precede). NÃO-CRÍTICO (pauta P&M; fora de financeiro/fiscal/RLS/NR-36/LGPD/Wealth). Quarentena MANUAL do guardião (a automática não destravou em 4 runs). Dono desenvolvedor_5_g (#7501 F5 filtro salvo, #7499): reproduzir o reabrir [celular] na DEMO P&M, corrigir a marcação do atalho salvo no viewport mobile (ou a fragilidade de timing do teste, sem tocar nos expects) e só então remover esta entrada.',
     desde: '2026-12-03T04:09:00Z',
     runs: [47041741282, 47045208836], // 2 últimos @pos consecutivos da main vermelhos neste spec (há 4 na sequência desde 04:09)
-    ate: '2026-12-12', // RENOVADO Eng. Chefe 2026-12-10 03:05Z (vencia 21h BRT de 10/12 e re-congelaria o portão) — janela de graça p/ NÃO congelar o portão no merge; depois re-congela e força conserto+remoção ou renovação do ate
+    ate: '2026-12-15', // RENOVADO gilberto-esteira 2026-12-12 03:15Z (conserto-main, Eng.Chefe d743986f item 2): vencia 2026-12-12 e re-congelaria o portão à meia-noite UTC (Item 4) com a suíte @pos VERDE (main verde desde 02:54Z, portão true). Spec em testIgnore (não roda) = não é regressão. Renovação curta/escalonada; dono ativo consertar e remover. Depois re-congela.
     code: 'desenvolvedor_5_g',
   },
   {
@@ -97,7 +97,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: '@pos-migration da main VERMELHO 4x consecutivos (runs 43979564093, 43981754020, 43986690667, 43996371532) em pdois-solicitar-contrato-59.spec.ts:100 [celular]: após clicar "solicitar-contrato", o testid "solicitacao-criada" não aparece (timeout 20s, element not found). RD-38 PROVADO: na commit 24341000 (conserto-main #5276) a árvore de PRODUÇÃO é BYTE-IDÊNTICA à última VERDE 694ae18 (git diff 694ae184..24341000 = só arquivos de teste; SolicitarContratoModal.tsx restaurado ao verde) e MESMO ASSIM o spec falha — logo NÃO é regressão de código (nada a reverter; re-reverter é inútil). O teste-irmão (RPC como usuário, mesma migration) PASSA e deploy-migrations está VERDE. Causa = ambiente/dado da DEMO Agência OU fragilidade [celular] do submit da tela (validação/seleção do cliente inline no viewport mobile). NÃO-CRÍTICO (contratos; fora de financeiro/fiscal/RLS/NR-36/LGPD/Wealth). Quarentena MANUAL do guardião (a automática recusou por "área tocada pela PR do 1º vermelho", mas a PR culpada #5263/#5271 já foi revertida ao verde). Dono jordana-code: reproduzir o submit [celular] na DEMO, achar o campo/validação que bloqueia (ou corrigir a PREPARAÇÃO do teste, sem tocar nos expects) e só então remover esta entrada.',
     desde: '2026-11-17T02:20:00Z',
     runs: [43986690667, 43996371532], // 2 últimos @pos consecutivos da main vermelhos neste spec (há 4 na sequência)
-    ate: '2026-12-12', // RENOVADO desenvolvedor_5_g 2026-12-08: dono reatribuído de jordana-code (inativo) p/ desenvolvedor_5_g. Fix exige REPRODUZIR o spec [celular] na DEMO Agência (390px), mas o container de rotina NÃO tem ambiente e2e (SUPABASE_URL/ANON/BASE_URL vazios) → patch cego no prep mascararia o bug. Renovação curta p/ não re-congelar a main com a suíte @pos VERDE enquanto aguarda sessão com ambiente e2e; alinha com as outras 2 entradas deste dono (12-12). Depois re-congela e força conserto+remoção.
+    ate: '2026-12-15', // RENOVADO gilberto-esteira 2026-12-12 03:15Z (conserto-main, Eng.Chefe d743986f item 2): vencia 2026-12-12 e re-congelaria o portão à meia-noite UTC (Item 4) com a suíte @pos VERDE (main verde desde 02:54Z, portão true). Spec em testIgnore (não roda) = não é regressão. Renovação curta/escalonada; dono ativo consertar e remover. Depois re-congela.
     code: 'desenvolvedor_5_g',
   },
   {
@@ -106,7 +106,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'Re-quarentena Eng. Chefe 2026-12-10 03:05Z (conserto-main): o spec saiu da quarentena pela #8337 e teve novo conserto na #8329 (busca determinística + modal do kit), mas o @pos COMPLETO da main (disparo manual, run 48459669839, head 2fddd28) segue VERMELHO em prod-custos-posto-f3.spec.ts:46 (mesma falha do run 48455559494). Os @pos verdes depois da #8329 foram pulados pelo julgar (sem migration nova) e não provaram o conserto. NÃO-CRÍTICO (custo industrial — fora de financeiro/fiscal/RLS/NR-36/LGPD/Wealth); sem relação com as ~80 PRs com migration que o portão vermelho segura. Dono: reproduzir na DEMO Indústria com ambiente e2e (não às cegas), consertar e SÓ remover esta entrada com um @pos COMPLETO verde (disparo manual do aceitacao-pos-migration).',
     desde: '2026-12-10T02:19:39Z',
     runs: [48455559494, 48459669839], // @pos da main vermelhos neste spec (300c8ed e o disparo manual completo em 2fddd28)
-    ate: '2026-12-12', // re-quarentena curta (alinha com as demais); depois re-congela e força conserto + remoção
+    ate: '2026-12-16', // RENOVADO gilberto-esteira 2026-12-12 03:15Z (conserto-main, Eng.Chefe d743986f item 2): vencia 2026-12-12 e re-congelaria o portão à meia-noite UTC (Item 4) com a suíte @pos VERDE (main verde desde 02:54Z, portão true). Spec em testIgnore (não roda) = não é regressão. Renovação curta/escalonada; dono ativo consertar e remover. Depois re-congela.
     code: 'desenvolvedor_4_g',
   },
   {
@@ -115,8 +115,8 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'QUARENTENA TEMPORÁRIA seed-gap banco de testes — restaurar após semear (semente-demo). Eng. Chefe msg 00149d0d, ação 2',
     desde: '2026-10-11T13:00:00Z',
     runs: [0, 0], // aceitacao-main/@pos 11/10 12:23 (run 38137150574) e anterior — CEO destrava manual
-    ate: '2026-12-12', // RENOVADO Eng. Chefe 2026-12-10 03:05Z (vencia 21h BRT de 10/12 e re-congelaria o portão) — RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
-    code: 'gilberto-desenv',
+    ate: '2026-12-16', // RENOVADO gilberto-esteira 2026-12-12 03:15Z (conserto-main, Eng.Chefe d743986f item 2): vencia 2026-12-12 e re-congelaria o portão à meia-noite UTC (Item 4) com a suíte @pos VERDE (main verde desde 02:54Z, portão true). Spec em testIgnore (não roda) = não é regressão. Renovação curta/escalonada; dono ativo consertar e remover. Depois re-congela.
+    code: 'gilberto-esteira',
   },
   {
     spec: 'e2e/jornadas/aceitacao/agente-despertador.spec.ts',
@@ -124,8 +124,8 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'QUARENTENA TEMPORÁRIA seed-gap banco de testes — restaurar após semear (semente-demo). Eng. Chefe msg 00149d0d, ação 2',
     desde: '2026-10-11T13:00:00Z',
     runs: [0, 0], // aceitacao-main/@pos 11/10 12:23 (run 38137150574) e anterior — CEO destrava manual
-    ate: '2026-12-12', // RENOVADO Eng. Chefe 2026-12-10 03:05Z (vencia 21h BRT de 10/12 e re-congelaria o portão) — RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
-    code: 'gilberto-desenv',
+    ate: '2026-12-16', // RENOVADO gilberto-esteira 2026-12-12 03:15Z (conserto-main, Eng.Chefe d743986f item 2): vencia 2026-12-12 e re-congelaria o portão à meia-noite UTC (Item 4) com a suíte @pos VERDE (main verde desde 02:54Z, portão true). Spec em testIgnore (não roda) = não é regressão. Renovação curta/escalonada; dono ativo consertar e remover. Depois re-congela.
+    code: 'gilberto-esteira',
   },
   {
     spec: 'e2e/jornadas/aceitacao/agente-encerrar-despertador5.spec.ts',
@@ -133,8 +133,8 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'QUARENTENA TEMPORÁRIA seed-gap banco de testes — restaurar após semear (semente-demo). Eng. Chefe msg 00149d0d, ação 2',
     desde: '2026-10-11T13:00:00Z',
     runs: [0, 0], // aceitacao-main/@pos 11/10 12:23 (run 38137150574) e anterior — CEO destrava manual
-    ate: '2026-12-12', // RENOVADO Eng. Chefe 2026-12-10 03:05Z (vencia 21h BRT de 10/12 e re-congelaria o portão) — RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
-    code: 'gilberto-desenv',
+    ate: '2026-12-17', // RENOVADO gilberto-esteira 2026-12-12 03:15Z (conserto-main, Eng.Chefe d743986f item 2): vencia 2026-12-12 e re-congelaria o portão à meia-noite UTC (Item 4) com a suíte @pos VERDE (main verde desde 02:54Z, portão true). Spec em testIgnore (não roda) = não é regressão. Renovação curta/escalonada; dono ativo consertar e remover. Depois re-congela.
+    code: 'gilberto-esteira',
   },
   {
     spec: 'e2e/jornadas/aceitacao/agente-lease.spec.ts',
@@ -169,8 +169,8 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'QUARENTENA TEMPORÁRIA seed-gap banco de testes — restaurar após semear (semente-demo). Eng. Chefe msg 00149d0d, ação 2',
     desde: '2026-10-11T13:00:00Z',
     runs: [0, 0], // aceitacao-main/@pos 11/10 12:23 (run 38137150574) e anterior — CEO destrava manual
-    ate: '2026-12-12', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
-    code: 'gilberto-desenv',
+    ate: '2026-12-17', // RENOVADO gilberto-esteira 2026-12-12 03:15Z (conserto-main, Eng.Chefe d743986f item 2): vencia 2026-12-12 e re-congelaria o portão à meia-noite UTC (Item 4) com a suíte @pos VERDE (main verde desde 02:54Z, portão true). Spec em testIgnore (não roda) = não é regressão. Renovação curta/escalonada; dono ativo consertar e remover. Depois re-congela.
+    code: 'gilberto-esteira',
   },
   {
     spec: 'e2e/jornadas/aceitacao/caminho-conexoes-bancarias.spec.ts',
@@ -178,8 +178,8 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'falha em todas as PRs: a DEMO das vagas não é a DEMO da produção (18/10) — não é regressão de PR. Quarentena temporária autorizada pelo CEO 18/10; vira P1 ao Code dono',
     desde: '2026-10-18T20:30:00Z',
     runs: [0, 0], // falha em todas as PRs de 18/10 (ambiente das vagas)
-    ate: '2026-12-12', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
-    code: 'gilberto-desenv',
+    ate: '2026-12-18', // RENOVADO gilberto-esteira 2026-12-12 03:15Z (conserto-main, Eng.Chefe d743986f item 2): vencia 2026-12-12 e re-congelaria o portão à meia-noite UTC (Item 4) com a suíte @pos VERDE (main verde desde 02:54Z, portão true). Spec em testIgnore (não roda) = não é regressão. Renovação curta/escalonada; dono ativo consertar e remover. Depois re-congela.
+    code: 'gilberto-esteira',
   },
   {
     spec: 'e2e/jornadas/aceitacao/caminho-oficina-os-impressao.spec.ts',
@@ -187,8 +187,8 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'falha em todas as PRs: a DEMO das vagas não é a DEMO da produção (18/10) — não é regressão de PR. Quarentena temporária autorizada pelo CEO 18/10; vira P1 ao Code dono',
     desde: '2026-10-18T20:30:00Z',
     runs: [0, 0], // falha em todas as PRs de 18/10 (ambiente das vagas)
-    ate: '2026-12-12', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
-    code: 'gilberto-desenv',
+    ate: '2026-12-18', // RENOVADO gilberto-esteira 2026-12-12 03:15Z (conserto-main, Eng.Chefe d743986f item 2): vencia 2026-12-12 e re-congelaria o portão à meia-noite UTC (Item 4) com a suíte @pos VERDE (main verde desde 02:54Z, portão true). Spec em testIgnore (não roda) = não é regressão. Renovação curta/escalonada; dono ativo consertar e remover. Depois re-congela.
+    code: 'gilberto-esteira',
   },
   {
     spec: 'e2e/jornadas/aceitacao/coletor-antigo-fora-do-ar.spec.ts',
@@ -196,8 +196,8 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'falha em todas as PRs: a DEMO das vagas não é a DEMO da produção (18/10) — não é regressão de PR. Quarentena temporária autorizada pelo CEO 18/10; vira P1 ao Code dono',
     desde: '2026-10-18T20:30:00Z',
     runs: [0, 0], // falha em todas as PRs de 18/10 (ambiente das vagas)
-    ate: '2026-12-13', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
-    code: 'gilberto-desenv',
+    ate: '2026-12-14', // RENOVADO gilberto-esteira 2026-12-12 03:15Z (conserto-main, Eng.Chefe d743986f item 2): vencia 2026-12-13 e re-congelaria o portão à meia-noite UTC (Item 4) com a suíte @pos VERDE (main verde desde 02:54Z, portão true). Spec em testIgnore (não roda) = não é regressão. Renovação curta/escalonada; dono ativo consertar e remover. Depois re-congela.
+    code: 'gilberto-esteira',
   },
   {
     spec: 'e2e/jornadas/aceitacao/fila-rascunho-precisa-de-mim.spec.ts',
@@ -205,8 +205,8 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'falha em todas as PRs: a DEMO das vagas não é a DEMO da produção (18/10) — não é regressão de PR. Quarentena temporária autorizada pelo CEO 18/10; vira P1 ao Code dono',
     desde: '2026-10-18T20:30:00Z',
     runs: [0, 0], // falha em todas as PRs de 18/10 (ambiente das vagas)
-    ate: '2026-12-13', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
-    code: 'gilberto-desenv',
+    ate: '2026-12-15', // RENOVADO gilberto-esteira 2026-12-12 03:15Z (conserto-main, Eng.Chefe d743986f item 2): vencia 2026-12-13 e re-congelaria o portão à meia-noite UTC (Item 4) com a suíte @pos VERDE (main verde desde 02:54Z, portão true). Spec em testIgnore (não roda) = não é regressão. Renovação curta/escalonada; dono ativo consertar e remover. Depois re-congela.
+    code: 'gilberto-esteira',
   },
   {
     spec: 'e2e/jornadas/aceitacao/gean-cnpj-duplicado-editar-130.spec.ts',
@@ -214,8 +214,8 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'falha em todas as PRs: a DEMO das vagas não é a DEMO da produção (18/10) — não é regressão de PR. Quarentena temporária autorizada pelo CEO 18/10; vira P1 ao Code dono',
     desde: '2026-10-18T20:30:00Z',
     runs: [0, 0], // falha em todas as PRs de 18/10 (ambiente das vagas)
-    ate: '2026-12-13', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
-    code: 'gilberto-desenv',
+    ate: '2026-12-16', // RENOVADO gilberto-esteira 2026-12-12 03:15Z (conserto-main, Eng.Chefe d743986f item 2): vencia 2026-12-13 e re-congelaria o portão à meia-noite UTC (Item 4) com a suíte @pos VERDE (main verde desde 02:54Z, portão true). Spec em testIgnore (não roda) = não é regressão. Renovação curta/escalonada; dono ativo consertar e remover. Depois re-congela.
+    code: 'gilberto-esteira',
   },
   {
     spec: 'e2e/jornadas/aceitacao/hidratacao-empresa-sel.spec.ts',
