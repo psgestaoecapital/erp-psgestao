@@ -355,7 +355,7 @@ function NovoPrestadorModal({
         <h2 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 22, fontWeight: 400, margin: '4px 0 16px' }}>Novo Prestador PJ/MEI</h2>
 
         {exigeEscolha && (
-          <Field label="Empresa *">
+          <Field label="Empresa *" chave="compliance.prestadores.empresa">
             <select value={companyId} onChange={(e: any) => setCompanyId(e.target.value)} style={inputStyle()}>
               {empresas.map((e) => (<option key={e.id} value={e.id}>{e.nome}</option>))}
             </select>
@@ -363,8 +363,8 @@ function NovoPrestadorModal({
         )}
 
         <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 10 }}>
-          <Field label="Razão Social *"><input value={razao} onChange={(e: any) => setRazao(e.target.value)} style={inputStyle()} /></Field>
-          <Field label="CNPJ *"><input value={cnpj} onChange={(e: any) => setCnpj(e.target.value)} style={inputStyle()} placeholder="00.000.000/0000-00" /></Field>
+          <Field label="Razão Social *" chave="compliance.prestadores.razao_social"><input value={razao} onChange={(e: any) => setRazao(e.target.value)} style={inputStyle()} /></Field>
+          <Field label="CNPJ *" chave="compliance.prestadores.cnpj"><input value={cnpj} onChange={(e: any) => setCnpj(e.target.value)} style={inputStyle()} placeholder="00.000.000/0000-00" /></Field>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
           <Field label="Nome fantasia"><input value={nomeFantasia} onChange={(e: any) => setNomeFantasia(e.target.value)} style={inputStyle()} /></Field>
@@ -465,10 +465,12 @@ function ChecklistGroup({ titulo, opts, sel, onToggle }: { titulo: string; opts:
     </div>
   )
 }
-function Field({ label, children }: { label: ReactNode; children: any }) {
+function Field({ label, chave, children }: { label: ReactNode; chave?: string; children: any }) {
   return (
     <div style={{ marginBottom: 12 }}>
-      <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }}>{label}</label>
+      <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }}>
+        {label}{chave ? <> <AjudaCampo chave={chave} /></> : null}
+      </label>
       {children}
     </div>
   )
