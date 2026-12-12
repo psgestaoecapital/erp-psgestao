@@ -144,14 +144,17 @@ export function AvisoCronometroEsquecido({ empresa, userId }: { empresa: string;
       >
         {manual ? (
           <div className="space-y-3">
-            <CampoFormulario rotulo="Hora de fim" obrigatorio erro={erroManual ?? undefined}>
-              <input type="datetime-local" data-testid="cronometro-esquecido-manual-input"
-                value={valor}
-                min={isoParaLocalSP(manual.inicio_em)}
-                max={isoParaLocalSP(new Date().toISOString())}
-                onChange={(e) => { setValor(e.target.value); setErroManual(null); }}
-                className="rounded-[var(--ps-raio-botao)] border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 py-2 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto)]" />
-            </CampoFormulario>
+            {/* RD-95: ajudaChave renderiza o "?"; data-ajuda marca o campo para a régua (o detector não lê ajudaChave). */}
+            <div data-ajuda="pm.meu_dia.cronometro_hora_fim">
+              <CampoFormulario rotulo="Hora de fim" obrigatorio ajudaChave="pm.meu_dia.cronometro_hora_fim" erro={erroManual ?? undefined}>
+                <input type="datetime-local" data-testid="cronometro-esquecido-manual-input"
+                  value={valor}
+                  min={isoParaLocalSP(manual.inicio_em)}
+                  max={isoParaLocalSP(new Date().toISOString())}
+                  onChange={(e) => { setValor(e.target.value); setErroManual(null); }}
+                  className="rounded-[var(--ps-raio-botao)] border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 py-2 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto)]" />
+              </CampoFormulario>
+            </div>
             <p className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
               {horasManual > 0 ? <>Vai gravar <b>{horasTexto(horasManual)}</b> neste bloco.</> : "Escolha uma hora depois do início."}
             </p>

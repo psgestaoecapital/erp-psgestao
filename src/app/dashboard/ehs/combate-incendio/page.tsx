@@ -180,7 +180,7 @@ export default function CombateIncendioPage() {
       <div style={{ maxWidth: 1100, margin: '0 auto', padding: '32px 16px' }}>
         <header style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', marginBottom: 20 }}>
           <div>
-            <p style={{ fontSize: 11, fontWeight: 600, letterSpacing: 1.5, textTransform: 'uppercase', opacity: 0.5, margin: 0 }}>EHS · Comissões e programas · NR-23</p>
+            <p style={{ fontSize: 12, fontWeight: 600, letterSpacing: 1.5, textTransform: 'uppercase', opacity: 0.5, margin: 0 }}>EHS · Comissões e programas · NR-23</p>
             <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 30, fontWeight: 400, margin: '4px 0 6px' }}>Extintores e hidrantes</h1>
             <p style={{ margin: 0, fontSize: 14, color: C.muted, maxWidth: 580 }}>
               Cadastre os equipamentos de combate a incêndio com QR por equipamento e acompanhe os vencimentos de recarga e de teste hidrostático. A inspeção mensal no app vem na próxima etapa.
@@ -274,20 +274,20 @@ export default function CombateIncendioPage() {
                     <tr key={e.id} style={{ borderTop: idx === 0 ? 'none' : `1px solid ${C.borderLt}` }}>
                       <Td>
                         <span style={{ fontWeight: 600, color: C.espresso }}>{e.identificacao}</span>
-                        {e.qr_token && <div style={{ fontSize: 11, color: C.muted, marginTop: 2, fontFamily: 'ui-monospace, monospace' }}>QR {e.qr_token}</div>}
+                        {e.qr_token && <div style={{ fontSize: 12, color: C.muted, marginTop: 2, fontFamily: 'ui-monospace, monospace' }}>QR {e.qr_token}</div>}
                       </Td>
                       <Td>
                         <span style={{ fontWeight: 600 }}>{rotuloTipo(e.tipo)}</span>
-                        {e.classe_agente && <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>{e.classe_agente}{e.capacidade ? ` · ${e.capacidade}` : ''}</div>}
-                        {!e.classe_agente && e.capacidade && <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>{e.capacidade}</div>}
+                        {e.classe_agente && <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>{e.classe_agente}{e.capacidade ? ` · ${e.capacidade}` : ''}</div>}
+                        {!e.classe_agente && e.capacidade && <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>{e.capacidade}</div>}
                       </Td>
                       <Td>
                         {e.localizacao || <span style={{ color: C.muted }}>—</span>}
-                        {e.setor && <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>{e.setor}</div>}
+                        {e.setor && <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>{e.setor}</div>}
                       </Td>
                       <Td>
-                        <span style={{ display: 'inline-block', padding: '2px 8px', borderRadius: 4, fontSize: 10, fontWeight: 700, backgroundColor: cor + '22', color: cor }}>{rotuloSit}</span>
-                        {p && <div style={{ fontSize: 11, color: C.muted, marginTop: 3 }}>{p.rotulo}: {formatarData(p.iso)}</div>}
+                        <span style={{ display: 'inline-block', padding: '2px 8px', borderRadius: 4, fontSize: 12, fontWeight: 700, backgroundColor: cor + '22', color: cor }}>{rotuloSit}</span>
+                        {p && <div style={{ fontSize: 12, color: C.muted, marginTop: 3 }}>{p.rotulo}: {formatarData(p.iso)}</div>}
                       </Td>
                       <Td>
                         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
@@ -473,15 +473,15 @@ function EquipamentoFormModal({ companyId, equipamento, onClose, onSaved }: { co
 
 const pill: React.CSSProperties = { display: 'inline-block', padding: '4px 10px', borderRadius: 999, fontSize: 12, fontWeight: 700 }
 const thLabel: React.CSSProperties = { display: 'inline-flex', alignItems: 'center' }
-const labelInline: React.CSSProperties = { display: 'flex', alignItems: 'center', fontSize: 11, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5 }
-const labelStyle: React.CSSProperties = { display: 'flex', alignItems: 'center', fontSize: 11, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }
-const btnMini: React.CSSProperties = { padding: '4px 10px', borderRadius: 6, border: `1px solid ${C.borderLt}`, backgroundColor: 'white', color: C.espresso, fontSize: 11, fontWeight: 600, cursor: 'pointer' }
+const labelInline: React.CSSProperties = { display: 'flex', alignItems: 'center', fontSize: 12, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5 }
+const labelStyle: React.CSSProperties = { display: 'flex', alignItems: 'center', fontSize: 12, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }
+const btnMini: React.CSSProperties = { padding: '4px 10px', borderRadius: 6, border: `1px solid ${C.borderLt}`, backgroundColor: 'white', color: C.espresso, fontSize: 12, fontWeight: 600, cursor: 'pointer' }
 
 function inputStyle() {
   return { width: '100%', padding: '8px 12px', borderRadius: 8, border: `1px solid ${C.borderLt}`, fontSize: 14, background: C.offwhite, color: C.ink, boxSizing: 'border-box' } as React.CSSProperties
 }
 function Th({ children }: { children: any }) {
-  return (<th style={{ padding: '10px 16px', textAlign: 'left', fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: 'rgba(61, 35, 20, 0.65)' }}>{children}</th>)
+  return (<th style={{ padding: '10px 16px', textAlign: 'left', fontSize: 12, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: 'rgba(61, 35, 20, 0.65)' }}>{children}</th>)
 }
 function Td({ children }: { children: any }) {
   return (<td style={{ padding: '10px 16px', verticalAlign: 'top' }}>{children}</td>)

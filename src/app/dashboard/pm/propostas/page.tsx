@@ -1042,8 +1042,10 @@ export default function PropostasPage() {
               </div>
             </div>
             <div style={{ display: 'grid', gap: 8 }}>
+              {/* RD-95: o "?" de "Itens do orçamento" (pm.propostas.itens, acima) cobre os campos do item
+                  (serviço do catálogo, tipo, descrição, unidade); o data-ajuda marca o grupo para a régua. */}
               {itens.map((it, i) => (
-                <div key={i} style={{ border: `1px solid ${BORDA}`, borderRadius: 10, padding: 10, background: GOLD_FAINT }}>
+                <div key={i} data-ajuda="pm.propostas.itens" style={{ border: `1px solid ${BORDA}`, borderRadius: 10, padding: 10, background: GOLD_FAINT }}>
                   {/* PM-1 · origem do item: catálogo (verde) × avulso/digitado à mão (âmbar) */}
                   {(it.servico_id || it.descricao.trim() || it.tipo_servico.trim()) && (
                     <div style={{ marginBottom: 6 }}>
@@ -1190,8 +1192,8 @@ export default function PropostasPage() {
               return (
                 <div onClick={() => setCatOpen(false)} style={{ position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-estrutura) 50%, transparent)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
                   <div onClick={(e) => e.stopPropagation()} style={{ background: 'var(--ps-superficie)', borderRadius: 12, width: '100%', maxWidth: 520, maxHeight: '85vh', display: 'flex', flexDirection: 'column', boxShadow: 'var(--ps-sombra)' }}>
-                    <div style={{ padding: '14px 16px', borderBottom: `1px solid ${BORDA}` }}>
-                      <div style={{ fontWeight: 700, color: ESPRESSO, marginBottom: 8 }}>Adicionar do catálogo</div>
+                    <div data-ajuda="pm.propostas.itens" style={{ padding: '14px 16px', borderBottom: `1px solid ${BORDA}` }}>
+                      <div style={{ fontWeight: 700, color: ESPRESSO, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 4 }}>Adicionar do catálogo<AjudaCampo chave="pm.propostas.itens" /></div>
                       <input autoFocus value={catBusca} onChange={(e) => setCatBusca(e.target.value)} placeholder="Buscar serviço…" style={inp} />
                     </div>
                     <div style={{ overflowY: 'auto', padding: '8px 12px', flex: 1 }}>
@@ -1204,7 +1206,7 @@ export default function PropostasPage() {
                             {its.map((s) => {
                               const ja = jaIds.has(s.id); const sel = catSel.has(s.id)
                               return (
-                                <label key={s.id} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', padding: '6px 4px', opacity: ja ? 0.55 : 1, cursor: ja ? 'default' : 'pointer' }}>
+                                <label key={s.id} data-ajuda="pm.propostas.itens" style={{ display: 'flex', gap: 8, alignItems: 'flex-start', padding: '6px 4px', opacity: ja ? 0.55 : 1, cursor: ja ? 'default' : 'pointer' }}>
                                   <input type="checkbox" disabled={ja} checked={ja || sel} onChange={() => setCatSel((prev) => { const n = new Set(prev); if (n.has(s.id)) n.delete(s.id); else n.add(s.id); return n })} />
                                   <div style={{ minWidth: 0 }}>
                                     <div style={{ fontSize: 'var(--ps-fs-xs)', color: ESPRESSO }}>{s.nome}{ja && <span style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs)' }}> · já adicionado</span>}</div>

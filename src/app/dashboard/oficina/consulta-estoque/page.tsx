@@ -85,7 +85,7 @@ export default function ConsultaEstoquePage() {
 
   const inp: CSSProperties = { minHeight: 40, padding: '8px 10px', border: `1px solid ${LINE}`, borderRadius: 8, fontSize: 13, color: ESP, background: '#fff' }
   const lbl: CSSProperties = { display: 'flex', alignItems: 'center', fontSize: 11, color: ESP60, fontWeight: 600, marginBottom: 4 }
-  const th: CSSProperties = { textAlign: 'left', fontSize: 10.5, color: ESP60, fontWeight: 700, padding: '6px 8px', whiteSpace: 'nowrap' }
+  const th: CSSProperties = { textAlign: 'left', fontSize: 11, color: ESP60, fontWeight: 700, padding: '6px 8px', whiteSpace: 'nowrap' }
   const td: CSSProperties = { fontSize: 12.5, color: ESP, padding: '6px 8px', borderTop: `1px solid ${LINE}55`, whiteSpace: 'nowrap' }
 
   return (
@@ -141,11 +141,17 @@ export default function ConsultaEstoquePage() {
             <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 760 }}>
               <thead>
                 <tr style={{ background: '#FBF7F0' }}>
-                  <th style={th}>Código</th><th style={th}>Nome</th><th style={th}>Marca</th><th style={th}>Un.</th><th style={th}>Categoria</th><th style={th}>Local</th>
+                  <th style={th}><span style={{ display: 'inline-flex', alignItems: 'center' }}>Código<AjudaCampo chave="oficina.estoque.codigo" rota="/dashboard/oficina/consulta-estoque" /></span></th>
+                  <th style={th}><span style={{ display: 'inline-flex', alignItems: 'center' }}>Nome<AjudaCampo chave="oficina.estoque.nome" rota="/dashboard/oficina/consulta-estoque" /></span></th>
+                  <th style={th}><span style={{ display: 'inline-flex', alignItems: 'center' }}>Marca<AjudaCampo chave="oficina.estoque.marca" rota="/dashboard/oficina/consulta-estoque" /></span></th>
+                  <th style={th}><span style={{ display: 'inline-flex', alignItems: 'center' }}>Un.<AjudaCampo chave="oficina.estoque.unidade" rota="/dashboard/oficina/consulta-estoque" /></span></th>
+                  <th style={th}><span style={{ display: 'inline-flex', alignItems: 'center' }}>Categoria<AjudaCampo chave="oficina.estoque.categoria" rota="/dashboard/oficina/consulta-estoque" /></span></th>
+                  <th style={th}><span style={{ display: 'inline-flex', alignItems: 'center' }}>Local<AjudaCampo chave="oficina.estoque.local" rota="/dashboard/oficina/consulta-estoque" /></span></th>
                   <th style={th}><span style={{ display: 'inline-flex', alignItems: 'center' }}>Saldo<AjudaCampo chave="oficina.estoque.saldo" rota="/dashboard/oficina/consulta-estoque" /></span></th>
-                  <th style={th}>Mín.</th><th style={th}>Situação</th>
+                  <th style={th}><span style={{ display: 'inline-flex', alignItems: 'center' }}>Mín.<AjudaCampo chave="oficina.estoque.minimo" rota="/dashboard/oficina/consulta-estoque" /></span></th>
+                  <th style={th}><span style={{ display: 'inline-flex', alignItems: 'center' }}>Situação<AjudaCampo chave="oficina.estoque.situacao" rota="/dashboard/oficina/consulta-estoque" /></span></th>
                   <th style={th}><span style={{ display: 'inline-flex', alignItems: 'center' }}>Venda<AjudaCampo chave="oficina.estoque.venda" rota="/dashboard/oficina/consulta-estoque" /></span></th>
-                  {podeCusto && <><th style={th}><span style={{ display: 'inline-flex', alignItems: 'center' }}>Custo<AjudaCampo chave="oficina.estoque.custo" rota="/dashboard/oficina/consulta-estoque" /></span></th><th style={th}>Margem</th></>}
+                  {podeCusto && <><th style={th}><span style={{ display: 'inline-flex', alignItems: 'center' }}>Custo<AjudaCampo chave="oficina.estoque.custo" rota="/dashboard/oficina/consulta-estoque" /></span></th><th style={th}><span style={{ display: 'inline-flex', alignItems: 'center' }}>Margem<AjudaCampo chave="oficina.estoque.margem" rota="/dashboard/oficina/consulta-estoque" /></span></th></>}
                 </tr>
               </thead>
               <tbody>
@@ -160,7 +166,7 @@ export default function ConsultaEstoquePage() {
                       <td style={td}>{i.marca ?? '—'}</td><td style={td}>{i.unidade ?? '—'}</td><td style={td}>{i.categoria ?? '—'}</td><td style={td}>{i.localizacao ?? '—'}</td>
                       <td style={{ ...td, textAlign: 'right' }}>{num(i.estoque_atual)}</td>
                       <td style={{ ...td, textAlign: 'right', color: ESP60 }}>{num(i.estoque_minimo)}</td>
-                      <td style={td}><span style={{ fontSize: 10.5, fontWeight: 700, color: sit.c, background: sit.bg, borderRadius: 999, padding: '2px 8px' }}>{i.status_estoque ?? '—'}</span></td>
+                      <td style={td}><span style={{ fontSize: 11, fontWeight: 700, color: sit.c, background: sit.bg, borderRadius: 999, padding: '2px 8px' }}>{i.status_estoque ?? '—'}</span></td>
                       <td style={{ ...td, textAlign: 'right', fontWeight: 600 }}>{brl(i.preco_venda)}</td>
                       {podeCusto && <><td style={{ ...td, textAlign: 'right' }}>{brl(i.preco_custo_medio ?? i.preco_custo)}</td><td style={{ ...td, textAlign: 'right' }}>{i.margem_pct != null ? `${i.margem_pct}%` : '—'}</td></>}
                     </tr>

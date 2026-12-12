@@ -9,7 +9,7 @@ import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { authFetch } from '@/lib/authFetch'
-import { textoObsDevolucaoCompra, type NotaOrigem } from '@/lib/fiscal/obsDevolucaoTexto'
+import { combinarObsDevolucao, type NotaOrigem } from '@/lib/fiscal/obsDevolucaoTexto'
 import { baixarUrlComNome } from '@/lib/download/baixarArquivo'
 import { nomeArquivoNota } from '@/lib/download/nomeArquivo'
 import { baixarEspelhoNFePdf, type EspelhoNota } from '@/lib/fiscal/espelhoPdf'
@@ -42,6 +42,20 @@ interface ItemDevol {
   icmsAliquota?: number   // aliquota do ICMS (%)
 }
 
+// Bloco emitente devolvido por fn_nfe_devolucao_tributos: dados da nota de compra para resolver o destinatário.
+interface EmitenteNota {
+  cnpj?: string | null
+  razao?: string | null
+  ie?: string | null
+  uf?: string | null
+  numero?: string | null
+  serie?: string | null
+  data_emissao?: string | null
+  chave?: string | null
+  fornecedor_id_nota?: string | null
+  fornecedor_id_match?: string | null
+}
+
 function resolveCompanyId(): string | null {
   if (typeof window === 'undefined') return null
   const sel = localStorage.getItem('ps_empresa_sel')
@@ -67,6 +81,10 @@ export default function DevolucaoCompraClient() {
   const [fornecedorId, setFornecedorId] = useState('')
   const [chaveCompra, setChaveCompra] = useState('')
   const [natureza, setNatureza] = useState('Devolução de compra')
+  // Texto livre do operador p/ as Informações Complementares (vai na DANFE, junto com a referência à nota de origem).
+  const [obsUsuario, setObsUsuario] = useState('')
+  // Emitente da nota de compra (resolve o destinatário quando a nota de entrada não tem fornecedor cadastrado).
+  const [emitenteNota, setEmitenteNota] = useState<EmitenteNota | null>(null)
   const [itens, setItens] = useState<ItemDevol[]>([])
   const [produtoBusca, setProdutoBusca] = useState('')
   // devolucao-icms-espelho: CSOSN da devolucao (default da config da empresa, editavel) e o mapa de
@@ -137,19 +155,24 @@ export default function DevolucaoCompraClient() {
   // e monta o mapa por produto (base/aliquota do ICMS) para pre-preencher os itens.
   const chaveDig = chaveCompra.replace(/\D/g, '')
   useEffect(() => {
-    if (!companyId || chaveDig.length !== 44) { setTributosMap({}); return }
+    if (!companyId || chaveDig.length !== 44) { setTributosMap({}); setEmitenteNota(null); return }
     let alive = true
     void supabase.rpc('fn_nfe_devolucao_tributos', { p_company_id: companyId, p_chave: chaveDig })
       .then(({ data }) => {
         if (!alive) return
-        const r = data as { ok?: boolean; itens?: Array<{ produto_id: string | null; codigo_produto: string | null; icms?: { base?: number; aliquota?: number } | null }> } | null
-        if (!r?.ok) { setTributosMap({}); return }
+        const r = data as { ok?: boolean; emitente?: EmitenteNota | null; itens?: Array<{ produto_id: string | null; codigo_produto: string | null; icms?: { base?: number; aliquota?: number } | null }> } | null
+        if (!r?.ok) { setTributosMap({}); setEmitenteNota(null); return }
         const m: Record<string, { base?: number; aliquota?: number }> = {}
         for (const it of r.itens ?? []) {
           const icms = it.icms ?? undefined
           if (it.produto_id) m[it.produto_id] = { base: icms?.base ?? undefined, aliquota: icms?.aliquota ?? undefined }
         }
         setTributosMap(m)
+        // Destinatário pelo emitente da nota: quando a nota de entrada não trouxe fornecedor_id, e existe um
+        // fornecedor cadastrado de mesmo CNPJ, vincula a ele (sem sobrescrever uma escolha já feita na tela).
+        const emit = r.emitente ?? null
+        setEmitenteNota(emit)
+        if (emit?.fornecedor_id_match) setFornecedorId((prev) => prev || String(emit.fornecedor_id_match))
       })
     return () => { alive = false }
   }, [companyId, chaveDig])
@@ -283,14 +306,21 @@ export default function DevolucaoCompraClient() {
   // base total do ICMS informada nos itens (para o operador ver se BATE com o total)
   const baseIcmsTotal = Number(itens.reduce((s, it) => s + (it.icmsBase != null ? Number(it.icmsBase) : 0), 0).toFixed(2))
   const chaveLimpa = chaveCompra.replace(/\D/g, '')
-  const podeEnviar = !!companyId && !!fornecedorId && chaveLimpa.length === 44 && itens.length > 0 && !enviando
+  // Destinatário: um fornecedor escolhido OU os dados do emitente da nota (quando não há fornecedor cadastrado).
+  const temDestinatario = !!fornecedorId || !!(emitenteNota?.cnpj)
+  const podeEnviar = !!companyId && temDestinatario && chaveLimpa.length === 44 && itens.length > 0 && !enviando
+  // Prévia FINAL do que vai nas Informações Complementares (texto do operador + referência à nota de origem).
+  const obsPreview = chaveLimpa.length === 44 ? combinarObsDevolucao(obsUsuario, chaveLimpa, notaOrigem) : ''
 
   // Corpo compartilhado entre EMITIR e a PRÉVIA/ESPELHO: os dois montam a MESMA nota; o espelho só
   // acrescenta apenasPrevia=true (o servidor monta e devolve o resumo sem transmitir nem numerar).
   function corpoDevolucao() {
     return {
       companyId,
-      fornecedorId,
+      // Opcional: sem fornecedor, o servidor resolve o destinatário pelo emitente da nota (CNPJ/razão/IE/UF).
+      fornecedorId: fornecedorId || undefined,
+      // Texto livre do operador p/ as Informações Complementares (o servidor acrescenta a referência à origem).
+      observacoesUsuario: obsUsuario.trim() || undefined,
       chaveCompra: chaveLimpa,
       naturezaOperacao: natureza,
       csosnIcms: csosnDevol.trim() || '900',
@@ -472,6 +502,7 @@ export default function DevolucaoCompraClient() {
   function resetar() {
     setFornecedorId(''); setChaveCompra(''); setNatureza('Devolução de compra')
     setItens([]); setProdutoBusca(''); setErro(null); setSucesso(null); setPrefillMsg(null)
+    setObsUsuario(''); setEmitenteNota(null)
   }
 
   if (erroEmpresa) {
@@ -554,6 +585,23 @@ export default function DevolucaoCompraClient() {
                 </option>
               ))}
             </select>
+            {/* Destinatário pelo emitente da nota: quando a nota de entrada não está vinculada a um fornecedor
+                cadastrado, a devolução usa os dados do emitente da própria nota. Se já há fornecedor (escolhido ou
+                casado por CNPJ), este aviso não aparece. */}
+            {!fornecedorId && emitenteNota?.cnpj && (
+              <div className="mt-2 text-[11px] text-[#2C5AA0] bg-[#EAF1FB] border border-[#2C5AA0]/30 rounded-lg px-3 py-2 flex items-start gap-1.5">
+                <AlertCircle size={13} className="flex-shrink-0 mt-0.5" />
+                <span data-testid="nfe-devol-destinatario-emitente">
+                  Sem fornecedor cadastrado para esta nota. A devolução vai para o <strong>emitente da nota</strong>:{' '}
+                  <strong>{emitenteNota.razao ?? '—'}</strong>
+                  {emitenteNota.cnpj ? ` · CNPJ ${emitenteNota.cnpj}` : ''}
+                  {emitenteNota.ie ? ` · IE ${emitenteNota.ie}` : ''}
+                  {emitenteNota.uf ? ` · ${emitenteNota.uf}` : ''}. Nenhum cadastro é criado automaticamente — você
+                  pode escolher um fornecedor acima se preferir.
+                </span>
+                <AjudaCampo chave="fiscal.nfe.devolucao.destinatario_emitente" />
+              </div>
+            )}
           </div>
 
           <div>
@@ -682,10 +730,31 @@ export default function DevolucaoCompraClient() {
                 {chaveLimpa.length}/44
               </span>
             </div>
+          </div>
+
+          {/* Informações complementares: texto livre do operador. O que você escreve é preservado; a referência à
+              nota de origem (número/série/data/chave) é acrescentada automaticamente, sem repetir. */}
+          <div className="sm:col-span-2">
+            <label className="block text-[11px] text-[#3D2314]/70">
+              <span className="mb-1 flex items-center gap-1.5">
+                Informações complementares (observações)
+                <AjudaCampo chave="fiscal.nfe.devolucao.observacoes" />
+              </span>
+              <textarea
+                value={obsUsuario}
+                onChange={(e) => setObsUsuario(e.target.value)}
+                data-testid="nfe-devol-obs-usuario"
+                rows={2}
+                maxLength={5000}
+                placeholder="Opcional. Ex.: motivo da devolução. A referência à nota de origem é adicionada sozinha."
+                className="w-full mt-1 px-3 py-2 text-[13px] text-[#3D2314] border border-[#3D2314]/20 rounded-lg focus:outline-none focus:border-[#C8941A] resize-y"
+              />
+            </label>
             {chaveLimpa.length === 44 && (
               <div className="mt-2 text-[11.5px] text-[#3D2314]/80 bg-[#FAF7F2] border border-[#3D2314]/10 rounded-lg px-3 py-2">
                 <span className="font-semibold text-[#3D2314]">Vai nas observações da nota: </span>
-                <span data-testid="nfe-devol-obs">{textoObsDevolucaoCompra(chaveLimpa, notaOrigem)}</span>
+                <span data-testid="nfe-devol-obs">{obsPreview}</span>
+                <span className="block text-[10px] text-[#3D2314]/50 mt-1">Os avisos fiscais obrigatórios (ex.: Simples Nacional) são acrescentados automaticamente ao emitir.</span>
               </div>
             )}
           </div>

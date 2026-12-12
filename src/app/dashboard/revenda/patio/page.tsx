@@ -652,11 +652,11 @@ function NovoVeiculo({ companyId, onClose, onSaved, onErro }: { companyId: strin
       <div onClick={(e) => e.stopPropagation()} style={{ background: C.white, borderRadius: 12, padding: 18, width: 'min(520px,100%)' }}>
         <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 10 }}>Novo veículo</div>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-          <Rot t="Chassi (obrigatório)" full><input value={f.chassi} onChange={(e) => setF({ ...f, chassi: e.target.value })} placeholder="9BW…" style={inpW} /></Rot>
-          <Rot t="Placa"><input value={f.placa} onChange={(e) => setF({ ...f, placa: e.target.value })} placeholder="opcional — carro sem placa existe" style={inpW} /></Rot>
+          <Rot t="Chassi (obrigatório)" full><span style={{ display: 'flex', alignItems: 'center' }}><input value={f.chassi} onChange={(e) => setF({ ...f, chassi: e.target.value })} placeholder="9BW…" style={inpW} /><AjudaCampo chave="revenda.patio.novo.chassi" rota={ROTA} /></span></Rot>
+          <Rot t="Placa"><span style={{ display: 'flex', alignItems: 'center' }}><input value={f.placa} onChange={(e) => setF({ ...f, placa: e.target.value })} placeholder="opcional — carro sem placa existe" style={inpW} /><AjudaCampo chave="revenda.patio.novo.placa" rota={ROTA} /></span></Rot>
           <Rot t="Marca"><input value={f.marca} onChange={(e) => setF({ ...f, marca: e.target.value })} placeholder="ex.: Chevrolet" style={inpW} /></Rot>
           <Rot t="Modelo"><input value={f.modelo} onChange={(e) => setF({ ...f, modelo: e.target.value })} placeholder="ex.: Onix, L200, CB 500" style={inpW} /></Rot>
-          <Rot t="Ano modelo"><input value={f.ano_modelo} onChange={(e) => setF({ ...f, ano_modelo: e.target.value })} inputMode="numeric" placeholder="ex.: 2021" style={inpW} /></Rot>
+          <Rot t="Ano modelo"><span style={{ display: 'flex', alignItems: 'center' }}><input value={f.ano_modelo} onChange={(e) => setF({ ...f, ano_modelo: e.target.value })} inputMode="numeric" placeholder="ex.: 2021" style={inpW} /><AjudaCampo chave="revenda.patio.novo.ano_modelo" rota={ROTA} /></span></Rot>
           {modeloPareceAno && (
             <div style={{ gridColumn: '1 / -1', background: C.amberBg, color: '#8A4B08', borderRadius: 7, padding: '6px 10px', fontSize: 12 }}>
               &ldquo;{f.modelo}&rdquo; parece o ano. Em <b>Modelo</b> vai o nome (ex.: Onix); o ano vai em <b>Ano modelo</b>.

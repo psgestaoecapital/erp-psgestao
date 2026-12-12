@@ -458,8 +458,10 @@ estado_main() {
 # commit do ÚLTIMO run do deploy. Quando a main AVANÇA (outras PRs entram por cima) enquanto o deploy fica vermelho, o
 # commit do último run já não tem mais a migration que quebrou — ela foi trazida por um commit ANTERIOR do streak. Aí o
 # conserto autorizado+verde nunca entrava (tratado como "migration esperando a main") e TRAVAVA toda a fila de migrations.
-# Agora varremos os commits de TODOS os runs de deploy VERMELHOS desde o último VERDE (o streak) e exigimos que cada
-# arquivo modificado tenha sido trazido por um deles — alvo igualmente estreito, mas imune ao avanço da main.
+# Agora varremos os commits de TODOS os runs de deploy VERMELHOS (FAILURE ou CANCELADO) desde o último VERDE (o streak)
+# e exigimos que cada arquivo modificado tenha sido trazido por um deles — alvo igualmente estreito, mas imune ao avanço
+# da main. CANCELADO entra no streak (conserto-esteira 11/12): um commit cujo run de deploy foi cancelado pela
+# concorrência também deixou a migration não aplicada, então o arquivo que ele trouxe é parte legítima da quebra.
 corrige_deploy_vermelho() {
   local n=$1 r st conc hsha mods quebrados rid status filename prev changes alvo
   r=$(api_rodada "repos/$REPO/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.status) \(.conclusion) \(.head_sha)"')
@@ -479,11 +481,18 @@ corrige_deploy_vermelho() {
       *) echo 0; return ;;
     esac
   done <<< "$mods"
-  # SHAs dos runs de deploy FAILURE desde o último SUCCESS (para no 1º verde; ignora cancelados — não são vermelhos).
+  # SHAs dos runs de deploy FAILURE **ou CANCELADO** desde o último SUCCESS (para no 1º verde).
+  # CANCELADO conta (conserto-esteira 11/12, incidente deploy vermelho desde 12:32Z / conserto #8660): o commit que
+  # TROUXE a migration que quebrou o deploy pode ter tido o run de deploy CANCELADO pela concorrência (não FAILURE) —
+  # ex.: ehs_m14 (20261211195245) veio do run cancelado 5e001e14. Sem incluir os cancelados, o arquivo de origem não
+  # entrava no streak, corrige_deploy devolvia 0 e o conserto de renumeração (verde+autorizado) ficava preso para
+  # sempre em "migration esperando a main" — a fila nunca o publicava (deadlock). per_page sobe de 15 → 100: com a main
+  # avançando sob deploy vermelho (cada push sem migration gera um run que falha nas mesmas colisões), o streak passa de
+  # 15 runs e o commit de origem cai fora da janela; o awk para no 1º SUCCESS, então só varre o streak de fato.
   quebrados=$(
-    for rid in $(api "repos/$REPO/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=15" \
+    for rid in $(api "repos/$REPO/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=100" \
                    --jq '.workflow_runs[] | select(.status=="completed") | "\(.conclusion) \(.head_sha)"' \
-                 | awk '$1=="success"{exit} $1=="failure"{print $2}'); do
+                 | awk '$1=="success"{exit} $1=="failure" || $1=="cancelled"{print $2}'); do
       api "repos/$REPO/commits/$rid" --jq '.files[].filename'
     done | sort -u
   )
@@ -1183,7 +1192,12 @@ fila=$(while read -r linha; do
 # (crítica-solo, patch-id, versão única); NÃO libera via rápida nem lote aditivo. "Regra de prioridade sem código na fila
 # = regra que não existe" (lição da esteira). Desligar: FILA_RD107=0.
 FILA_RD107=${FILA_RD107:-1}
-_rd107=''; [ "$FILA_RD107" = 1 ] && for rn in $fila; do jq -e --argjson rn "$rn" 'select(.number==$rn) | ((.title // "") + " " + (.body // "")) | test("RD-?107|RADAR"; "i")' "$TMPF/lista" >/dev/null 2>&1 && _rd107="$_rd107 $rn"; done
+# CEO 11/12 18:56 ("a prioridade máxima é atender às legislações vigentes; termine a parte de legislação primeiro"):
+# além de RD-107/RADAR no título/corpo, conta como legislação o TÍTULO com norma/obrigação legal (a mesma família do
+# "nunca sai cedo": NR-, eSocial, NF-e/NFS-e/NFC-e, SPED, Reforma, RTC/IBS/CBS, NT 20xx, Decreto, Portaria, SINIEF,
+# Ajuste, RENAVE, PGDAS, CONTRAN, LGPD, EC nnn). PR de legislação parada há horas atrás de PR comum foi o que travou
+# as NR-1 #8584/#8593 (autorizadas às 10:36, ainda na fila às 18:56).
+_rd107=''; [ "$FILA_RD107" = 1 ] && for rn in $fila; do jq -e --argjson rn "$rn" 'select(.number==$rn) | (((.title // "") + " " + (.body // "")) | test("RD-?107|RADAR"; "i")) or ((.title // "") | test("\\bNR-?[0-9]|e-?Social|NF-?e|NFS-?e|NFC-?e|SPED|Reforma|\\bRTC\\b|\\bIBS\\b|\\bCBS\\b|\\bNT 20[0-9][0-9]|Decreto|Portaria|SINIEF|\\bAjuste\\b|RENAVE|PGDAS|CONTRAN|LGPD|\\bEC [0-9]"; "i"))' "$TMPF/lista" >/dev/null 2>&1 && _rd107="$_rd107 $rn"; done
 # CHAMADOS DA AGÊNCIA PILOTO P&M NA FRENTE (CEO 10/12 06:47): #8280 (#14617), #8284 (#14616/#14618), #8286 (#14613), #8281 (#14622).
 FILA_FRENTE=${FILA_FRENTE:-'8280 8284 8286 8281 6453 7421 7497 7535 7537 7538 7542'}
 _frente=''; for f in $FILA_FRENTE; do grep -qw "$f" <<< "$fila" && ! grep -qw "$f" <<< "$_rd107" && _frente="$_frente $f"; done

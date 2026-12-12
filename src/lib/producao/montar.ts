@@ -20,7 +20,7 @@ export type CustoOrigem = {
   estrutura_id: string; origem_produto_id: string; codigo: string; nome: string; rendimento_pct: number | null; rendimento_fonte: string | null
   divisao: 'peso' | 'pecas'; kg_peca_origem: number | null; kg_peca_origem_fonte: string | null; kg_saida_origem: number | null
   soma_rendimento_pct: number; cortes_da_origem: number; fator_comum: number | null
-  custo_comum_origem_peca: number; custo_comum_peca: number | null; custo_proprio_peca: number; custo_mo_peca: number | null; mo_rs_kg: number | null
+  custo_comum_origem_peca: number; custo_comum_peca: number | null; custo_comum_nao_alocado_peca: number | null; custo_proprio_peca: number; custo_mo_peca: number | null; mo_rs_kg: number | null
   passos: PassoCusto[]; pendencias: string[]
 }
 export type Montagem = {
@@ -87,6 +87,7 @@ export const PENDENCIA_TEXTO: Record<string, string> = {
   sem_kg_peca: 'Falta o kg por peça do produto: informe o peso aproximado no cadastro.',
   sem_custo_mp: 'Falta o custo da matéria-prima: informe o R$/kg da origem.',
   sem_utilidades: 'Utilidades sem dado: cadastre energia, frio e água em Utilidades para completar o custo.',
+  comuns_nao_alocados: 'O que falta: cadastrar os outros cortes desta origem (ex.: a bola toda). Enquanto só alguns cortes estão cadastrados, parte dos passos comuns fica "não distribuída" — ela não entra no custo deste corte.',
 }
 
 // Custo do produto (P3): a cascata por origem

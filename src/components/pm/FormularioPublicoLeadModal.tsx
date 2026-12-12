@@ -285,10 +285,11 @@ export default function FormularioPublicoLeadModal({
                 return (
                   <div key={c.k} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, border: `1px solid ${BORDA}`, borderRadius: 8, padding: '7px 10px' }}>
                     <span style={{ flex: '1 1 140px', color: ESPRESSO, fontSize: 'var(--ps-fs-sm, 14px)' }}>{c.rot}</span>
-                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: TEXTM, fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer' }}>
+                    {/* RD-95: o "?" de "Campos do formulário" (pm.leads.form_publico_campos, acima) cobre estes toggles; data-ajuda marca o grupo para a régua. */}
+                    <label data-ajuda="pm.leads.form_publico_campos" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: TEXTM, fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer' }}>
                       <input type="checkbox" checked={mostrar} onChange={(e) => setCfg({ ...cfg, [c.mo]: e.target.checked })} data-testid={`form-publico-cfg-mostrar-${c.k}`} /> Mostrar
                     </label>
-                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: mostrar ? TEXTM : BORDA, fontSize: 'var(--ps-fs-xs, 12px)', cursor: mostrar ? 'pointer' : 'default' }}>
+                    <label data-ajuda="pm.leads.form_publico_campos" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: mostrar ? TEXTM : BORDA, fontSize: 'var(--ps-fs-xs, 12px)', cursor: mostrar ? 'pointer' : 'default' }}>
                       <input type="checkbox" checked={obrig} disabled={!mostrar} onChange={(e) => setCfg({ ...cfg, [c.ob]: e.target.checked })} data-testid={`form-publico-cfg-obrig-${c.k}`} /> Obrigatório
                     </label>
                   </div>

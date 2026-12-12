@@ -272,7 +272,7 @@ export default function SipatPage() {
                         {s.local_evento && <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>{s.local_evento}</div>}
                       </Td>
                       <Td>
-                        <span style={{ display: 'inline-block', padding: '2px 8px', borderRadius: 4, fontSize: 10, fontWeight: 700, backgroundColor: cor + '22', color: cor }}>{rotuloStatus(s.status)}</span>
+                        <span style={{ display: 'inline-block', padding: '2px 8px', borderRadius: 4, fontSize: 11, fontWeight: 700, backgroundColor: cor + '22', color: cor }}>{rotuloStatus(s.status)}</span>
                       </Td>
                       <Td>
                         <span style={{ fontWeight: 600 }}>{part.texto}</span>

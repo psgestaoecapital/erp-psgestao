@@ -89,7 +89,11 @@ test.describe('Custos do posto — fatia F3 @pos-migration', () => {
 
     // o histórico mostra a vigência e o custo por hora é calculado na tela
     await expect(page.getByText('Histórico de custos deste posto')).toBeVisible()
-    await expect(page.getByText(/\/h/)).toBeVisible()
+    // o custo por hora (texto que termina em "/h") aparece na tela. A planta DEMO Indústria tem vários
+    // postos COM custo informado (a tabela "Visão da empresa" renderiza "R$ x/h" por posto, além do card
+    // de detalhe do posto selecionado), então `getByText(/\/h/)` resolve para VÁRIOS elementos e o modo
+    // estrito do Playwright falha. Basta provar que pelo menos um custo/hora é exibido (`.first()`).
+    await expect(page.getByText(/\/h/).first()).toBeVisible()
 
     // excluir o lançamento (RD-98 p4): a exclusão confirma num modal do kit (RD-106, sem window.confirm),
     // então depois do botão da linha é preciso confirmar no modal

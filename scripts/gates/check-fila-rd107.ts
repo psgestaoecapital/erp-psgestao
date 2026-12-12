@@ -39,6 +39,14 @@ else comFilaSimulada((rodar) => {
   x = rodar([{ n: 1, ...comum }, { n: 2, titulo: 'PR 2', corpo: 'Norma: Decreto 13.194/2026 · RD-107', ...comum }])
   ok(merges(x.escritas)[0] === 2, 'RD-107 detectado no corpo também reordena')
 
+  // 3b) CEO 11/12: norma no TÍTULO (sem RD-107/RADAR) também vai na frente — NR-, eSocial, NT 20xx, Decreto…
+  x = rodar([{ n: 1, ...comum }, { n: 2, titulo: 'feat(ehs/matriz · PGR · NR-1): plano de ação', ...comum }])
+  ok(merges(x.escritas)[0] === 2, 'norma no título (NR-1) vai na frente de uma PR comum que entrou antes')
+  x = rodar([{ n: 1, ...comum }, { n: 2, titulo: 'feat(fiscal · RTC NT 2026.005): gTribSN', ...comum }])
+  ok(merges(x.escritas)[0] === 2, 'norma no título (RTC NT 2026.005) vai na frente')
+  x = rodar([{ n: 2, ...comum }, { n: 3, titulo: 'feat(crm): botão novo no quadro', ...comum }])
+  ok(merges(x.escritas)[0] === 2, 'título sem norma não fura a fila (ordem de entrada mantida)')
+
   // 4) SEM bypass: RD-107 + 'revisao-eng-chefe' SEM autorização NÃO publica (ao contrário do hub).
   x = rodar([{ n: 1, titulo: 'RADAR x', labels: ['fila-merge', 'revisao-eng-chefe'], aceitacao: 'success' }])
   ok(merges(x.escritas).length === 0, 'RD-107 NÃO dá via rápida: revisada sem autorização não publica')

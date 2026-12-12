@@ -250,9 +250,12 @@ export default function AreasPropriedadePage() {
                   {bls.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                 </select>
               </label>
-              <button onClick={() => void atribuirLoteBL()} disabled={busy || selec.size === 0} style={{ ...btnPri, opacity: selec.size === 0 ? 0.5 : 1 }}>
-                Atribuir linha aos {selec.size} selecionados
-              </button>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                <button onClick={() => void atribuirLoteBL()} disabled={busy || selec.size === 0} style={{ ...btnPri, opacity: selec.size === 0 ? 0.5 : 1 }}>
+                  Atribuir linha aos {selec.size} selecionados
+                </button>
+                <AjudaCampo chave="agro.areas.atribuir_linha_acao" />
+              </span>
               {selec.size > 0 && <button onClick={() => setSelec(new Set())} style={btnSec}>Limpar</button>}
             </div>
 
@@ -268,7 +271,7 @@ export default function AreasPropriedadePage() {
                       <AjudaCampo chave="agro.areas.selecionar" />
                     </span>
                   </th>
-                  <th style={th}>Nome</th><th style={th}>Uso</th><th style={{ ...th, textAlign: 'right' }}>ha</th><th style={th}>Linha</th><th style={th}>Posse</th><th style={{ ...th, textAlign: 'center' }}>Rateio</th><th style={th}></th>
+                  <th style={th}>Nome</th><th style={th}>Uso</th><th style={{ ...th, textAlign: 'right' }}>ha</th><th style={th}>Linha</th><th style={th}>Posse</th><th style={{ ...th, textAlign: 'center' }}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>Rateio <AjudaCampo chave="agro.areas.entra_rateio" /></span></th><th style={th}></th>
                 </tr></thead>
                 <tbody>
                   {areas.map((a) => (
@@ -322,7 +325,7 @@ export default function AreasPropriedadePage() {
           </div>
 
           <div style={{ ...card, marginTop: 16 }}>
-            <div style={{ fontWeight: 700, marginBottom: 6 }}>Rateio calculado</div>
+            <div style={{ fontWeight: 700, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 4 }}>Rateio calculado <AjudaCampo chave="agro.areas.rateio_calculado" /></div>
             <div style={{ fontSize: 11, color: ESP60, marginBottom: 10 }}>% é sempre calculado do driver. Read-only.</div>
             {base.length === 0 && (
               <div style={{ fontSize: 12, color: '#9A6A00', background: '#FBF3E0', padding: 8, borderRadius: 6 }}>

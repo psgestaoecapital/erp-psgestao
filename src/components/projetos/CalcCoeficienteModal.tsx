@@ -249,7 +249,7 @@ export function CalcCoeficienteModal({
               <div data-ajuda="projetos.catalogo.bom.metodo_coeficiente">
                 <label className="mb-1 block text-xs font-medium text-[#3D2314]/70">Pessoas na equipe</label>
                 <input className={inputCls} inputMode="numeric" value={pessoas} onChange={(e) => setPessoas(e.target.value)} aria-label="Pessoas na equipe" />
-                {equipePadrao && <p className="mt-1 text-[11px] text-[#3D2314]/50">Equipe padrão do serviço: {equipePadrao}</p>}
+                {equipePadrao && <p className="mt-1 text-xs text-[#3D2314]/50">Equipe padrão do serviço: {equipePadrao}</p>}
               </div>
             )}
             {faltaProd && (

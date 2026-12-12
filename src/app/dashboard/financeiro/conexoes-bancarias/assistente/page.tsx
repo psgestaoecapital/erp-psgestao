@@ -200,7 +200,7 @@ export default function AssistenteConexaoPage() {
                       {f.empresa} ✅
                     </button>
                   ))}
-                  <div style={{ fontSize: 10, color: ESP60 }}>Vem: scopes · ambiente · carteira · conta. 🔒 Nunca vem: certificado, senha, apikey.</div>
+                  <div style={{ fontSize: 11, color: ESP60 }}>Vem: scopes · ambiente · carteira · conta. 🔒 Nunca vem: certificado, senha, apikey.</div>
                 </div>
               )}
               {/* chamado #14 (Rodrigo/Bradesco): deixar EXPLÍCITO que estes campos são um MODELO (preview) do
@@ -218,7 +218,7 @@ export default function AssistenteConexaoPage() {
                     <div style={{ fontSize: 11, color: ESP60, display: 'inline-flex', alignItems: 'center', gap: 4 }}>{c.label}{c.secret ? ' 🔒' : ''}</div>
                     <AjudaCampo chave="conexoes.assistente.campo_modelo" />
                     <input disabled title="Campo apenas ilustrativo — preencha na tela Conectar" placeholder={c.exemplo ? `ex.: ${c.exemplo}` : c.tipo === 'arquivo' ? 'anexar .pfx (na tela Conectar)' : ''} style={{ width: '100%', padding: '7px 9px', border: `1px solid ${LINE}`, borderRadius: 6, fontSize: 12, background: '#faf8f4' }} />
-                    {c.helper && <small style={{ fontSize: 10, color: ESP60, display: 'block', marginTop: 2 }}>{c.helper}</small>}
+                    {c.helper && <small style={{ fontSize: 11, color: ESP60, display: 'block', marginTop: 2 }}>{c.helper}</small>}
                   </div>
                 ))}
               </div>
