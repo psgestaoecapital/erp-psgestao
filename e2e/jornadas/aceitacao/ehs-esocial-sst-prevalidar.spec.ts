@@ -3,7 +3,7 @@
 // (2) aponta o problema em linguagem simples quando falta um dado (CRM do médico).
 // @pos-migration: a função só existe após o deploy. DEMO SST (RD-69/LGPD).
 import { test, expect } from '../../support/fixtures'
-import { rpc, dbInsert, dbDelete, registrarJornada } from '../../support/api'
+import { rpc, dbInsert, dbDelete, dbPatch, registrarJornada } from '../../support/api'
 
 const DEMO_SST = 'b0700000-0000-4000-a000-000000000005'
 
@@ -53,7 +53,11 @@ test.describe('EHS · pré-validação do S-2220 @pos-migration', () => {
       expect(prob.como_corrigir.length).toBeGreaterThan(5)
     } finally {
       for (const id of asoIds) await dbDelete('ehs_aso', `id=eq.${id}`)
-      if (funcId) await dbDelete('compliance_funcionarios', `id=eq.${funcId}`)
+      // compliance_funcionarios tem a trava BEFORE DELETE trg_bloqueia_delete_fisico (RD-30) e NÃO tem deleted_at:
+      // o hard dbDelete SEMPRE lançava (limpeza nunca rodava) e o gate check-e2e-delete-fisico reprova. Neutraliza o
+      // trabalhador de teste por SOFT-UPDATE (ativo=false + nome marcado) — não dispara a trava e some das listas de
+      // ativos (RD-98). A linha fica na DEMO SST até o fn_demo_reset. Não usar dbDelete em tabela protegida.
+      if (funcId) await dbPatch('compliance_funcionarios', `id=eq.${funcId}`, { ativo: false, nome_completo: `E2E-leftover S2220 ${tag}` })
     }
   })
 })
