@@ -107,6 +107,11 @@ BEGIN
     'split_pendente_fase2', (v_soma < abs(v_mov.valor) - 0.05), 'match', v_match);
 END; $function$;
 
+-- Guarda check_fn_guards (regra revoke_anon): SECURITY DEFINER nunca exposta a anon/PUBLIC.
+-- Grants preservados conforme o banco vivo (authenticated, service_role; owner/postgres implícito).
+REVOKE ALL ON FUNCTION public.fn_conciliacao_vincular(uuid, text, uuid, numeric, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_conciliacao_vincular(uuid, text, uuid, numeric, uuid) TO authenticated, service_role;
+
 CREATE OR REPLACE FUNCTION public.fn_conciliacao_aplicar_match(p_movimento_id uuid, p_lancamento_tabela text, p_lancamento_id uuid, p_operador_id uuid, p_origem text DEFAULT 'manual'::text, p_motivo text DEFAULT NULL::text)
  RETURNS TABLE(movimento_id uuid, status_resultado text, mensagem text)
  LANGUAGE plpgsql
@@ -204,3 +209,7 @@ BEGIN
   END IF;
   RETURN QUERY SELECT p_movimento_id, 'conciliado', 'Match aplicado com score ' || v_score::text;
 END; $function$;
+
+-- Grants preservados conforme o banco vivo (authenticated, service_role; owner/postgres implícito).
+REVOKE ALL ON FUNCTION public.fn_conciliacao_aplicar_match(uuid, text, uuid, uuid, text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_conciliacao_aplicar_match(uuid, text, uuid, uuid, text, text) TO authenticated, service_role;
