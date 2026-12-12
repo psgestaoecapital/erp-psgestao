@@ -9,7 +9,10 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { CanvasAssinatura } from './CanvasAssinatura'
+
+const ROTA_AJUDA = '/dashboard/ehs/epi/ficha/[funcionario_id]'
 
 const C = {
   espresso: '#3D2314',
@@ -221,11 +224,11 @@ export function ModalEntregarEPI({ isOpen, onClose, onSuccess, funcionario, comp
         {/* PASSO 1: Selecao */}
         {passo === 1 && (
           <div>
-            <Field label="Funcionário (contexto)">
+            <Field label="Funcionário (contexto)" chave="ehs.epi.entregar_funcionario">
               <input value={`${funcionario.nome_completo}${funcionario.cpf ? ' · ' + funcionario.cpf : ''}`} readOnly style={{ ...inputStyle, opacity: 0.7, cursor: 'default' }} />
             </Field>
 
-            <Field label="EPI *">
+            <Field label="EPI *" chave="ehs.epi.entregar_epi">
               <select
                 value={catalogoId}
                 onChange={(e) => setCatalogoId(e.target.value)}
@@ -262,10 +265,10 @@ export function ModalEntregarEPI({ isOpen, onClose, onSuccess, funcionario, comp
               )}
             </Field>
 
-            <Field label="Tipo de movimento *">
+            <Field label="Tipo de movimento *" chave="ehs.epi.entregar_tipo">
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {TIPOS_MOVIMENTO.map((t) => (
-                  <label key={t.value} style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 13, color: C.ink }}>
+                  <label key={t.value} data-ajuda="ehs.epi.entregar_tipo" style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 13, color: C.ink }}>
                     <input type="radio" name="tipo" value={t.value} checked={tipoMovimento === t.value} onChange={() => setTipoMovimento(t.value)} />
                     {t.label}
                   </label>
@@ -274,10 +277,10 @@ export function ModalEntregarEPI({ isOpen, onClose, onSuccess, funcionario, comp
             </Field>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 12 }}>
-              <Field label="Quantidade *">
+              <Field label="Quantidade *" chave="ehs.epi.entregar_quantidade">
                 <input type="number" min={1} value={quantidade} onChange={(e) => setQuantidade(parseInt(e.target.value) || 1)} style={inputStyle} />
               </Field>
-              <Field label="Motivo (opcional)">
+              <Field label="Motivo (opcional)" chave="ehs.epi.entregar_motivo">
                 <input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex: novo membro, EPI quebrado..." style={inputStyle} />
               </Field>
             </div>
@@ -381,10 +384,13 @@ function BarraProgresso({ passoAtual }: { passoAtual: 1 | 2 | 3 }) {
   )
 }
 
-function Field({ label, children }: { label: string; children: any }) {
+function Field({ label, chave, children }: { label: string; chave?: string; children: any }) {
   return (
-    <div style={{ marginBottom: 14 }}>
-      <label style={labelStyle}>{label}</label>
+    <div style={{ marginBottom: 14 }} data-ajuda={chave}>
+      <label style={{ ...labelStyle, display: 'flex', alignItems: 'center' }}>
+        {label}
+        {chave ? <AjudaCampo chave={chave} rota={ROTA_AJUDA} /> : null}
+      </label>
       {children}
     </div>
   )
