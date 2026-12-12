@@ -103,12 +103,12 @@ function FichaCad({ diag, analisadoEm }: { diag: DiagCad; analisadoEm: string | 
               </li>
             ))}
           </ul>
-          {rest > 0 && <div className="text-[11px] mt-1" style={{ color: ESP60 }}>+ {rest} outras layers</div>}
+          {rest > 0 && <div className="text-[12px] mt-1" style={{ color: ESP60 }}>+ {rest} outras layers</div>}
         </div>
       )}
 
       {diag.view_escolhida?.name && (
-        <div className="text-[11px]" style={{ color: ESP60 }}>
+        <div className="text-[12px]" style={{ color: ESP60 }}>
           View escolhida: <b style={{ color: ESP }}>{diag.view_escolhida.name}</b>
           {diag.view_escolhida.role && <> · {diag.view_escolhida.role}</>}
         </div>
@@ -678,7 +678,7 @@ export default function TakeoffPage() {
   )
 
   const inp = 'w-full rounded-xl border border-[#E7DECF] bg-white p-2 text-sm text-[#3D2314]'
-  const btnAcao = 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold'
+  const btnAcao = 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[12px] font-semibold'
   const estiloAcao = { background: '#FFFFFF', color: ESP, border: `1px solid ${LINE}` }
   return (
     <div className="min-h-screen bg-[#FAF7F2] p-4 space-y-4 max-w-4xl mx-auto">
@@ -709,7 +709,7 @@ export default function TakeoffPage() {
             const corrente = i === atual
             return (
               <li key={e.chave} data-testid="takeoff-etapa" data-feita={e.feita ? '1' : '0'} aria-current={corrente ? 'step' : undefined}
-                className="rounded-lg px-2 py-1.5 text-[11px] leading-tight flex items-center gap-1.5"
+                className="rounded-lg px-2 py-1.5 text-[12px] leading-tight flex items-center gap-1.5"
                 style={{
                   background: e.feita ? '#EEF4E8' : corrente ? '#FBF4E4' : BG,
                   border: `1px solid ${e.feita ? GREEN : corrente ? GOLD : LINE}`,
@@ -729,7 +729,7 @@ export default function TakeoffPage() {
 
       <section className="rounded-2xl bg-white p-4 border border-[#E7DECF] space-y-2">
         {oportunidadeIdParam && (
-          <div className="text-[11px] rounded-lg px-3 py-1.5 mb-1" style={{ background: '#FBF4E4', border: `1px solid ${GOLD}`, color: '#7A5A0F' }}>
+          <div className="text-[12px] rounded-lg px-3 py-1.5 mb-1" style={{ background: '#FBF4E4', border: `1px solid ${GOLD}`, color: '#7A5A0F' }}>
             <Link2 size={12} className="inline mr-1" aria-hidden /> Este take-off veio de uma oportunidade: o orçamento criado será vinculado a ela.
           </div>
         )}
@@ -748,11 +748,11 @@ export default function TakeoffPage() {
         </select>
         </div>
         {!orcId && (
-          <p data-testid="takeoff-destino-aviso" className="text-[11px] rounded-lg px-3 py-1.5" style={{ background: '#FBF4E4', border: `1px solid ${GOLD}`, color: '#7A5A0F' }}>
+          <p data-testid="takeoff-destino-aviso" className="text-[12px] rounded-lg px-3 py-1.5" style={{ background: '#FBF4E4', border: `1px solid ${GOLD}`, color: '#7A5A0F' }}>
             Destino ainda não escolhido: a planta fica salva, mas os itens só entram em um orçamento depois que você escolher o destino acima (ou criar um novo a partir do take-off).
           </p>
         )}
-        <p data-testid="takeoff-orcamentos-contagem" className="text-[11px]" style={{ color: ESP60 }}>
+        <p data-testid="takeoff-orcamentos-contagem" className="text-[12px]" style={{ color: ESP60 }}>
           {orcamentos.length > 0
             ? <>{orcamentos.length} orçamento(s) em rascunho, enviado ou aprovado nesta empresa. </>
             : <>Nenhum orçamento em aberto nesta empresa. </>}
@@ -966,14 +966,14 @@ export default function TakeoffPage() {
                     className="w-full text-left p-3 pb-1 flex items-center gap-3 flex-wrap">
                     <span className="min-w-0 flex-1">
                       <span className="block text-sm truncate" style={{ color: ESP, fontWeight: aberta ? 600 : 400 }}>{p.nome}</span>
-                      <span className="block text-[11px]" style={{ color: ESP60 }}>
+                      <span className="block text-[12px]" style={{ color: ESP60 }}>
                         {new Date(p.created_at).toLocaleDateString('pt-BR')} · {(p.arquivo_tipo ?? '').toUpperCase() || 'arquivo'} · {p.contagem.total} ambiente(s)
                       </span>
-                      <span data-testid="takeoff-planta-progresso" className="block text-[11px] mt-0.5" style={{ color: ESP }}>
+                      <span data-testid="takeoff-planta-progresso" className="block text-[12px] mt-0.5" style={{ color: ESP }}>
                         Etapa {prog.atual} de {prog.total}: {prog.rotulo} <AjudaCampo chave="projetos.takeoff.planta_progresso" rota={ROTA} />
                       </span>
                     </span>
-                    <span data-testid="takeoff-planta-situacao" className="text-[11px] px-2 py-0.5 rounded-full font-semibold shrink-0"
+                    <span data-testid="takeoff-planta-situacao" className="text-[12px] px-2 py-0.5 rounded-full font-semibold shrink-0"
                       style={{ color: cor, border: `1px solid ${cor}` }}>{sit.rotulo}</span>
                   </button>
                   <div data-testid="takeoff-planta-acoes" className="px-3 pb-3 flex flex-wrap items-center gap-1.5">
@@ -1050,13 +1050,13 @@ function AmbienteManualModal({
   const perimCalc = larguraN != null && comprimentoN != null ? (2 * (larguraN + comprimentoN)) : null
 
   const inp = 'w-full rounded-xl border border-[#E7DECF] bg-white p-2 text-sm text-[#3D2314]'
-  const lbl = 'block text-[11px] font-medium mb-1'
+  const lbl = 'block text-[12px] font-medium mb-1'
 
   return (
     <div onClick={onFechar} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
       <div onClick={(e) => e.stopPropagation()} className="bg-[#FAF7F2] rounded-2xl border border-[#E7DECF] w-full max-w-md p-5" style={{ boxShadow: '0 16px 48px rgba(0,0,0,0.25)' }}>
         <h3 className="text-lg font-semibold text-[#3D2314] mb-1">Adicionar ambiente manual</h3>
-        <p className="text-[11px] mb-4" style={{ color: ESP60 }}>
+        <p className="text-[12px] mb-4" style={{ color: ESP60 }}>
           Informe a área direto, ou largura × comprimento que a gente calcula.
         </p>
 
@@ -1089,7 +1089,7 @@ function AmbienteManualModal({
         </div>
 
         {areaCalc != null && !areaM2.trim() && (
-          <div className="text-[11px] mb-3" style={{ color: '#7A5A0B' }}>
+          <div className="text-[12px] mb-3" style={{ color: '#7A5A0B' }}>
             Área calculada: <b>{areaCalc.toFixed(2)} m²</b> · Perímetro: <b>{perimCalc?.toFixed(2)} ml</b> (L×C)
           </div>
         )}
@@ -1117,7 +1117,7 @@ function EditarPlantaModal({ planta, orcamentos, busy, onFechar, onSalvar }: {
   const [nome, setNome] = useState(planta.nome)
   const [orc, setOrc] = useState(planta.orcamento_id ?? '')
   const inp = 'w-full rounded-xl border border-[#E7DECF] bg-white p-2 text-sm text-[#3D2314]'
-  const lbl = 'block text-[11px] font-medium mb-1'
+  const lbl = 'block text-[12px] font-medium mb-1'
   const invalido = nome.trim().length < 2
   return (
     <div onClick={onFechar} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
@@ -1159,7 +1159,7 @@ function ExcluirPlantaModal({ planta, busy, onFechar, onConfirmar }: {
           “{planta.nome}” sai da lista. Nada é apagado: ficam registrados quem excluiu, quando e o motivo.
         </p>
         <div className="mb-3" data-ajuda="1">
-          <label className="block text-[11px] font-medium mb-1" style={{ color: ESP60 }}>Motivo * <AjudaCampo chave="projetos.takeoff.motivo_exclusao" rota={ROTA} /></label>
+          <label className="block text-[12px] font-medium mb-1" style={{ color: ESP60 }}>Motivo * <AjudaCampo chave="projetos.takeoff.motivo_exclusao" rota={ROTA} /></label>
           <input autoFocus className="w-full rounded-xl border border-[#E7DECF] bg-white p-2 text-sm text-[#3D2314]" value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="ex.: planta duplicada" />
         </div>
         <div className="flex justify-end gap-2 mt-2">
