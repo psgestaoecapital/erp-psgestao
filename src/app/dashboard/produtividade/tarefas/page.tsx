@@ -15,7 +15,7 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { parseNumBR } from '@/lib/num'
 import { CelulaEditavel, type OpcaoCelula } from '@/components/produtividade/CelulaEditavel'
-import { Video, Timer } from 'lucide-react'
+import { Video, Timer, Check } from 'lucide-react'
 import Modal from '@/components/ui/Modal'
 
 const ROTA = '/dashboard/produtividade/tarefas'
@@ -52,7 +52,7 @@ type Fluxo = { id: string; nome: string }
 type Posto = { id: string; numero: string; atividade: string }
 type Etapa = { id: string; ordem: number; posto_id: string | null }
 type Cargo = { id: string; nome: string }
-type Tarefa = { id: string; etapa_id: string; ordem: number; nome: string; cargo_id: string | null; cap_hora: number | null; unidade_cap: string | null; estado: string; ativo: boolean }
+type Tarefa = { id: string; etapa_id: string; ordem: number; nome: string; cargo_id: string | null; cap_hora: number | null; unidade_cap: string | null; estado: string; ativo: boolean; feita_em: string | null }
 type Consent = { id: string; colaborador_nome: string; termo_versao: string; consentido: boolean; revogado_em: string | null }
 type Video = { id: string; storage_path: string; duracao_seg: number | null; protocolo_ok: boolean; status: string; guardar_ate: string | null; created_at: string }
 
@@ -226,7 +226,7 @@ function TabelaTarefas({ ctx, etapaId, tarefas, carregando, cargosOpt, proximaOr
   const [arquivando, setArquivando] = useState(false)
 
   const salvar = useCallback(async (base: Tarefa | null, patch: Partial<Tarefa>): Promise<string | null> => {
-    const next: Tarefa = { id: '', etapa_id: etapaId, ordem: proximaOrdem, nome: '', cargo_id: null, cap_hora: null, unidade_cap: null, estado: 'em_validacao', ativo: true, ...(base ?? {}), ...patch }
+    const next: Tarefa = { id: '', etapa_id: etapaId, ordem: proximaOrdem, nome: '', cargo_id: null, cap_hora: null, unidade_cap: null, estado: 'em_validacao', ativo: true, feita_em: null, ...(base ?? {}), ...patch }
     const { data, error } = await supabase.rpc('fn_prod_tarefa_salvar', {
       p_company_id: ctx.companyId, p_plant_id: ctx.plantId, p_etapa_id: etapaId, p_nome: next.nome,
       p_id: next.id || null, p_ordem: next.ordem, p_cargo_id: next.cargo_id,
@@ -248,6 +248,18 @@ function TabelaTarefas({ ctx, etapaId, tarefas, carregando, cargosOpt, proximaOr
     if (error) { ctx.flashErr(erroAmigavel(error, 'Não foi possível arquivar a tarefa. Tente de novo.')); return }
     setArquivarAlvo(null)
     ctx.flash(`EXCLUIU (arquivou) a tarefa "${t.nome}".`)
+    await onMudou()
+  }
+
+  // Marcar como feita / reabrir — mantém a tarefa ativa (ao contrário de Arquivar). Alterna feita_em no banco.
+  const [feitaBusy, setFeitaBusy] = useState<string | null>(null)
+  async function alternarFeita(t: Tarefa) {
+    const feita = !t.feita_em
+    setFeitaBusy(t.id)
+    const { error } = await supabase.rpc('fn_prod_tarefa_marcar_feita', { p_company_id: ctx.companyId, p_plant_id: ctx.plantId, p_id: t.id, p_feita: feita })
+    setFeitaBusy(null)
+    if (error) { ctx.flashErr(erroAmigavel(error, 'Não foi possível marcar a tarefa. Tente de novo.')); return }
+    ctx.flash(feita ? `Marcou "${t.nome}" como feita.` : `Reabriu "${t.nome}".`)
     await onMudou()
   }
 
@@ -284,6 +296,11 @@ function TabelaTarefas({ ctx, etapaId, tarefas, carregando, cargosOpt, proximaOr
                   </td>
                   <td style={cel}>
                     <CelulaEditavel testid={`tarefa-nome-${t.id}`} valor={t.nome} obrigatorio onSalvar={(v) => salvar(t, { nome: v })} />
+                    {t.feita_em && (
+                      <span data-testid={`tarefa-feita-chip-${t.id}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 3, padding: '1px 7px', borderRadius: 999, background: C.goldBg, color: C.esp, fontSize: 'var(--ps-fs-xs)', fontWeight: 700 }}>
+                        <Check size={12} strokeWidth={2} style={{ verticalAlign: '-1px' }} />Feita
+                      </span>
+                    )}
                   </td>
                   <td style={cel}>
                     <CelulaEditavel testid={`tarefa-cargo-${t.id}`} tipo="lista" valor={t.cargo_id ?? ''} opcoes={cargosOpt} vazio="— sem cargo"
@@ -310,6 +327,10 @@ function TabelaTarefas({ ctx, etapaId, tarefas, carregando, cargosOpt, proximaOr
                     <button type="button" data-testid={`tarefa-videos-${t.id}`} onClick={() => setAbertoVideo((v) => v === t.id ? null : t.id)}
                       style={{ background: abertoVideo === t.id ? C.goldBg : 'transparent', border: `1px solid ${C.border}`, color: C.esp, borderRadius: 7, padding: '5px 9px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, cursor: 'pointer' }}>
                       <Video size={13} strokeWidth={1.5} style={{ verticalAlign: '-2px', marginRight: 4 }} />Vídeos {abertoVideo === t.id ? '▲' : '▼'}
+                    </button>
+                    <button type="button" data-testid={`tarefa-feita-${t.id}`} disabled={feitaBusy === t.id} onClick={() => void alternarFeita(t)}
+                      style={{ background: t.feita_em ? C.goldBg : 'transparent', border: `1px solid ${C.border}`, color: C.esp, borderRadius: 7, padding: '5px 9px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, cursor: feitaBusy === t.id ? 'default' : 'pointer', marginLeft: 6, opacity: feitaBusy === t.id ? 0.6 : 1 }}>
+                      {t.feita_em ? 'Reabrir' : 'Marcar feita'}<Aj k="prod.tarefa.feita" />
                     </button>
                     <button type="button" data-testid={`tarefa-arquivar-${t.id}`} onClick={() => setArquivarAlvo(t)}
                       style={{ background: 'transparent', border: `1px solid ${C.border}`, color: C.red, borderRadius: 7, padding: '5px 9px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, cursor: 'pointer', marginLeft: 6 }}>

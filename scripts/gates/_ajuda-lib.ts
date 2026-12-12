@@ -19,6 +19,10 @@ function contemAjuda(n: ts.Node): boolean {
   return achou
 }
 const filhoDiretoAjuda = (n: ts.JsxElement) => n.children.some((c) => ehEl(c) && tag(c) === 'AjudaCampo')
+// Padrão PS (telas de cadastros/P&M): <div><label>Nome<AjudaCampo/></label><campo/></div> — o "?" fica no
+// <label> IRMÃO do campo (não é ancestral), então o campo TEM o "?" na tela. Antes só <AjudaCampo> como filho
+// direto ou dentro de um <label>/<table> ANCESTRAL contava, então esses campos apareciam como falso-positivo RD-95.
+const temLabelIrmaoAjuda = (n: ts.JsxElement) => n.children.some((c) => ehEl(c) && tag(c) === 'label' && contemAjuda(c))
 
 export function camposSemAjuda(arquivo: string): { linha: number; total: number; texto: string }[] {
   const src = ts.createSourceFile(arquivo, readFileSync(arquivo, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
@@ -31,6 +35,8 @@ export function camposSemAjuda(arquivo: string): { linha: number; total: number;
       if (ts.isJsxElement(p)) {
         if (primeiro && filhoDiretoAjuda(p)) return true
         primeiro = false
+        // o "?" num <label> irmão do campo (padrão PS) cobre o campo, no wrapper direto ou num <div> de layout acima
+        if (temLabelIrmaoAjuda(p)) return true
         if (temAttr(p, 'ajuda') || temAttr(p, 'data-ajuda')) return true
         const t = tag(p)
         // Componente-invólucro de campo (tag capitalizada) que recebe `chave` renderiza o "?"
