@@ -185,16 +185,16 @@ export default function SaudeOcupacionalPage() {
   }
 
   const kpis: KpiBloco[] = resumo ? [
-    { rotulo: 'Total de ASO', valor: resumo.total, ajudaChave: 'ehs.saude-ocupacional.kpi_total' },
-    { rotulo: 'Vigentes', valor: resumo.vigente, ajudaChave: 'ehs.saude-ocupacional.kpi_vigente' },
-    { rotulo: 'A vencer (30 dias)', valor: resumo.a_vencer, ajudaChave: 'ehs.saude-ocupacional.kpi_a_vencer' },
-    { rotulo: 'Vencidos', valor: resumo.vencido, quedaEhBoa: true, ajudaChave: 'ehs.saude-ocupacional.kpi_vencido' },
-    { rotulo: 'Inaptos', valor: resumo.inaptos, quedaEhBoa: true, ajudaChave: 'ehs.saude-ocupacional.kpi_inaptos' },
+    { rotulo: 'Total de ASO', valor: resumo.total, ajudaChave: 'ehs.saude_ocupacional.kpi_total' },
+    { rotulo: 'Vigentes', valor: resumo.vigente, ajudaChave: 'ehs.saude_ocupacional.kpi_vigente' },
+    { rotulo: 'A vencer (30 dias)', valor: resumo.a_vencer, ajudaChave: 'ehs.saude_ocupacional.kpi_a_vencer' },
+    { rotulo: 'Vencidos', valor: resumo.vencido, quedaEhBoa: true, ajudaChave: 'ehs.saude_ocupacional.kpi_vencido' },
+    { rotulo: 'Inaptos', valor: resumo.inaptos, quedaEhBoa: true, ajudaChave: 'ehs.saude_ocupacional.kpi_inaptos' },
   ] : []
 
   const colunas: ColunaTabela<Aso>[] = [
     {
-      chave: 'trabalhador', titulo: 'Trabalhador', ajudaChave: 'ehs.saude-ocupacional.col_trabalhador',
+      chave: 'trabalhador', titulo: 'Trabalhador', ajudaChave: 'ehs.saude_ocupacional.col_trabalhador',
       render: (a: Aso) => (
         <div style={{ display: 'flex', flexDirection: 'column' }}>
           <span style={{ fontWeight: 600 }}>{(a.funcionario_id && nomes[a.funcionario_id]) || 'Sem vínculo'}</span>
@@ -202,16 +202,16 @@ export default function SaudeOcupacionalPage() {
         </div>
       ),
     },
-    { chave: 'tipo', titulo: 'Tipo', ajudaChave: 'ehs.saude-ocupacional.col_tipo', render: (a: Aso) => rotuloTipo(a.tipo) },
-    { chave: 'data_exame', titulo: 'Data do exame', ajudaChave: 'ehs.saude-ocupacional.col_data', render: (a: Aso) => fmtData(a.data_exame) },
+    { chave: 'tipo', titulo: 'Tipo', ajudaChave: 'ehs.saude_ocupacional.col_tipo', render: (a: Aso) => rotuloTipo(a.tipo) },
+    { chave: 'data_exame', titulo: 'Data do exame', ajudaChave: 'ehs.saude_ocupacional.col_data', render: (a: Aso) => fmtData(a.data_exame) },
     {
-      chave: 'medico', titulo: 'Médico', ajudaChave: 'ehs.saude-ocupacional.col_medico',
+      chave: 'medico', titulo: 'Médico', ajudaChave: 'ehs.saude_ocupacional.col_medico',
       render: (a: Aso) => a.medico_nome ? `${a.medico_nome}${a.medico_crm ? ` · CRM ${a.medico_crm}${a.medico_crm_uf ? '/' + a.medico_crm_uf : ''}` : ''}` : '—',
     },
-    { chave: 'conclusao', titulo: 'Conclusão', ajudaChave: 'ehs.saude-ocupacional.col_conclusao', render: (a: Aso) => rotuloConclusao(a.conclusao) },
-    { chave: 'vencimento', titulo: 'Vencimento', ajudaChave: 'ehs.saude-ocupacional.col_vencimento', render: (a: Aso) => fmtData(a.vencimento) },
+    { chave: 'conclusao', titulo: 'Conclusão', ajudaChave: 'ehs.saude_ocupacional.col_conclusao', render: (a: Aso) => rotuloConclusao(a.conclusao) },
+    { chave: 'vencimento', titulo: 'Vencimento', ajudaChave: 'ehs.saude_ocupacional.col_vencimento', render: (a: Aso) => fmtData(a.vencimento) },
     {
-      chave: 'situacao', titulo: 'Situação', ajudaChave: 'ehs.saude-ocupacional.col_situacao',
+      chave: 'situacao', titulo: 'Situação', ajudaChave: 'ehs.saude_ocupacional.col_situacao',
       render: (a: Aso) => (
         <span style={{
           display: 'inline-block', padding: '2px 10px', borderRadius: 'var(--ps-raio-botao, 10px)',
@@ -232,7 +232,7 @@ export default function SaudeOcupacionalPage() {
     <PaginaPremium
       titulo="Saúde ocupacional (ASO)"
       subtitulo="Atestados de Saúde Ocupacional: situação de vencimento e importação do exame feito fora. Base do S-2220."
-      ajudaChave="ehs.saude-ocupacional.pagina"
+      ajudaChave="ehs.saude_ocupacional.pagina"
       acaoPrincipal={botaoImportar}
     >
       {loading ? (
@@ -248,7 +248,7 @@ export default function SaudeOcupacionalPage() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <label style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 600, color: 'var(--ps-texto)', display: 'inline-flex', alignItems: 'center' }}>
               Situação
-              <AjudaCampo chave="ehs.saude-ocupacional.filtro_situacao" />
+              <AjudaCampo chave="ehs.saude_ocupacional.filtro_situacao" />
             </label>
             <select value={filtro} onChange={(e) => setFiltro(e.target.value)} style={{ ...campo, width: 220 }} data-testid="aso-filtro-situacao">
               <option value="">Todas</option>
@@ -276,7 +276,7 @@ export default function SaudeOcupacionalPage() {
         aoFechar={() => setImportar(false)}
         titulo="Importar ASO externo"
         subtitulo="Exame feito em clínica de fora — casa o trabalhador pelo CPF."
-        ajudaChave="ehs.saude-ocupacional.acao_importar"
+        ajudaChave="ehs.saude_ocupacional.acao_importar"
         rodape={
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', alignItems: 'center' }}>
             {msg && <span style={{ fontSize: 'var(--ps-fs-sm)', color: 'var(--ps-texto-suave)' }}>{msg}</span>}
@@ -287,34 +287,34 @@ export default function SaudeOcupacionalPage() {
         }
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--ps-space-3, 12px)' }}>
-          <Campo rotulo="CPF do trabalhador" chave="ehs.saude-ocupacional.cpf" obrigatorio>
+          <Campo rotulo="CPF do trabalhador" chave="ehs.saude_ocupacional.cpf" obrigatorio>
             <input value={cpf} onChange={(e) => setCpf(e.target.value)} placeholder="000.000.000-00" style={campo} inputMode="numeric" />
           </Campo>
-          <Campo rotulo="Tipo do exame" chave="ehs.saude-ocupacional.tipo" obrigatorio>
+          <Campo rotulo="Tipo do exame" chave="ehs.saude_ocupacional.tipo" obrigatorio>
             <select value={tipo} onChange={(e) => setTipo(e.target.value)} style={campo}>
               {TIPOS.map((t) => <option key={t.v} value={t.v}>{t.r}</option>)}
             </select>
           </Campo>
-          <Campo rotulo="Data do exame" chave="ehs.saude-ocupacional.data_exame" obrigatorio>
+          <Campo rotulo="Data do exame" chave="ehs.saude_ocupacional.data_exame" obrigatorio>
             <input type="date" value={dataExame} onChange={(e) => setDataExame(e.target.value)} style={campo} />
           </Campo>
-          <Campo rotulo="Conclusão" chave="ehs.saude-ocupacional.conclusao">
+          <Campo rotulo="Conclusão" chave="ehs.saude_ocupacional.conclusao">
             <select value={conclusao} onChange={(e) => setConclusao(e.target.value)} style={campo}>
               {CONCLUSOES.map((c) => <option key={c.v} value={c.v}>{c.r}</option>)}
             </select>
           </Campo>
-          <Campo rotulo="Médico" chave="ehs.saude-ocupacional.medico_nome">
+          <Campo rotulo="Médico" chave="ehs.saude_ocupacional.medico_nome">
             <input value={medicoNome} onChange={(e) => setMedicoNome(e.target.value)} placeholder="Nome do médico" style={campo} />
           </Campo>
           <div style={{ display: 'flex', gap: 'var(--ps-space-3, 12px)' }}>
-            <Campo rotulo="CRM" chave="ehs.saude-ocupacional.medico_crm">
+            <Campo rotulo="CRM" chave="ehs.saude_ocupacional.medico_crm">
               <input value={medicoCrm} onChange={(e) => setMedicoCrm(e.target.value)} placeholder="12345" style={campo} />
             </Campo>
-            <Campo rotulo="UF do CRM" chave="ehs.saude-ocupacional.medico_crm_uf">
+            <Campo rotulo="UF do CRM" chave="ehs.saude_ocupacional.medico_crm_uf">
               <input value={medicoUf} onChange={(e) => setMedicoUf(e.target.value.toUpperCase().slice(0, 2))} placeholder="SP" style={campo} />
             </Campo>
           </div>
-          <Campo rotulo="Vencimento" chave="ehs.saude-ocupacional.vencimento">
+          <Campo rotulo="Vencimento" chave="ehs.saude_ocupacional.vencimento">
             <input type="date" value={vencimento} onChange={(e) => setVencimento(e.target.value)} style={campo} />
           </Campo>
         </div>
