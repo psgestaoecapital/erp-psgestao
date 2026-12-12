@@ -1,7 +1,7 @@
 -- Segurança (Protocolo PS a07fa074, camada 6 "anon sem GRANT em tabela de empresa") · item 2.
 -- Caixa code-desenvolvedor-3 · continuação do achado do Eng. Chefe 12/12 (DoS por varredura anônima).
 --
--- Mesma meta da migration 20261214102145 (erp_pagar/erp_receber), agora nas DUAS maiores tabelas
+-- Mesma meta da migration 20261214151545 (erp_pagar/erp_receber), agora nas DUAS maiores tabelas
 -- internas com company_id e GRANT a anon (prioridade por pg_class.reltuples):
 --   erp_sync_log       ~824 mil linhas  (a MAIOR da base)
 --   erp_banco_sync_log  ~21 mil linhas
