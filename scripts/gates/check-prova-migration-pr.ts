@@ -40,6 +40,23 @@ ok(/ON_ERROR_STOP|prova-migration-aplicar/.test(wf), 'falha no primeiro erro (ON
 const subiuDump = /upload-artifact[\s\S]*?(schema-prod|\$\{\{\s*env\.ESQUEMA)/.test(wf)
 ok(!subiuDump, 'NUNCA sobe o dump de esquema como artifact (repo público)')
 
+// PREVENÇÃO RD-109 / lição esteira #2 — a prova CEDE A VEZ ao deploy-migrations da main ANTES do dump. O pg_dump do
+// esquema segura ACCESS SHARE em ~1.500 objetos por ~10 min e bloqueia o ALTER do deploy-migrations (ACCESS EXCLUSIVE),
+// derrubando a main (≥3×: 10/12 14:57Z/17:02Z, 12/12 19:40–20:27Z). Enquanto um deploy roda, nenhum dump novo começa →
+// o conjunto de dumps só drena e o retry do deploy ganha a trava. Confere: permissão actions:read; o passo que lê os
+// runs do deploy-migrations da main e espera; e que ele só roda no cache miss (quando de fato vai dumpar).
+ok(/permissions:[\s\S]*?actions:\s*read/.test(wf), 'tem permissão actions: read (para ler os runs do deploy-migrations da main)')
+const cede = wf.match(/- name:[^\n]*[Cc]ede a vez[\s\S]*?(?=\n {6}- )/)
+ok(!!cede, 'há o passo "Cede a vez ao deploy-migrations" antes do dump')
+if (cede) {
+  const c = cede[0]
+  ok(/if:\s*steps\.cache\.outputs\.cache-hit != 'true'/.test(c), 'o passo "cede a vez" só roda no cache miss (quando vai dumpar)')
+  ok(/deploy-migrations\.yml\/runs\?branch=main/.test(c), 'lê os runs do deploy-migrations da main')
+  ok(/in_progress[\s\S]*queued|queued[\s\S]*in_progress/.test(c) && /sleep\s+30/.test(c), 'espera (sleep) enquanto há deploy in_progress/queued')
+}
+// o dump só acontece depois do passo "cede a vez" (ordem no YAML)
+ok(wf.indexOf('Cede a vez') < wf.indexOf('Dump do esquema de produção (schema-only'), 'o dump vem DEPOIS do passo "cede a vez"')
+
 // ---- script de aplicação existe e tem as garantias ----
 const script = resolve('scripts/ci/prova-migration-aplicar.sh')
 ok(existsSync(script), 'scripts/ci/prova-migration-aplicar.sh existe')

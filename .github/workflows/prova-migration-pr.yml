@@ -16,6 +16,7 @@ on:
 
 permissions:
   contents: read
+  actions: read # lê os runs do deploy-migrations da main para ceder a vez antes do dump (RD-109, lição esteira #2)
 
 # Eng. Chefe 10/12: NÃO cancela run em andamento — cancelar no meio do `supabase db dump` deixava a sessão do dump ÓRFÃ na
 # produção ("idle in transaction", ~1.500 travas, sem timeout) e derrubava o deploy-migrations (14:57Z). O run novo da
@@ -27,7 +28,7 @@ concurrency:
 jobs:
   prova:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25 # +10 min para absorver a espera "cede a vez ao deploy-migrations" (RD-109, lição esteira #2)
     services:
       postgres:
         # major 17 = igual à produção (engine 17). Traz anon/authenticated/service_role e os schemas do supabase.
@@ -74,6 +75,31 @@ jobs:
         with:
           path: ${{ env.ESQUEMA }}
           key: schema-prod-${{ steps.hora.outputs.h }}
+
+      # PREVENÇÃO RD-109 / lição esteira #2 — o pg_dump do esquema (ACCESS SHARE em ~1.500 objetos, ~10 min) bloqueia o
+      # ALTER TABLE do deploy-migrations da main (precisa de ACCESS EXCLUSIVE) e o derruba no statement/lock timeout. Já
+      # aconteceu ≥3× (14:57Z/17:02Z 10/12, 19:40–20:27Z 12/12: deploy do conserto #8970 morreu 2× atrás de um "storm" de
+      # dumps de PRs de EHS abertas em rajada). Antes de dumpar, a prova CEDE A VEZ: se há deploy-migrations da main
+      # em andamento/enfileirado, espera ele terminar (até 12 min). O deploy é ~1,5 min; a prova é INFORMATIVA e pode
+      # esperar. Efeito provado: enquanto um deploy roda, nenhum dump NOVO começa → o conjunto de dumps só DRENA e o
+      # retry do deploy ganha a trava. fail-open: estourou a espera (deploy degradado) → dumpa mesmo assim (sem travar a
+      # própria prova). Só quando vai dumpar (cache miss); com cache-hit da hora não há dump e nada a ceder.
+      - name: Cede a vez ao deploy-migrations da main (prioridade; evita travar o deploy)
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 24); do
+            n=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=10" \
+                  --jq '[.workflow_runs[] | select(.status=="in_progress" or .status=="queued")] | length' 2>/dev/null || echo 0)
+            if [ "${n:-0}" = 0 ]; then
+              echo "nenhum deploy-migrations da main em andamento — segue para o dump"
+              exit 0
+            fi
+            echo "::notice::deploy-migrations da main em andamento ($n) — a prova cede a vez (tentativa $i/24, +30s)"
+            sleep 30
+          done
+          echo "::warning::deploy-migrations ainda em andamento após ~12 min — segue para o dump (fail-open) para não travar a própria prova"
 
       # Dump do esquema de produção: SÓ esquema (o `supabase db dump` sem --data-only/--role-only é schema-only: nenhum
       # dado, nenhum papel — LGPD), COM grants e policies (para pegar erro de permissão). Conecta EXATAMENTE como o
