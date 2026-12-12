@@ -390,7 +390,7 @@ function Linha({ t, d, fg, bg, ajuda }: { t: string; d?: string; fg: string; bg:
     </div>
   )
 }
-function Th({ children }: { children?: React.ReactNode }) { return <th style={{ padding: '8px 10px', textAlign: 'left', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT, whiteSpace: 'nowrap' }}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>{children}</span></th> }
+function Th({ children }: { children?: React.ReactNode }) { return <th style={{ padding: '8px 10px', textAlign: 'left', fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT, whiteSpace: 'nowrap' }}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>{children}</span></th> }
 function Td({ children }: { children?: React.ReactNode }) { return <td style={{ padding: '8px 10px', color: ESP, fontVariantNumeric: 'tabular-nums', verticalAlign: 'top' }}>{children}</td> }
 const card: React.CSSProperties = { background: 'var(--ps-superficie)', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }
 const aviso = (fg: string, bg: string): React.CSSProperties => ({ background: bg, color: fg, padding: '8px 12px', borderRadius: 8, fontSize: 12, fontWeight: 600 })
