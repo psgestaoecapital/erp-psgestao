@@ -1,5 +1,6 @@
 "use client";
 import React, { useState } from "react";
+import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 const C={bg:"#0C0C0A",bg2:"#161614",bg3:"#1E1E1B",esp:"#3D2314",go:"#C8941A",gol:"#E8C872",ow:"#FAF7F2",g:"#22C55E",r:"#EF4444",y:"#FBBF24",b:"#60A5FA",p:"#A78BFA",cy:"#2DD4BF",or:"#F97316",pk:"#EC4899",bd:"#2A2822",tx:"#E8E5DC",txm:"#A8A498",txd:"#918C82"};
 const fR=(v:number)=>v<0?`(${Math.abs(v).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2})})`:`R$ ${v.toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2})}`;
 const fP=(v:number)=>`${v.toFixed(2)}%`;
@@ -60,8 +61,8 @@ export default function CustoPage(){
     <div style={{background:C.esp,padding:"10px 16px",display:"flex",justifyContent:"space-between",alignItems:"center",borderBottom:`2px solid ${C.go}`}}>
       <div><div style={{fontSize:16,fontWeight:700,color:C.gol}}>PS Gestão — Custo Industrial + Tributário Integrado</div><div style={{fontSize:12,color:C.txm}}>Mapa Completo | Legislação Vigente + Reforma (IBS/CBS) | Margens por Produto</div></div>
       <div style={{display:"flex",gap:6,alignItems:"center"}}>
-        <select value={reg} onChange={e=>setReg(e.target.value)} style={{background:C.bg3,border:`1px solid ${C.bd}`,color:C.p,borderRadius:6,padding:"4px 8px",fontSize:12}}><option value="LR">Lucro Real</option><option value="LP">Lucro Presumido</option></select>
-        <select value={pid} onChange={e=>setPid(e.target.value)} style={{background:C.bg3,border:`1px solid ${C.bd}`,color:C.gol,borderRadius:6,padding:"4px 8px",fontSize:12}}>{PRODS.map((x:any)=><option key={x.id} value={x.id}>{x.nome}</option>)}</select>
+        <select value={reg} onChange={e=>setReg(e.target.value)} style={{background:C.bg3,border:`1px solid ${C.bd}`,color:C.p,borderRadius:6,padding:"4px 8px",fontSize:12}}><option value="LR">Lucro Real</option><option value="LP">Lucro Presumido</option></select><AjudaCampo chave="custo_industrial.regime" rota="/dashboard/custo-industrial" />
+        <select value={pid} onChange={e=>setPid(e.target.value)} style={{background:C.bg3,border:`1px solid ${C.bd}`,color:C.gol,borderRadius:6,padding:"4px 8px",fontSize:12}}>{PRODS.map((x:any)=><option key={x.id} value={x.id}>{x.nome}</option>)}</select><AjudaCampo chave="custo_industrial.produto" rota="/dashboard/custo-industrial" />
         <a href="/dashboard" style={{padding:"4px 10px",border:`1px solid ${C.bd}`,borderRadius:6,color:C.txm,fontSize:12,textDecoration:"none"}}>← Voltar</a>
       </div>
     </div>
