@@ -39,7 +39,7 @@ export default function SidebarModule({ modulo, pathname, currentTab, isExpanded
         onClick={onNavigate}
         className={[
           'flex items-center justify-between',
-          'px-4 py-2.5 text-[13px] font-medium',
+          'px-4 py-2.5 text-[12.5px] font-medium',
           'transition-colors border-l-[3px]',
           isActive
             ? 'mx-1.5 rounded-md font-semibold bg-[var(--ps-ouro,#C8941A)] text-[var(--ps-ouro-texto,#14110C)] border-transparent'
@@ -48,7 +48,8 @@ export default function SidebarModule({ modulo, pathname, currentTab, isExpanded
         aria-current={isActive ? 'page' : undefined}
         data-ativo={isActive ? 'modulo' : undefined}
       >
-        <span>{modulo.label}</span>
+        {/* Título sempre em 1 linha, alinhado à esquerda, com reticências + nome inteiro no title (CEO 12/12) */}
+        <span className="min-w-0 flex-1 text-left whitespace-nowrap truncate" title={modulo.label}>{modulo.label}</span>
       </Link>
     )
   }
@@ -62,7 +63,7 @@ export default function SidebarModule({ modulo, pathname, currentTab, isExpanded
         className={[
           hasActiveChild ? 'w-[calc(100%-12px)]' : 'w-full',
           'flex items-center justify-between',
-          'px-4 py-2.5 text-[13px] font-medium',
+          'px-4 py-2.5 text-[12.5px] font-medium',
           'transition-colors border-l-[3px]',
           // Estilo ultra premium (CEO 12/12): o módulo da tela atual fica MARCADO em ouro (fundo ouro, texto com
           // contraste AA calculado em --ps-ouro-texto); aberto sem filho ativo ganha só o contorno ouro.
@@ -74,11 +75,12 @@ export default function SidebarModule({ modulo, pathname, currentTab, isExpanded
         ].join(' ')}
         data-ativo={hasActiveChild ? 'modulo' : undefined}
       >
-        <span>{modulo.label}</span>
+        {/* Título da seção sempre em 1 linha, alinhado à esquerda, reticências + nome inteiro no title (CEO 12/12) */}
+        <span className="min-w-0 flex-1 text-left whitespace-nowrap truncate" title={modulo.label}>{modulo.label}</span>
         {isExpanded ? (
-          <ChevronDown size={14} className="opacity-80" />
+          <ChevronDown size={14} className="opacity-80 flex-shrink-0" />
         ) : (
-          <ChevronRight size={14} className="opacity-60" />
+          <ChevronRight size={14} className="opacity-60 flex-shrink-0" />
         )}
       </button>
 
