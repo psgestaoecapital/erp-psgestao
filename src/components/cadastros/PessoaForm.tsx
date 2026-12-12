@@ -60,6 +60,7 @@ export interface Pessoa {
   segmento?: string | null
   regime_tributario?: string | null
   origem?: string | null
+  porte?: string | null
   vendedor_nome?: string | null
   observacoes?: string | null
   // Dados bancários para pagamento (só erp_fornecedores; colunas já existentes, antes sem tela) — PDCA 23/11.
@@ -78,6 +79,8 @@ const CONDS_PGTO = ['À vista', '7 dias', '14 dias', '21 dias', '28 dias', '30 d
 const REGIMES = ['Simples Nacional', 'Lucro Presumido', 'Lucro Real', 'MEI', 'Produtor Rural', 'Isento']
 const SEGMENTOS = ['Indústria', 'Comércio', 'Serviço', 'Construção', 'Agro', 'Transporte', 'Educação', 'Saúde', 'Tecnologia', 'Varejo', 'Atacado', 'Outro']
 const ORIGENS = ['Indicação', 'Site', 'WhatsApp', 'Instagram', 'Google', 'Feira', 'Cold Call', 'Cliente Antigo', 'Parceiro', 'Outro']
+// Porte do cliente (classificação) — grava em erp_clientes.porte.
+const PORTES = ['Microempresa', 'Pequeno', 'Médio', 'Grande']
 
 interface Props {
   companyId: string
@@ -165,6 +168,7 @@ export default function PessoaForm({ companyId, tipo, pessoa, onClose, onSaved, 
   const [segmento, setSegmento] = useState(pessoa?.segmento ?? '')
   const [regimeTributario, setRegimeTributario] = useState(pessoa?.regime_tributario ?? '')
   const [origem, setOrigem] = useState(pessoa?.origem ?? '')
+  const [porte, setPorte] = useState(pessoa?.porte ?? '')
   const [vendedorNome, setVendedorNome] = useState(pessoa?.vendedor_nome ?? '')
   const [observacoes, setObservacoes] = useState(pessoa?.observacoes ?? '')
   // Dados bancários (só fornecedor) — RD-98: a conta de pagamento vive no cadastro, não é redigitada a cada título.
@@ -424,6 +428,7 @@ export default function PessoaForm({ companyId, tipo, pessoa, onClose, onSaved, 
       payload.segmento = segmento || null
       payload.regime_tributario = regimeTributario || null
       payload.origem = origem || null
+      payload.porte = porte || null
       payload.vendedor_nome = vendedorNome.trim() || null
       payload.observacoes = observacoes.trim() || null
     } else {
@@ -701,6 +706,12 @@ export default function PessoaForm({ companyId, tipo, pessoa, onClose, onSaved, 
                   <select value={origem} onChange={(e) => setOrigem(e.target.value)} style={inputStyle}>
                     <option value="">—</option>
                     {ORIGENS.map((o) => <option key={o} value={o}>{o}</option>)}
+                  </select>
+                </Campo>
+                <Campo ajuda="cadastros.pessoa.porte" label="Porte">
+                  <select value={porte} onChange={(e) => setPorte(e.target.value)} style={inputStyle}>
+                    <option value="">—</option>
+                    {PORTES.map((p) => <option key={p} value={p}>{p}</option>)}
                   </select>
                 </Campo>
                 <Campo ajuda="cadastros.pessoa.regime_tributario" label="Regime tributário">
