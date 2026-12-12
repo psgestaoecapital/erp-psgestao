@@ -232,7 +232,7 @@ export default function ProducaoIndustrialPage() {
 }
 
 function Procedencia({ linhas }: { linhas: number }) {
-  return <div style={{ fontSize: 10, color: MUT, marginTop: 8 }}>fonte: v_ind_producao_abate · {fmtN(linhas)} linhas</div>
+  return <div style={{ fontSize: 12, color: MUT, marginTop: 8 }}>fonte: v_ind_producao_abate · {fmtN(linhas)} linhas</div>
 }
 
 function Card({ titulo, valor, sub }: { titulo: string; valor: string; sub?: string }) {
@@ -250,9 +250,9 @@ function Barras({ dados, max, cor = GOLD }: { dados: { rotulo: string; valor: nu
     <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6, height: 160, overflowX: 'auto', paddingTop: 8 }}>
       {dados.map((d, i) => (
         <div key={i} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', minWidth: 34, flex: '1 0 auto' }}>
-          <div style={{ fontSize: 10, color: ESP, fontWeight: 600 }}>{d.valor ? fmtN(d.valor) : ''}</div>
+          <div style={{ fontSize: 12, color: ESP, fontWeight: 600 }}>{d.valor ? fmtN(d.valor) : ''}</div>
           <div style={{ width: '70%', maxWidth: 28, background: cor, borderRadius: '4px 4px 0 0', height: `${max ? Math.max(2, (d.valor / max) * 120) : 2}px` }} title={d.extra} />
-          <div style={{ fontSize: 10, color: MUT, marginTop: 4 }}>{d.rotulo}</div>
+          <div style={{ fontSize: 12, color: MUT, marginTop: 4 }}>{d.rotulo}</div>
         </div>
       ))}
     </div>
