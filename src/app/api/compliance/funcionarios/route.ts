@@ -112,7 +112,7 @@ export const POST = exigirLogin(async (req: NextRequest, u) => {
   const CAMPOS = [
     'company_id', 'nome_completo', 'cpf', 'rg', 'data_nascimento', 'email', 'telefone',
     'cep', 'logradouro', 'numero', 'complemento', 'bairro', 'cidade', 'uf',
-    'matricula', 'cargo', 'setor', 'funcao', 'data_admissao', 'data_demissao',
+    'matricula', 'cargo', 'setor', 'funcao', 'cbo', 'data_admissao', 'data_demissao',
     'tipo_contrato', 'salario_base', 'empresa_tomadora_id', 'empresa_tomadora_nome',
     'obra_nome', 'ativo', 'observacoes',
     // PR A1 — multi-vinculo: direto (CLT) ou terceirizado (via prestador)
