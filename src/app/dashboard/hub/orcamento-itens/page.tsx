@@ -223,7 +223,7 @@ export default function OrcamentoItensPage() {
             {itensFiltrados.map((it) => (
               <li key={it.id} className="flex flex-wrap items-center justify-between gap-2 p-3" data-testid="item-linha">
                 <div><div className="flex items-center gap-2 text-[15px] text-[#2A1A10]">{it.produto_nome}
-                  <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${it.produto_id ? "bg-[#EEF6F1] text-[#1baf7a]" : "bg-[#FAF2E3] text-[#C8941A]"}`}>{it.produto_id ? "Catálogo" : "Manual"}</span></div>
+                  <span className={`rounded-full px-2 py-0.5 text-[12px] font-medium ${it.produto_id ? "bg-[#EEF6F1] text-[#1baf7a]" : "bg-[#FAF2E3] text-[#C8941A]"}`}>{it.produto_id ? "Catálogo" : "Manual"}</span></div>
                   <div className="text-[13px] text-[#7A6A5E]">{it.quantidade} {unid(it.unidade)} × {brl(it.preco_unitario)} = {brl(it.subtotal)}</div></div>
                 <div className="flex flex-wrap gap-2">
                   <button type="button" disabled={!lista.editavel} data-testid="item-editar" className="rounded-lg border border-[#E8E2D6] px-3 py-1 text-[14px] disabled:opacity-40"
