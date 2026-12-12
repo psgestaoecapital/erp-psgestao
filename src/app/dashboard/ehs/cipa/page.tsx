@@ -274,14 +274,14 @@ export default function CipaPage() {
                       <Td>
                         <span style={{ fontWeight: 600, color: C.espresso }}>{m.nome}</span>
                         {m.matricula && <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>Matrícula {m.matricula}</div>}
-                        {!m.apto && <div style={{ fontSize: 10, color: C.red, marginTop: 2, fontWeight: 700 }}>NÃO APTO</div>}
+                        {!m.apto && <div style={{ fontSize: 12, color: C.red, marginTop: 2, fontWeight: 700 }}>NÃO APTO</div>}
                       </Td>
                       <Td>
                         <span style={{ fontWeight: 600 }}>{rotuloFuncao(m.funcao_cipa)}</span>
                       </Td>
                       <Td>
                         <span style={{ fontWeight: 600 }}>{rotuloRepr(m.representacao)}</span>
-                        {m.eleito && <span style={{ marginLeft: 6, fontSize: 10, color: C.green, fontWeight: 700 }}>ELEITO</span>}
+                        {m.eleito && <span style={{ marginLeft: 6, fontSize: 12, color: C.green, fontWeight: 700 }}>ELEITO</span>}
                         {m.setor && <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>{m.setor}</div>}
                       </Td>
                       <Td>
@@ -289,7 +289,7 @@ export default function CipaPage() {
                         {m.mandato_fim && <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>fim {formatarData(m.mandato_fim)}</div>}
                       </Td>
                       <Td>
-                        <span style={{ display: 'inline-block', padding: '2px 8px', borderRadius: 4, fontSize: 10, fontWeight: 700, backgroundColor: cor + '22', color: cor }}>{rotuloSit}</span>
+                        <span style={{ display: 'inline-block', padding: '2px 8px', borderRadius: 4, fontSize: 12, fontWeight: 700, backgroundColor: cor + '22', color: cor }}>{rotuloSit}</span>
                         {m.validade_treinamento && <div style={{ fontSize: 11, color: C.muted, marginTop: 3 }}>Vence {formatarData(m.validade_treinamento)}</div>}
                       </Td>
                       <Td>

@@ -15,6 +15,7 @@ import { BookOpen, FileText, FileUp, LineChart, Plus, Wallet } from 'lucide-reac
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { PainelUnidades, type SituMapa } from './_fichario/PainelUnidades'
 import { FichaUnidade } from './_fichario/FichaUnidade'
+import { EditarMovimento, EditarParcela } from './_fichario/EditarLancamento'
 import { FilaFinanceiro } from './_fichario/FilaFinanceiro'
 import { ImportarFichario } from './_fichario/ImportarFichario'
 import { LeitorContrato } from './_leitor/LeitorContrato'
@@ -523,6 +524,9 @@ function ExtratoModal({ id, onClose, onMovimento, onMudou }: { id: string; onClo
   const [carregando, setCarregando] = useState(true)
   const [excluindo, setExcluindo] = useState<string | null>(null)
   const [erro, setErro] = useState<string | null>(null)
+  // pedido da Tryo (CEO 11/12): editar pagamento e parcela (antes só dava para excluir)
+  const [editarMov, setEditarMov] = useState<string | null>(null)
+  const [editarParc, setEditarParc] = useState<string | null>(null)
   // fatia 3: cronograma de parcelas
   const [parcelas, setParcelas] = useState<Parcela[]>([])
   const [cronTot, setCronTot] = useState<CronTotais | null>(null)
@@ -765,6 +769,8 @@ function ExtratoModal({ id, onClose, onMovimento, onMudou }: { id: string; onClo
                   : (mv.unidades_abatidas != null && <span style={{ color: C.txd, fontSize: 11.5 }}> · {num3(mv.unidades_abatidas)} un. (cotação {num3(mv.cotacao_usada)})</span>)}</span>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                 <span style={{ color: C.verde, fontVariantNumeric: 'tabular-nums' }}>− {brl(mv.valor)}</span>
+                <button type="button" title="Editar movimento" aria-label="Editar movimento" onClick={() => setEditarMov(mv.id)} style={btnMini(C.tx)} data-testid="permutas-mov-editar">Editar</button>
+                <AjudaCampo chave="ge.permutas.mov_editar" rota={ROTA} />
                 <button type="button" title="Excluir movimento" onClick={() => void excluirMov(mv.id)} disabled={excluindo === mv.id} style={{ border: 'none', background: 'transparent', color: C.verm, cursor: excluindo === mv.id ? 'wait' : 'pointer', fontSize: 12, fontWeight: 700, padding: '0 2px' }}>{excluindo === mv.id ? '…' : '×'}</button>
                 <AjudaCampo chave="hub.permutas.mov_excluir" rota={ROTA} />
               </span>
@@ -852,6 +858,10 @@ function ExtratoModal({ id, onClose, onMovimento, onMudou }: { id: string; onClo
                         <AjudaCampo chave="ge.permutas.cronograma.baixar" rota={ROTA} />
                       </span>
                       <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                        <button type="button" title="Editar parcela" aria-label="Editar parcela" onClick={() => setEditarParc(p.id)} style={btnMini(C.tx)} data-testid="permutas-parcela-editar">Editar</button>
+                        <AjudaCampo chave="ge.permutas.cronograma.editar" rota={ROTA} />
+                      </span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center' }}>
                         <button type="button" title="Excluir parcela" onClick={() => void excluirParcela(p.id)} style={{ border: 'none', background: 'transparent', color: C.verm, cursor: 'pointer', fontSize: 13, fontWeight: 700, padding: '0 2px' }}>×</button>
                         <AjudaCampo chave="ge.permutas.cronograma.excluir" rota={ROTA} />
                       </span>
@@ -873,6 +883,8 @@ function ExtratoModal({ id, onClose, onMovimento, onMudou }: { id: string; onClo
       </div>
       {/* Fatia 7 (parte 2) — conferir / importar a planilha atual do fichário (prévia + divergências) */}
       <ConferirPlanilha permutaId={id} cab={cab} onImportado={() => { void carregar(); onMudou() }} />
+      {editarMov && <EditarMovimento id={editarMov} aoFechar={() => setEditarMov(null)} aoSalvar={() => { setEditarMov(null); void carregar(); onMudou() }} />}
+      {editarParc && <EditarParcela id={editarParc} aoFechar={() => setEditarParc(null)} aoSalvar={() => { setEditarParc(null); void carregarCron(); onMudou() }} />}
 
       {/* Fatia 8 — Saldo das chaves vira título na GE (a receber | a pagar), com alerta 30/15/7 dias antes */}
       <div style={{ marginTop: 14, padding: 14, border: `0.5px solid ${C.bd}`, borderRadius: 12, background: C.bg }}>

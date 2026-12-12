@@ -147,6 +147,12 @@ export default function MeioAmbientePage() {
             <Link href="/dashboard/ehs" style={{ padding: '10px 14px', borderRadius: 8, border: `1px solid ${C.borderLt}`, backgroundColor: 'white', color: C.espresso, fontSize: 13, fontWeight: 600, textDecoration: 'none' }}>
               ← Voltar
             </Link>
+            <Link href="/dashboard/ehs/meio-ambiente/monitoramentos" style={{ padding: '10px 14px', borderRadius: 8, border: `1px solid ${C.borderLt}`, backgroundColor: 'white', color: C.espresso, fontSize: 13, fontWeight: 600, textDecoration: 'none' }}>
+              Monitoramentos →
+            </Link>
+            <Link href="/dashboard/ehs/meio-ambiente/licencas" style={{ padding: '10px 14px', borderRadius: 8, border: `1px solid ${C.borderLt}`, backgroundColor: 'white', color: C.espresso, fontSize: 13, fontWeight: 600, textDecoration: 'none' }}>
+              Licenças ambientais →
+            </Link>
             <span style={{ display: 'inline-flex', alignItems: 'center' }}>
               <button
                 onClick={() => setShowNovo(true)}
@@ -157,6 +163,12 @@ export default function MeioAmbientePage() {
               </button>
               <AjudaCampo chave="ehs.meio_ambiente.novo" rota={ROTA_AJUDA} />
             </span>
+            <Link href="/dashboard/ehs/meio-ambiente/residuos" style={{ padding: '10px 14px', borderRadius: 8, border: `1px solid ${C.borderLt}`, backgroundColor: 'white', color: C.espresso, fontSize: 13, fontWeight: 600, textDecoration: 'none' }}>
+              Inventário de resíduos →
+            </Link>
+            <Link href="/dashboard/ehs/meio-ambiente/obrigacoes" style={{ padding: '10px 14px', borderRadius: 8, border: `1px solid ${C.borderLt}`, backgroundColor: 'white', color: C.espresso, fontSize: 13, fontWeight: 600, textDecoration: 'none' }}>
+              Obrigações ambientais →
+            </Link>
           </div>
         </header>
 

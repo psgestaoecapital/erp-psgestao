@@ -115,9 +115,10 @@ test.describe('Canal PS — pedido do sócio ao próprio Code', () => {
       expect(r.acionamento?.motivo).toBe('aguarda_ok_ceo')
     })
 
-    test('a aba Codes mostra "Meu Code" e o pedido aparece sem recarregar', { tag: '@pos-migration' }, async ({ page }) => {
+    test('a Central mostra "Meu Code" e o pedido aparece sem recarregar', { tag: '@pos-migration' }, async ({ page }) => {
       test.skip(PRODUCAO, 'prova no banco de testes')
-      await page.goto('/dashboard/dev/codes')
+      // "Meu Code" saiu da aba Codes (removida, CEO 10/12) para a tela principal da Central.
+      await page.goto('/dashboard/dev')
       await aguardarConteudo(page)
       await expect(page.getByTestId('meu-code'), 'o dono vê o painel do seu Code').toBeVisible({ timeout: 20000 })
       await page.getByTestId('meu-code-assunto').fill(`${ASSUNTO} tela`)

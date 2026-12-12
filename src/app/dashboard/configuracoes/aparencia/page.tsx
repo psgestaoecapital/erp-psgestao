@@ -10,6 +10,9 @@ import { Check, RotateCcw, AlertTriangle } from 'lucide-react'
 import { useUsuario } from '@/lib/AuthProvider'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+// Padrão da casa (fonte única): a tela puxa o padrão PS direto de @/theme/ui-padrao — o "Voltar ao padrão"
+// usa a paleta de gráficos canônica do token, sem número solto na tela.
+import { UI_PADRAO_DEFAULT } from '@/theme/ui-padrao'
 // Fonte única (sem duplicar): conjuntos, paletas, aplicação ao vivo e gravação por usuário vivem em
 // src/theme/preferencias.ts — reaproveitados aqui e no acesso rápido do topo (UP-B).
 import {
@@ -37,6 +40,33 @@ function razaoContraste(a: string, b: string): number | null {
   const [hi, lo] = la >= lb ? [la, lb] : [lb, la]
   return (hi + 0.05) / (lo + 0.05)
 }
+function hexParaRgb(hex: string): [number, number, number] | null {
+  const m = /^#?([0-9a-fA-F]{6})$/.exec(hex.trim())
+  if (!m) return null
+  const n = parseInt(m[1], 16)
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+}
+function rgbParaHex(r: number, g: number, b: number): string {
+  const h = (x: number) => Math.round(x).toString(16).padStart(2, '0')
+  return `#${h(r)}${h(g)}${h(b)}`.toUpperCase()
+}
+// Cor de fundo legível mais próxima: clareia (texto escuro) ou escurece (texto claro) o fundo,
+// mantendo o matiz, até o contraste atingir 4,5:1 (WCAG AA). Nunca deixa salvar combinação ilegível.
+function sugerirFundoLegivel(texto: string, fundo: string): string | null {
+  const rgb = hexParaRgb(fundo)
+  const lt = luminancia(texto)
+  if (!rgb || lt == null) return null
+  const alvo: [number, number, number] = lt < 0.5 ? [255, 255, 255] : [0, 0, 0]
+  for (let t = 0.05; t <= 1.0001; t += 0.05) {
+    const r = rgb[0] + (alvo[0] - rgb[0]) * t
+    const g = rgb[1] + (alvo[1] - rgb[1]) * t
+    const b = rgb[2] + (alvo[2] - rgb[2]) * t
+    const hex = rgbParaHex(r, g, b)
+    const razao = razaoContraste(texto, hex)
+    if (razao != null && razao >= 4.5) return hex
+  }
+  return rgbParaHex(alvo[0], alvo[1], alvo[2])
+}
 
 export default function AparenciaPage() {
   const { userId } = useUsuario()
@@ -59,6 +89,7 @@ export default function AparenciaPage() {
   const textoEf = cores.texto ?? TEXTO_PADRAO
   const razao = razaoContraste(textoEf, cores.fundo)
   const contrasteOk = razao != null && razao >= 4.5
+  const fundoSugerido = useMemo(() => (contrasteOk ? null : sugerirFundoLegivel(textoEf, cores.fundo)), [contrasteOk, textoEf, cores.fundo])
 
   useEffect(() => {
     let vivo = true
@@ -101,7 +132,7 @@ export default function AparenciaPage() {
     if (!userId || salvando) return
     setSalvando(true)
     try {
-      if (await resetarPreferenciaCores(userId)) { setSelId('branco'); setLivre({ fundo: '#FFFFFF', icone: '#C8941A', destaque: '#C8941A' }); setGraficos([...GRAFICOS_PS]); setSujo(false); setSalvo(true); aplicarCoresLocais(BRANCO) }
+      if (await resetarPreferenciaCores(userId)) { setSelId('branco'); setLivre({ fundo: '#FFFFFF', icone: '#C8941A', destaque: '#C8941A' }); setGraficos([...UI_PADRAO_DEFAULT.cores.graficos]); setSujo(false); setSalvo(true); aplicarCoresLocais(BRANCO) }
     } finally { setSalvando(false) }
   }
 
@@ -182,9 +213,19 @@ export default function AparenciaPage() {
         </div>
         {/* Aviso de contraste */}
         {!contrasteOk ? (
-          <div role="alert" style={{ marginTop: 'var(--ps-space-3)', display: 'flex', alignItems: 'center', gap: 8, color: 'var(--ps-vermelho)', fontSize: 'var(--ps-fs-sm)' }}>
+          <div role="alert" style={{ marginTop: 'var(--ps-space-3)', display: 'flex', alignItems: 'center', gap: 8, color: 'var(--ps-vermelho)', fontSize: 'var(--ps-fs-sm)', flexWrap: 'wrap' }}>
             <AlertTriangle size={16} />
-            Contraste baixo entre o texto e o fundo{razao != null ? ` (${razao.toFixed(1)}:1, mínimo 4,5:1)` : ''}. Clareie o fundo para poder salvar.
+            <span>Contraste baixo entre o texto e o fundo{razao != null ? ` (${razao.toFixed(1)}:1, mínimo 4,5:1)` : ''}. Não dá para salvar assim.</span>
+            {fundoSugerido ? (
+              <button
+                type="button"
+                onClick={() => mudarLivre('fundo', fundoSugerido)}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-botao)', padding: '4px 10px', background: 'var(--ps-superficie)', color: 'var(--ps-texto)', fontSize: 'var(--ps-fs-sm)', fontWeight: 600 }}
+              >
+                <span style={{ width: 14, height: 14, borderRadius: 4, background: fundoSugerido, border: '1px solid var(--ps-borda)' }} />
+                Usar fundo legível {fundoSugerido}
+              </button>
+            ) : null}
           </div>
         ) : null}
       </section>

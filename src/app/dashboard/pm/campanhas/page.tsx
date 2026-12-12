@@ -25,34 +25,47 @@ const DESTAQUE = 'var(--ps-destaque)'
 const ESTRUT = 'var(--ps-estrutura)'
 const VERDE = 'var(--ps-verde)'
 const VERMELHO = 'var(--ps-vermelho)'
+const CONTRASTE = 'var(--ps-contraste, var(--ps-fundo))' // texto sobre superfície escura (botão sólido/toast)
 const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const dataL = (d: string | null) => { if (!d) return '—'; const [y, m, dd] = d.slice(0, 10).split('-'); return `${dd}/${m}/${y}` }
 
+// RD-106: tinta do status pelo mesmo token da cor do texto (color-mix), sem rgba cravado.
+const TINTA_NEUTRA = 'color-mix(in srgb, var(--ps-texto) 10%, transparent)'
 const STATUS: Record<string, { l: string; fg: string; bg: string }> = {
-  planejada: { l: 'Planejada', fg: TEXTM, bg: 'rgba(107,93,80,0.12)' },
-  ativa: { l: 'Ativa', fg: VERDE, bg: 'rgba(31,90,31,0.12)' },
-  encerrada: { l: 'Encerrada', fg: DESTAQUE, bg: 'rgba(200,148,26,0.14)' },
-  cancelada: { l: 'Cancelada', fg: VERMELHO, bg: 'rgba(179,38,30,0.12)' },
+  planejada: { l: 'Planejada', fg: TEXTM, bg: TINTA_NEUTRA },
+  ativa: { l: 'Ativa', fg: VERDE, bg: 'color-mix(in srgb, var(--ps-verde) 12%, transparent)' },
+  encerrada: { l: 'Encerrada', fg: DESTAQUE, bg: 'color-mix(in srgb, var(--ps-destaque) 14%, transparent)' },
+  cancelada: { l: 'Cancelada', fg: VERMELHO, bg: 'color-mix(in srgb, var(--ps-vermelho) 12%, transparent)' },
 }
-const stCfg = (v: string) => STATUS[v] ?? { l: v, fg: TEXTM, bg: 'rgba(107,93,80,0.12)' }
+const stCfg = (v: string) => STATUS[v] ?? { l: v, fg: TEXTM, bg: TINTA_NEUTRA }
 const STATUS_OPC = ['planejada', 'ativa', 'encerrada', 'cancelada'] as const
 
 type Campanha = {
   id: string; nome: string; cliente_id: string | null; cliente_nome: string | null
   inicio: string | null; fim: string | null; status: string; objetivo: string | null; orcamento: number
-  n_jobs: number; receita: number; custo: number; resultado: number
+  contato: string | null; responsavel_id: string | null; responsavel_nome: string | null
+  n_jobs: number; n_pis: number; n_planejamentos: number; pi_comissao: number; receita: number; custo: number; resultado: number
 }
 type Cliente = { id: string; nome: string }
+type Pessoa = { id: string; nome: string }
+// req 4313d344 (tela 126 · fatia 2) · planejamento de campanha por objetivo — só leitura, sem IA paga.
+type PlanCampanha = {
+  id: string; nome: string; objetivo: string | null; status: string
+  inicio: string | null; fim: string | null; orcamento: number
+  dias_total: number | null; dias_restantes: number | null; leads_janela: number; custo_por_lead: number | null
+}
 type Job = { id: string; titulo: string; valor_job: number | null; campanha_id: string | null }
-type FormState = { id: string | null; nome: string; cliente_id: string; inicio: string; fim: string; status: string; orcamento: string; objetivo: string }
+type FormState = { id: string | null; nome: string; cliente_id: string; inicio: string; fim: string; status: string; orcamento: string; objetivo: string; contato: string; responsavel_id: string }
 
-const FORM_VAZIO: FormState = { id: null, nome: '', cliente_id: '', inicio: '', fim: '', status: 'ativa', orcamento: '', objetivo: '' }
+const FORM_VAZIO: FormState = { id: null, nome: '', cliente_id: '', inicio: '', fim: '', status: 'ativa', orcamento: '', objetivo: '', contato: '', responsavel_id: '' }
 
 export default function CampanhasPage() {
   const { selInfo, companyIds } = useCompanyIds()
   const empresa = selInfo.tipo === 'empresa' && companyIds.length === 1 ? companyIds[0] : (companyIds[0] ?? null)
   const [campanhas, setCampanhas] = useState<Campanha[]>([])
+  const [planejamento, setPlanejamento] = useState<PlanCampanha[]>([])
   const [clientes, setClientes] = useState<Cliente[]>([])
+  const [pessoas, setPessoas] = useState<Pessoa[]>([])
   const [loading, setLoading] = useState(true); const [busy, setBusy] = useState(false); const [toast, setToast] = useState<string | null>(null)
   const [form, setForm] = useState<FormState | null>(null)
   const [excluirAlvo, setExcluirAlvo] = useState<Campanha | null>(null); const [motivoExcluir, setMotivoExcluir] = useState('')
@@ -61,13 +74,20 @@ export default function CampanhasPage() {
   const carregar = async () => {
     if (!empresa) { setLoading(false); return }
     setLoading(true)
-    const [r, c] = await Promise.all([
+    const [r, c, pl, eq] = await Promise.all([
       supabase.rpc('fn_agency_campanhas_rollup', { p_company_id: empresa }),
       supabase.from('agency_clientes').select('id, nome').eq('company_id', empresa).order('nome'),
+      // req 4313d344 fatia 2 · planejamento por objetivo (orçamento, dias restantes, leads na janela, custo/lead)
+      supabase.rpc('fn_pm_campanha_planejamento', { p_company_id: empresa }),
+      // req acfa5bf5 · pessoas da agência para o campo "Responsável" (atendimento aparece primeiro)
+      supabase.rpc('fn_pm_equipe_atendimento', { p_company_id: empresa }),
     ])
     const j = r.data as { ok?: boolean; campanhas?: Campanha[] } | null
     setCampanhas((j?.campanhas ?? []) as Campanha[])
+    const pj = pl.data as { ok?: boolean; campanhas?: PlanCampanha[] } | null
+    setPlanejamento((pj?.campanhas ?? []) as PlanCampanha[])
     setClientes((c.data ?? []) as Cliente[])
+    setPessoas(((eq.data ?? []) as { id: string; nome: string | null }[]).map((u) => ({ id: u.id, nome: u.nome || 'usuário' })))
     setLoading(false)
   }
   useEffect(() => { void carregar() }, [empresa]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -79,9 +99,21 @@ export default function CampanhasPage() {
     resultado: campanhas.reduce((s, c) => s + Number(c.resultado ?? 0), 0),
   }), [campanhas])
 
+  // req 4313d344 fatia 2 · agrupa as campanhas por OBJETIVO para o painel de planejamento (só leitura).
+  const gruposObjetivo = useMemo(() => {
+    const map = new Map<string, { objetivo: string; itens: PlanCampanha[]; orcamento: number; leads: number }>()
+    for (const p of planejamento) {
+      const chave = (p.objetivo && p.objetivo.trim()) || '—sem—'
+      const g = map.get(chave) ?? { objetivo: chave === '—sem—' ? 'Sem objetivo definido' : chave, itens: [], orcamento: 0, leads: 0 }
+      g.itens.push(p); g.orcamento += Number(p.orcamento ?? 0); g.leads += Number(p.leads_janela ?? 0)
+      map.set(chave, g)
+    }
+    return Array.from(map.values()).sort((a, b) => b.orcamento - a.orcamento)
+  }, [planejamento])
+
   function abrirNovo() { setForm({ ...FORM_VAZIO }) }
   function abrirEditar(c: Campanha) {
-    setForm({ id: c.id, nome: c.nome, cliente_id: c.cliente_id ?? '', inicio: c.inicio?.slice(0, 10) ?? '', fim: c.fim?.slice(0, 10) ?? '', status: c.status, orcamento: c.orcamento ? numeroParaMoeda(c.orcamento) : '', objetivo: c.objetivo ?? '' })
+    setForm({ id: c.id, nome: c.nome, cliente_id: c.cliente_id ?? '', inicio: c.inicio?.slice(0, 10) ?? '', fim: c.fim?.slice(0, 10) ?? '', status: c.status, orcamento: c.orcamento ? numeroParaMoeda(c.orcamento) : '', objetivo: c.objetivo ?? '', contato: c.contato ?? '', responsavel_id: c.responsavel_id ?? '' })
   }
   async function salvar() {
     if (!empresa || !form) return
@@ -90,7 +122,7 @@ export default function CampanhasPage() {
     const orc = form.orcamento ? (moedaParaNumero(form.orcamento) ?? 0) : null
     if (orc != null && orc < 0) { setToast('O orçamento não pode ser negativo.'); return }
     setBusy(true)
-    const args = { p_nome: form.nome.trim(), p_cliente_id: form.cliente_id || null, p_inicio: form.inicio || null, p_fim: form.fim || null, p_status: form.status, p_objetivo: form.objetivo.trim() || null, p_orcamento: orc }
+    const args = { p_nome: form.nome.trim(), p_cliente_id: form.cliente_id || null, p_inicio: form.inicio || null, p_fim: form.fim || null, p_status: form.status, p_objetivo: form.objetivo.trim() || null, p_orcamento: orc, p_contato: form.contato.trim() || null, p_responsavel_id: form.responsavel_id || null }
     const { data, error } = form.id
       ? await supabase.rpc('fn_agency_campanha_editar', { p_id: form.id, ...args })
       : await supabase.rpc('fn_agency_campanha_criar', { p_company_id: empresa, ...args })
@@ -163,6 +195,59 @@ export default function CampanhasPage() {
         ]} carregando={loading} />
       </div>
 
+      {/* tela 102 · req 5d2e8128 — fronteira P&M × GE: a tela diz o que é produção (P&M) e o que é
+          faturamento/comissão (GE), para não misturar campanha de produção com campanha comercial. */}
+      <div style={{ marginBottom: 'var(--ps-space-4)', border: `1px solid ${BORDA}`, borderLeft: `3px solid ${DESTAQUE}`, borderRadius: 'var(--ps-raio-cartao)', background: SUPERF, padding: '10px 12px' }}>
+        <div style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: TEXTO, marginBottom: 2 }}>
+          Produção na P&M, faturamento na GE<AjudaCampo chave="pm.campanhas.fronteira_ge" rota={ROTA} />
+        </div>
+        <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>
+          Estas campanhas agrupam os <strong>jobs</strong> e mostram o <strong>custo e o resultado da agência</strong>. O <strong>faturamento ao cliente</strong> e a <strong>comissão</strong> de cada campanha ficam na GE. A &ldquo;Receita ligada&rdquo; aqui é o valor dos jobs (produção), não o valor faturado.
+        </div>
+      </div>
+
+      {/* req 4313d344 fatia 2 · Planejamento por objetivo: agrupa as campanhas pelo objetivo e mostra orçamento,
+          dias restantes, leads gerados na janela e custo por lead — determinístico, sem IA paga. */}
+      {!loading && gruposObjetivo.length > 0 && (
+        <div style={{ marginBottom: 'var(--ps-space-4)', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', background: SUPERF, overflow: 'hidden' }}>
+          <div style={{ padding: '10px 12px', background: FUNDO, borderBottom: `1px solid ${BORDA}`, display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: TEXTO }}>
+            Planejamento por objetivo<AjudaCampo chave="pm.campanhas.planejamento" rota={ROTA} />
+          </div>
+          <div style={{ padding: 'var(--ps-space-3)', display: 'flex', flexDirection: 'column', gap: 'var(--ps-space-3)' }}>
+            {gruposObjetivo.map((g) => (
+              <div key={g.objetivo} style={{ border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)' }}>
+                <div style={{ padding: '8px 12px', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>
+                  <strong style={{ color: TEXTO, fontSize: 'var(--ps-fs-sm)' }}>{g.objetivo}</strong>
+                  <span>{g.itens.length} campanha(s) · orçamento {brl(g.orcamento)} · {g.leads} lead(s) · custo/lead {g.leads > 0 ? brl(g.orcamento / g.leads) : '—'}</span>
+                </div>
+                <div style={{ overflowX: 'auto' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-xs)', minWidth: 640 }}>
+                    <thead style={{ background: FUNDO }}><tr>
+                      <Th chave="pm.campanhas.plan_col_campanha">Campanha</Th>
+                      <Th chave="pm.campanhas.plan_col_dias">Dias restantes</Th>
+                      <Th chave="pm.campanhas.plan_col_orcamento">Orçamento</Th>
+                      <Th chave="pm.campanhas.plan_col_leads">Leads na janela</Th>
+                      <Th chave="pm.campanhas.plan_col_cpl">Custo por lead</Th>
+                    </tr></thead>
+                    <tbody>
+                      {g.itens.map((p) => (
+                        <tr key={p.id} style={{ borderTop: `1px solid ${BORDA}` }} data-testid={`plan-${p.id}`}>
+                          <Td><strong style={{ color: TEXTO }}>{p.nome}</strong><div style={{ color: TEXTM }}>{dataL(p.inicio)} → {dataL(p.fim)}</div></Td>
+                          <Td>{p.dias_restantes == null ? '—' : `${p.dias_restantes} dia(s)`}</Td>
+                          <Td>{brl(Number(p.orcamento ?? 0))}</Td>
+                          <Td>{p.leads_janela}</Td>
+                          <Td>{p.custo_por_lead == null ? '—' : brl(Number(p.custo_por_lead))}</Td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {loading ? <div style={{ padding: 'var(--ps-space-6)', textAlign: 'center', color: TEXTM, fontSize: 'var(--ps-fs-sm)' }}>Carregando…</div>
         : campanhas.length === 0 ? <EstadoVazio titulo="Nenhuma campanha ainda" descricao="Crie a primeira campanha e ligue os jobs dela para ver custo e resultado." acao={<button onClick={abrirNovo} style={btnPri} data-testid="campanha-vazio-novo"><Plus size={16} strokeWidth={2} aria-hidden /> Nova campanha</button>} />
         : (
@@ -181,7 +266,19 @@ export default function CampanhasPage() {
                     <tr key={c.id} style={{ borderTop: `1px solid ${BORDA}` }} data-testid={`campanha-${c.id}`}>
                       <Td><strong style={{ color: TEXTO }}>{c.nome}</strong>{c.cliente_nome && <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>{c.cliente_nome}</div>}</Td>
                       <Td>{dataL(c.inicio)} → {dataL(c.fim)}</Td>
-                      <Td>{c.n_jobs}</Td>
+                      <Td>
+                        {c.n_jobs}
+                        {Number(c.n_pis ?? 0) > 0 && (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginLeft: 6 }}>
+                            · {c.n_pis} PI<AjudaCampo chave="pm.campanhas.col_pis" rota={ROTA} />
+                          </span>
+                        )}
+                        {Number(c.n_planejamentos ?? 0) > 0 && (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginLeft: 6 }}>
+                            · {c.n_planejamentos} planejamento{Number(c.n_planejamentos) > 1 ? 's' : ''}<AjudaCampo chave="pm.campanhas.col_planejamentos" rota={ROTA} />
+                          </span>
+                        )}
+                      </Td>
                       <Td>{brl(Number(c.receita ?? 0))}</Td>
                       <Td>{brl(Number(c.custo ?? 0))}</Td>
                       <Td style={{ fontWeight: 700, color: Number(c.resultado ?? 0) < 0 ? VERMELHO : TEXTO }}>{brl(Number(c.resultado ?? 0))}</Td>
@@ -202,6 +299,7 @@ export default function CampanhasPage() {
         )}
       <p style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 'var(--ps-space-4)', fontStyle: 'italic' }}>
         Receita e custo saem dos <strong>jobs ligados</strong> à campanha (valor do job e custo real/estimado).
+        A receita inclui também a <strong>comissão de agência dos PIs de mídia</strong> ligados à campanha (ligue o PI na tela de Mídia).
         Use <strong>“Ligar jobs”</strong> para incluir ou remover jobs — nenhum job é apagado ao sair da campanha.
       </p>
 
@@ -213,10 +311,47 @@ export default function CampanhasPage() {
               <input type="text" value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} style={inp} data-testid="campanha-f-nome" autoFocus placeholder="Ex.: Campanha de Verão 2026" />
             </Campo>
             <Campo label="Cliente (opcional)" ajuda="pm.campanhas.campo_cliente">
-              <select value={form.cliente_id} onChange={(e) => setForm({ ...form, cliente_id: e.target.value })} style={inp} data-testid="campanha-f-cliente">
+              <select value={form.cliente_id} onChange={(e) => {
+                const id = e.target.value
+                setForm({ ...form, cliente_id: id })
+                // req acfa5bf5 · herda contato E responsável do cadastro do cliente SÓ quando o campo está
+                // vazio (nunca sobrescreve o que foi digitado/escolhido, nem o que a campanha já tinha).
+                if (id && (!form.contato.trim() || !form.responsavel_id)) void (async () => {
+                  const { data } = await supabase.from('agency_clientes').select('contato_principal, responsavel_id').eq('id', id).maybeSingle()
+                  const cli = data as { contato_principal: string | null; responsavel_id: string | null } | null
+                  const contatoCli = cli?.contato_principal ?? ''
+                  const respCli = cli?.responsavel_id ?? ''
+                  setForm((f) => {
+                    if (!f || f.cliente_id !== id) return f
+                    const next = { ...f }
+                    if (contatoCli && !f.contato.trim()) next.contato = contatoCli
+                    if (respCli && !f.responsavel_id && pessoas.some((p) => p.id === respCli)) next.responsavel_id = respCli
+                    return next
+                  })
+                })()
+              }} style={inp} data-testid="campanha-f-cliente">
                 <option value="">— Sem cliente —</option>
                 {clientes.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
               </select>
+            </Campo>
+            {/* req acfa5bf5 · Contato do cliente herdado (editável): pré-preenchido do cadastro do cliente,
+                editável só quando muda — evita redigitar o contato em cada campanha. */}
+            <Campo label="Contato do cliente" ajuda="pm.campanhas.campo_contato">
+              <input type="text" value={form.contato} onChange={(e) => setForm({ ...form, contato: e.target.value })} style={inp} data-testid="campanha-f-contato" placeholder="quem fala pelo cliente (nome, e-mail ou telefone)" />
+              {form.contato && form.cliente_id ? (
+                <span style={{ marginTop: 4, display: 'block', fontSize: 'var(--ps-fs-xs)', color: TEXTM }} data-testid="campanha-f-contato-herdado">Herdado do cadastro do cliente — você pode trocar.</span>
+              ) : null}
+            </Campo>
+            {/* req acfa5bf5 · Responsável herdado (editável): pré-preenchido do responsável do cadastro do
+                cliente quando vazio — nunca troca quem você já escolheu. Lista as pessoas da agência. */}
+            <Campo label="Responsável" ajuda="pm.campanhas.campo_responsavel">
+              <select value={form.responsavel_id} onChange={(e) => setForm({ ...form, responsavel_id: e.target.value })} style={inp} data-testid="campanha-f-responsavel">
+                <option value="">— Sem responsável —</option>
+                {pessoas.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
+              </select>
+              {form.responsavel_id && form.cliente_id ? (
+                <span style={{ marginTop: 4, display: 'block', fontSize: 'var(--ps-fs-xs)', color: TEXTM }} data-testid="campanha-f-responsavel-herdado">Herdado do cadastro do cliente — você pode trocar.</span>
+              ) : null}
             </Campo>
             <div style={{ display: 'flex', gap: 'var(--ps-space-3)', flexWrap: 'wrap' }}>
               <Campo label="Início" ajuda="pm.campanhas.campo_inicio" flex>
@@ -299,13 +434,13 @@ function Campo({ label, ajuda, children, flex }: { label: string; ajuda: string;
 function Th({ children, chave }: { children?: ReactNode; chave?: string }) { return <th style={{ textAlign: 'left', padding: '8px 12px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, textTransform: 'uppercase', color: TEXTM }}>{children}{chave && <AjudaCampo chave={chave} rota={ROTA} />}</th> }
 function Td({ children, style }: { children?: ReactNode; style?: CSSProperties }) { return <td style={{ padding: '8px 12px', color: TEXTO, ...style }}>{children}</td> }
 const botaoBase: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontWeight: 700 }
-const btnPri: CSSProperties = { ...botaoBase, border: 'none', background: DESTAQUE, color: 'white', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', minHeight: 42 }
+const btnPri: CSSProperties = { ...botaoBase, border: 'none', background: DESTAQUE, color: CONTRASTE, borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', minHeight: 42 }
 const btnOk: CSSProperties = { ...botaoBase, border: `1px solid ${VERDE}`, color: VERDE, background: SUPERF, borderRadius: 'var(--ps-raio-botao)', padding: '5px 10px', fontSize: 'var(--ps-fs-xs)', fontWeight: 600, minHeight: 36 }
 const btnGhost: CSSProperties = { ...botaoBase, border: `1px solid ${BORDA}`, color: TEXTO, background: SUPERF, borderRadius: 'var(--ps-raio-botao)', padding: '5px 10px', fontSize: 'var(--ps-fs-xs)', fontWeight: 600, minHeight: 36 }
 const btnDel: CSSProperties = { ...botaoBase, border: `1px solid ${VERMELHO}`, color: VERMELHO, background: SUPERF, borderRadius: 'var(--ps-raio-botao)', padding: '5px 10px', fontSize: 'var(--ps-fs-xs)', fontWeight: 600, minHeight: 36 }
-const btnDelSolido: CSSProperties = { ...botaoBase, border: 'none', background: VERMELHO, color: 'white', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', minHeight: 42 }
+const btnDelSolido: CSSProperties = { ...botaoBase, border: 'none', background: VERMELHO, color: CONTRASTE, borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', minHeight: 42 }
 const inp: CSSProperties = { width: '100%', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '9px 10px', fontSize: 'var(--ps-fs-sm)', marginTop: 4, boxSizing: 'border-box', minHeight: 40, color: TEXTO, background: SUPERF }
 const linhaJob: CSSProperties = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 'var(--ps-fs-sm)', color: TEXTO, padding: '6px 0', borderTop: `1px solid ${BORDA}` }
-const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESTRUT, color: 'white', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm)', zIndex: 80 }
-const modalWrap: CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(42,30,22,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--ps-space-4)', zIndex: 70 }
+const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESTRUT, color: CONTRASTE, padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm)', zIndex: 80 }
+const modalWrap: CSSProperties = { position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-estrutura) 45%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--ps-space-4)', zIndex: 70 }
 const modalBox: CSSProperties = { background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: 'var(--ps-space-5)', width: '100%', maxWidth: 480, maxHeight: '90vh', overflowY: 'auto', boxShadow: 'var(--ps-sombra)' }

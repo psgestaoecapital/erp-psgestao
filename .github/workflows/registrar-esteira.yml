@@ -4,7 +4,8 @@ name: Registrar esteira (aba Codes)
 # workflow_run roda o código da MAIN; checkout só de scripts/dev. Falha vira ::warning, nunca derruba nada.
 on:
   workflow_run:
-    workflows: ['Aceitação da main (banco de testes)', 'Aceitação (preview)']
+    # CEO 08/12: deixou de ouvir 'Aceitação da main (banco de testes)' (bancos de teste desligados; religáveis).
+    workflows: ['Aceitação (preview)']
     types: [requested, in_progress, completed]
   workflow_dispatch:
 

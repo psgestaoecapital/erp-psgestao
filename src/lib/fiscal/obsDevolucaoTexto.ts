@@ -23,3 +23,16 @@ export function textoObsDevolucaoCompra(chave: string, nota: NotaOrigem | null):
   const data = nota?.data_emissao ? dataBR(String(nota.data_emissao)) : ''
   return `Devolução referente à NF-e nº ${numero}, série ${serie}${data ? `, emitida em ${data}` : ''} - chave de acesso ${chave}.`
 }
+
+// Junta o texto livre que o operador escreveu nas Informações Complementares à linha automática da nota de origem.
+// O texto do operador é PRESERVADO e vem primeiro; a linha da origem é acrescentada SEM duplicar: se o operador já
+// citou a chave (44 dígitos) da nota, a linha não é repetida. Sem texto do operador, sai só a linha automática.
+// Os avisos fiscais obrigatórios (ex.: frase do Simples) são acrescentados depois, pelo nfe-builder (sem duplicar).
+export function combinarObsDevolucao(textoUsuario: string | undefined | null, chave: string, nota: NotaOrigem | null): string {
+  const auto = textoObsDevolucaoCompra(chave, nota)
+  const user = (textoUsuario ?? '').trim()
+  if (!user) return auto
+  const chaveDig = String(chave).replace(/\D/g, '')
+  const jaCita = chaveDig.length === 44 && user.replace(/\D/g, '').includes(chaveDig)
+  return jaCita ? user : `${user} | ${auto}`
+}

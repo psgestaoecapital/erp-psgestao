@@ -14,9 +14,9 @@
 //   (a cor aplicada no cabeçalho é DADO do cliente — o hex do kit da marca, validado — não uma cor de design cravada.)
 // RD-95: "?" em todo filtro/indicador/ação (chaves pm.painel_cliente.* semeadas nas migrations desta tela).
 // Code: desenvolvedor_5_g
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import Link from 'next/link'
-import { Globe, Share2, Megaphone, Search, Briefcase, CalendarCheck, PlugZap, Palette, Projector } from 'lucide-react'
+import { Globe, Share2, Megaphone, Search, Briefcase, CalendarCheck, PlugZap, Palette, Projector, Link2, Copy, Check, Ban, CalendarClock, Inbox, ArrowRight } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
@@ -45,6 +45,17 @@ type Resumo = { jobs: number; pecas: number; ultima_entrega: string | null }
 type Cor = { nome?: string; hex?: string }
 type Logo = { url?: string; nome?: string }
 type Marca = { existe: boolean; cores: Cor[]; logos: Logo[] }
+type LinkRow = {
+  id: string; criado_em: string; expira_em: string | null; revogado_em: string | null
+  ultimo_acesso_em: string | null; situacao: 'ativo' | 'vencido' | 'revogado'
+}
+
+// Validade do link público (dias). Um link ativo por cliente; gerar de novo revoga o anterior.
+const VALIDADES: { dias: number; rotulo: string }[] = [
+  { dias: 30, rotulo: '30 dias' },
+  { dias: 60, rotulo: '60 dias' },
+  { dias: 90, rotulo: '90 dias' },
+]
 
 // Canais de marketing do painel white-label. Fatia 1: sem conector pago, cada canal mostra o estado honesto
 // "conecte sua conta" (RD-38) e leva à tela de integrações. Rótulos genéricos (RD-100: sem nome de terceiro).
@@ -66,6 +77,13 @@ function dataBr(iso: string | null): string {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return '—'
   return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })
+}
+
+function dataHoraBr(iso: string | null): string {
+  if (!iso) return 'ainda não aberto'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return '—'
+  return d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
 // Só aceita hex #RRGGBB vindo do kit da marca (DADO do cliente). Qualquer outra coisa → null (cai no token padrão).
@@ -93,6 +111,76 @@ export default function PainelClientePage() {
   const [apresentacao, setApresentacao] = useState(false)
   const [carregando, setCarregando] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
+
+  // Link público do painel (fatia 3): ciclo de vida gerar/copiar/listar/revogar.
+  const [links, setLinks] = useState<LinkRow[]>([])
+  const [linkDias, setLinkDias] = useState(30)
+  const [linkGerado, setLinkGerado] = useState<string | null>(null)
+  const [linkOcupado, setLinkOcupado] = useState(false)
+  const [linkCopiado, setLinkCopiado] = useState(false)
+  const [linkErro, setLinkErro] = useState<string | null>(null)
+  const [confirmaRevogar, setConfirmaRevogar] = useState<string | null>(null)
+
+  const carregarLinks = useCallback(async (cli: string) => {
+    if (!cli) { setLinks([]); return }
+    const { data, error } = await supabase.rpc('fn_pm_painel_link_listar', { p_cliente_id: cli })
+    if (error) { setLinkErro(erroAmigavel(error)); return }
+    const r = data as { ok?: boolean; links?: LinkRow[] } | null
+    if (r?.ok) setLinks(Array.isArray(r.links) ? r.links : [])
+  }, [])
+
+  useEffect(() => {
+    setLinkGerado(null); setLinkCopiado(false); setLinkErro(null); setConfirmaRevogar(null)
+    void carregarLinks(clienteId)
+  }, [clienteId, carregarLinks])
+
+  const gerarLink = useCallback(async () => {
+    if (!clienteId || linkOcupado) return
+    setLinkOcupado(true); setLinkErro(null); setLinkCopiado(false)
+    try {
+      const { data, error } = await supabase.rpc('fn_pm_painel_link_gerar', { p_cliente_id: clienteId, p_dias: linkDias })
+      if (error) { setLinkErro(erroAmigavel(error)); return }
+      const r = data as { ok?: boolean; erro?: string; token?: string } | null
+      if (!r?.ok || !r.token) { setLinkErro(r?.erro === 'sem permissao' ? 'Você não tem acesso a este cliente.' : (r?.erro || 'Não foi possível gerar o link.')); return }
+      const base = typeof window !== 'undefined' ? window.location.origin : ''
+      setLinkGerado(`${base}/p/painel/${r.token}`)
+      await carregarLinks(clienteId)
+    } catch (e) {
+      setLinkErro(erroAmigavel(e))
+    } finally {
+      setLinkOcupado(false)
+    }
+  }, [clienteId, linkDias, linkOcupado, carregarLinks])
+
+  const copiarLink = useCallback(async () => {
+    if (!linkGerado) return
+    try {
+      await navigator.clipboard.writeText(linkGerado)
+      setLinkCopiado(true)
+      setTimeout(() => setLinkCopiado(false), 2500)
+    } catch {
+      // navegador bloqueou a cópia automática — o endereço continua visível para seleção manual
+      setLinkErro('Não foi possível copiar automaticamente — selecione o endereço acima e copie manualmente.')
+    }
+  }, [linkGerado])
+
+  const revogarLink = useCallback(async (id: string) => {
+    if (linkOcupado) return
+    setLinkOcupado(true); setLinkErro(null)
+    try {
+      const { data, error } = await supabase.rpc('fn_pm_painel_link_revogar', { p_id: id })
+      if (error) { setLinkErro(erroAmigavel(error)); return }
+      const r = data as { ok?: boolean; erro?: string } | null
+      if (!r?.ok) { setLinkErro(r?.erro === 'sem permissao' ? 'Você não tem acesso a este cliente.' : (r?.erro || 'Não foi possível revogar o link.')); return }
+      setConfirmaRevogar(null)
+      if (linkGerado) setLinkGerado(null)
+      await carregarLinks(clienteId)
+    } catch (e) {
+      setLinkErro(erroAmigavel(e))
+    } finally {
+      setLinkOcupado(false)
+    }
+  }, [clienteId, linkOcupado, linkGerado, carregarLinks])
 
   useEffect(() => {
     if (!companyId) { setClientes([]); return }
@@ -299,6 +387,131 @@ export default function PainelClientePage() {
           {cabecalhoMarca}
 
           {carregando && !resumo ? <Esqueleto linhas={3} /> : <FaixaKpi itens={kpis} carregando={carregando} />}
+
+          {/* Estado vazio com próximo passo (req 4968ba7f): cliente sem nenhuma produção no período → leva a quem gera o dado. */}
+          {!carregando && resumo && resumo.jobs === 0 && resumo.pecas === 0 && (
+            <EstadoVazio
+              titulo="Nenhuma produção deste cliente no período"
+              descricao="Assim que a agência registrar trabalhos e peças para este cliente, eles aparecem aqui. Comece abrindo a Produção."
+              icone={<Inbox size={28} strokeWidth={1.75} aria-hidden />}
+              acao={
+                <Link
+                  href="/dashboard/producao"
+                  style={{
+                    display: 'inline-flex', alignItems: 'center', gap: 6, height: 'var(--ps-campo-altura, 40px)',
+                    padding: '0 14px', borderRadius: 'var(--ps-raio-botao, 8px)',
+                    background: 'var(--ps-destaque)', color: 'var(--ps-destaque-contraste)',
+                    fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, textDecoration: 'none',
+                  }}
+                >
+                  Abrir a Produção<ArrowRight size={16} strokeWidth={1.75} aria-hidden />
+                </Link>
+              }
+            />
+          )}
+
+          {/* Link público do painel — fatia 3 (gerar/copiar/listar/revogar). Some no modo apresentação (é controle interno). */}
+          {!apresentacao && (
+            <section aria-label="Link público do painel" style={{ ...cartao, gap: 'var(--ps-space-3, 12px)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <Link2 size={18} strokeWidth={1.75} aria-hidden style={{ color: 'var(--ps-icone, #C8941A)' }} />
+                <h2 style={{ margin: 0, fontSize: 'var(--ps-fs-md, 16px)', color: TEXTO, fontWeight: 700 }}>Link público do painel</h2>
+                <AjudaCampo chave="pm.painel_cliente.link_secao" rota={ROTA} />
+              </div>
+              <p style={{ margin: 0, fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM }}>
+                Gere um endereço para {nomeCliente ?? 'o cliente'} acompanhar o próprio painel sem login. Você escolhe a validade, copia para enviar e revoga quando quiser.
+              </p>
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'end', gap: 'var(--ps-space-3, 12px)' }}>
+                <label style={{ display: 'grid', gap: 4, minWidth: 150 }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM }}>
+                    Validade<AjudaCampo chave="pm.painel_cliente.link_dias" rota={ROTA} />
+                  </span>
+                  <select style={campo} value={linkDias} onChange={(e) => setLinkDias(Number(e.target.value))} aria-label="Validade do link">
+                    {VALIDADES.map((v) => <option key={v.dias} value={v.dias}>{v.rotulo}</option>)}
+                  </select>
+                </label>
+                <button
+                  type="button" onClick={() => void gerarLink()} disabled={linkOcupado}
+                  style={{
+                    display: 'inline-flex', alignItems: 'center', gap: 6, height: 'var(--ps-campo-altura, 40px)',
+                    padding: '0 14px', border: 'none', borderRadius: 'var(--ps-raio-botao, 8px)',
+                    background: 'var(--ps-destaque)', color: 'var(--ps-destaque-contraste)', fontSize: 'var(--ps-fs-sm, 14px)',
+                    fontWeight: 600, cursor: linkOcupado ? 'default' : 'pointer', opacity: linkOcupado ? 0.7 : 1,
+                  }}
+                >
+                  <Link2 size={16} strokeWidth={1.75} aria-hidden />{linkOcupado ? 'Gerando…' : 'Gerar link'}
+                  <AjudaCampo chave="pm.painel_cliente.link_gerar" rota={ROTA} />
+                </button>
+              </div>
+
+              {linkGerado && (
+                <div style={{ ...cartao, background: 'var(--ps-estrutura)', gap: 'var(--ps-space-2, 8px)' }}>
+                  <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM }}>Copie e envie agora — por segurança a chave não é mostrada de novo:</span>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--ps-space-2, 8px)' }}>
+                    <code style={{ flex: '1 1 260px', minWidth: 0, overflowWrap: 'anywhere', fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTO, background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-botao, 8px)', padding: '8px 10px' }}>{linkGerado}</code>
+                    <button
+                      type="button" onClick={() => void copiarLink()}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 'var(--ps-campo-altura, 40px)', padding: '0 14px', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-botao, 8px)', background: SUPERF, color: TEXTO, fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, cursor: 'pointer' }}
+                    >
+                      {linkCopiado ? <Check size={16} strokeWidth={1.75} aria-hidden /> : <Copy size={16} strokeWidth={1.75} aria-hidden />}
+                      {linkCopiado ? 'Copiado' : 'Copiar'}
+                      <AjudaCampo chave="pm.painel_cliente.link_copiar" rota={ROTA} />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {linkErro && <ErroAmigavel descricao={linkErro} />}
+
+              <div style={{ display: 'grid', gap: 'var(--ps-space-2, 8px)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, fontWeight: 600 }}>Links deste cliente</span>
+                  <AjudaCampo chave="pm.painel_cliente.link_lista" rota={ROTA} />
+                </div>
+                {links.length === 0 ? (
+                  <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM }}>Nenhum link gerado ainda.</span>
+                ) : (
+                  <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 'var(--ps-space-2, 8px)' }}>
+                    {links.map((l) => {
+                      const cor = l.situacao === 'ativo' ? 'var(--ps-ok, #1F7A3D)' : l.situacao === 'vencido' ? 'var(--ps-alerta, #92600A)' : TEXTM
+                      const rotulo = l.situacao === 'ativo' ? 'Ativo' : l.situacao === 'vencido' ? 'Vencido' : 'Revogado'
+                      return (
+                        <li key={l.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--ps-space-2, 8px)', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-botao, 8px)', background: SUPERF, padding: '8px 10px' }}>
+                          <div style={{ display: 'grid', gap: 2, minWidth: 0 }}>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTO, fontWeight: 600 }}>
+                              <span aria-hidden style={{ width: 8, height: 8, borderRadius: 999, background: cor }} />{rotulo}
+                            </span>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM }}>
+                              <CalendarClock size={14} strokeWidth={1.75} aria-hidden />
+                              {l.expira_em ? `vence ${dataBr(l.expira_em)}` : 'sem validade'} · último acesso: {dataHoraBr(l.ultimo_acesso_em)}
+                            </span>
+                          </div>
+                          {l.situacao === 'ativo' && (
+                            confirmaRevogar === l.id ? (
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM }}>Revogar este link?</span>
+                                <button type="button" onClick={() => void revogarLink(l.id)} disabled={linkOcupado}
+                                  style={{ height: 32, padding: '0 10px', border: 'none', borderRadius: 'var(--ps-raio-botao, 8px)', background: 'var(--ps-perigo, #B91C1C)', color: 'var(--ps-perigo-contraste, #fff)', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, cursor: 'pointer' }}>Confirmar</button>
+                                <button type="button" onClick={() => setConfirmaRevogar(null)}
+                                  style={{ height: 32, padding: '0 10px', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-botao, 8px)', background: SUPERF, color: TEXTO, fontSize: 'var(--ps-fs-sm, 14px)', cursor: 'pointer' }}>Cancelar</button>
+                              </span>
+                            ) : (
+                              <button type="button" onClick={() => setConfirmaRevogar(l.id)}
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 32, padding: '0 10px', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-botao, 8px)', background: SUPERF, color: TEXTO, fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, cursor: 'pointer' }}>
+                                <Ban size={14} strokeWidth={1.75} aria-hidden />Revogar
+                                <AjudaCampo chave="pm.painel_cliente.link_revogar" rota={ROTA} />
+                              </button>
+                            )
+                          )}
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+              </div>
+            </section>
+          )}
 
           {/* Canais de marketing — estado honesto "conecte sua conta" até existir conector (RD-38). */}
           <section aria-label="Canais de marketing" style={{ display: 'grid', gap: 'var(--ps-space-3, 12px)' }}>

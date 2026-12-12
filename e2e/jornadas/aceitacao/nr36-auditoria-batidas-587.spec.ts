@@ -35,8 +35,17 @@ async function rpc(fn: string, args: Record<string, unknown>) {
     try { corpo = txt ? (JSON.parse(txt) as Record<string, unknown>) : null } catch { corpo = null }
     return { status: r.status, corpo }
   }
+  // conserto-main (#587 intermitente no @pos da main, 10/12): sob CARGA do banco (ETL de cliente concorrente
+  // com statement_timeout=0 saturando a produção) a RPC pode voltar 5xx TRANSITÓRIO — ex.: 57014 "canceling
+  // statement due to statement timeout" chega como HTTP 500 COM corpo JSON {code,message}, que o retry antigo
+  // (só quando corpo === null) NÃO re-tentava, e o teste caía em expect(status).toBe(200). Repetimos SÓ no
+  // transitório (corpo vazio OU status >= 500), até 2× com recuo. Nenhum expect é afrouxado: erro de NEGÓCIO
+  // (sem_justificativa / falta_horario) volta HTTP 200 com {erro:...} — status < 500 e corpo != null → não repete.
   let res = await chamar()
-  if (res.corpo === null) { await new Promise((ok) => setTimeout(ok, 500)); res = await chamar() }
+  for (let tent = 0; tent < 2 && (res.corpo === null || res.status >= 500); tent++) {
+    await new Promise((ok) => setTimeout(ok, 500 * (tent + 1)))
+    res = await chamar()
+  }
   return { status: res.status, corpo: res.corpo as Record<string, unknown> }
 }
 const ts = (h: string) => `${DIA}T${h}:00-03:00`

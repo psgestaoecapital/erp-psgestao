@@ -42,7 +42,7 @@ const PRAZO_ORCAR_DIAS = 5
 const ACAO_LBL: Record<string, string> = { etapa_mudou: 'moveu', criada: 'criou', ganha: 'ganhou', perdida: 'perdeu', retornou_funil: 'retornou' }
 const fmtDiaMes = (iso: string | null) => { if (!iso) return ''; const d = new Date(iso); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}` }
 function linkDaEtapa(etapa: string): { href: string; tip: string } | null {
-  if (etapa === 'orcando' || etapa === 'proposta_enviada') return { href: '/dashboard/orcamentos', tip: 'Ver orçamentos desta empresa' }
+  if (etapa === 'orcando' || etapa === 'proposta_enviada') return { href: '/dashboard/projetos/orcamentos', tip: 'Ver orçamentos desta empresa' }
   if (etapa === 'visita_agendada' || etapa === 'visita_feita') return { href: '/dashboard/projetos/visitas?area=hub', tip: 'Ver visitas desta empresa' }
   if (etapa === 'ganho') return { href: '/dashboard/projetos/obras?area=hub', tip: 'Ver obras desta empresa' }
   return null
@@ -213,7 +213,7 @@ export default function OportunidadesKanban({
     }
     await aplicarMove(cardId, 'orcando', etapaAtual, null)
     onMoved(j.ja_existia ? `Já existe o orçamento ${j.numero} — abrindo para anexar o PDF.` : `Orçamento ${j.numero} criado (envelope). Anexe o PDF do orçamento.`)
-    if (j.orcamento_id) router.push(`/dashboard/orcamentos?id=${j.orcamento_id}`)
+    if (j.orcamento_id) router.push(`/dashboard/projetos/orcamentos?id=${j.orcamento_id}`)
   }
 
   async function confirmarPerda() {
@@ -235,7 +235,7 @@ export default function OportunidadesKanban({
       return
     }
     onMoved(j.ja_existia ? `Orçamento ${j.numero} já existia — abrindo.` : `Orçamento ${j.numero} criado da oportunidade.`)
-    if (j.orcamento_id) router.push(`/dashboard/orcamentos?id=${j.orcamento_id}`)
+    if (j.orcamento_id) router.push(`/dashboard/projetos/orcamentos?id=${j.orcamento_id}`)
   }
 
   async function carregar() {
@@ -640,7 +640,7 @@ export default function OportunidadesKanban({
                       <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 4 }} onClick={(e) => e.stopPropagation()}>
                         {orcMap[c.id] ? (
                           <button
-                            onClick={() => router.push(`/dashboard/orcamentos?id=${orcMap[c.id].orcamento_id}`)}
+                            onClick={() => router.push(`/dashboard/projetos/orcamentos?id=${orcMap[c.id].orcamento_id}`)}
                             title="Abrir orçamento vinculado"
                             style={{
                               width: '100%', textAlign: 'left', cursor: 'pointer', fontSize: 11, fontWeight: 600,
@@ -794,7 +794,7 @@ export default function OportunidadesKanban({
                             </span>
                           )}
                           {it.orcamento_id ? (
-                            <button onClick={() => router.push(`/dashboard/orcamentos?id=${it.orcamento_id}`)}
+                            <button onClick={() => router.push(`/dashboard/projetos/orcamentos?id=${it.orcamento_id}`)}
                               style={{ ...cardActBtn, padding: '5px 12px', fontSize: 12 }}>Ver orçamento →</button>
                           ) : (
                             <span style={{ fontSize: 11.5, color: TEXTM, fontStyle: 'italic' }}>sem orçamento vinculado</span>

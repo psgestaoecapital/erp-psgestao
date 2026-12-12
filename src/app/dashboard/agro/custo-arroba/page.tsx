@@ -10,13 +10,19 @@ import { parseNumBR } from '@/lib/num'
 import { comPrazo, MSG_CARREGAMENTO_FALHOU } from '@/lib/comPrazo'
 import { useEmpresaSelecionada, usePropriedade } from '@/lib/agro/usePecuaria'
 import { erroAmigavel } from '@/lib/erroAmigavel'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 
-const ESP = '#3D2314'
-const BG = '#FAF7F2'
-const GOLD = '#C8941A'
-const LINE = '#E7DECF'
-const ESP60 = 'rgba(61,35,20,0.6)'
-const GREEN = '#5C8D3F'
+const AJ_ROTA = '/dashboard/agro/custo-arroba'
+
+// Paleta pelos tokens do Padrão de Tela PS (RD-106) — mesmos nomes da tela irmã Custos do posto.
+const ESP = 'var(--ps-estrutura)'
+const BG = 'var(--ps-fundo)'
+const GOLD = 'var(--ps-destaque)'
+const LINE = 'var(--ps-borda)'
+const ESP60 = 'color-mix(in srgb, var(--ps-estrutura) 60%, transparent)'
+const GREEN = 'color-mix(in srgb, var(--ps-verde) 55%, var(--ps-estrutura))'
+const RED = 'var(--ps-vermelho)'
+const SUP = 'var(--ps-superficie)'
 
 type Aba = 'lancamentos' | 'rateio' | 'indicadores'
 type Lote = { id: string; codigo: string; fase: string | null; modo: string | null }
@@ -78,7 +84,7 @@ export default function CustoProducaoPage() {
       setLotes((lo.data ?? []) as Lote[])
       setLancs((la.data ?? []) as Lancamento[])
     } catch {
-      setMsg('❌ ' + MSG_CARREGAMENTO_FALHOU)
+      setMsg('Erro: ' + MSG_CARREGAMENTO_FALHOU)
     }
   }, [empresaUnica])
 
@@ -149,7 +155,7 @@ export default function CustoProducaoPage() {
 
   return (
     <div style={{ padding: 24, background: BG, minHeight: '100vh', color: ESP }}>
-      <div style={{ marginBottom: 4, fontSize: 22, fontWeight: 800 }}>💵 Custo de Produção</div>
+      <div style={{ marginBottom: 4, fontSize: 22, fontWeight: 800 }}>Custo de Produção</div>
       <div style={{ marginBottom: 16, fontSize: 13, color: ESP60 }}>
         Custo ÷ produção da fase. Cria mede por bezerro; recria/engorda/terminação por @. Comum rateado por UA.
       </div>
@@ -163,14 +169,14 @@ export default function CustoProducaoPage() {
       {/* período global (rateio + indicadores) */}
       {(aba === 'rateio' || aba === 'indicadores') && (
         <div style={{ display: 'flex', gap: 12, alignItems: 'end', marginBottom: 16, flexWrap: 'wrap' }}>
-          <label style={{ fontSize: 12, color: ESP60 }}>De<br /><input type="date" value={ini} onChange={(e) => setIni(e.target.value)} style={inp} /></label>
-          <label style={{ fontSize: 12, color: ESP60 }}>Até<br /><input type="date" value={fim} onChange={(e) => setFim(e.target.value)} style={inp} /></label>
+          <label style={{ fontSize: 12, color: ESP60 }}>De<AjudaCampo chave="agro.custo.periodo_de" rota={AJ_ROTA} /><br /><input type="date" value={ini} onChange={(e) => setIni(e.target.value)} style={inp} /></label>
+          <label style={{ fontSize: 12, color: ESP60 }}>Até<AjudaCampo chave="agro.custo.periodo_ate" rota={AJ_ROTA} /><br /><input type="date" value={fim} onChange={(e) => setFim(e.target.value)} style={inp} /></label>
           {aba === 'rateio' && <button onClick={() => void rodarRateio()} disabled={busy} style={btnPri}>{busy ? 'Rodando…' : 'Rodar rateio'}</button>}
           {aba === 'indicadores' && <button onClick={() => void carregarIndicadores()} disabled={busy} style={btnPri}>{busy ? 'Calculando…' : 'Calcular indicadores'}</button>}
         </div>
       )}
 
-      {msg && <div style={{ marginBottom: 12, fontSize: 13, color: msg.startsWith('Erro') ? '#C44536' : GREEN }}>{msg}</div>}
+      {msg && <div style={{ marginBottom: 12, fontSize: 13, color: msg.startsWith('Erro') ? RED : GREEN }}>{msg}</div>}
 
       {/* ── ABA LANÇAMENTOS ── */}
       {aba === 'lancamentos' && (
@@ -178,31 +184,31 @@ export default function CustoProducaoPage() {
           <div style={card}>
             <div style={{ fontWeight: 700, marginBottom: 10 }}>Novo lançamento</div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 10 }}>
-              <label style={lbl}>Apropriação
+              <label style={lbl}>Apropriação<AjudaCampo chave="agro.custo.apropriacao" rota={AJ_ROTA} />
                 <select value={fTipo} onChange={(e) => setFTipo(e.target.value)} style={inp}>
                   {TIPOS.map((t) => <option key={t} value={t}>{t === 'direto' ? 'Direto (1 lote)' : t === 'comum' ? 'Comum (rateável)' : 'Extra (fora do indicador)'}</option>)}
                 </select>
               </label>
-              <label style={lbl}>Lote {fTipo === 'comum' && <span style={{ color: ESP60 }}>(n/a)</span>}
+              <label style={lbl}>Lote {fTipo === 'comum' && <span style={{ color: ESP60 }}>(n/a)</span>}<AjudaCampo chave="agro.custo.lote" rota={AJ_ROTA} />
                 <select value={fLote} onChange={(e) => setFLote(e.target.value)} disabled={fTipo === 'comum'} style={inp}>
                   <option value="">— selecione —</option>
                   {lotes.map((l) => <option key={l.id} value={l.id}>{l.codigo} ({l.fase})</option>)}
                 </select>
               </label>
-              <label style={lbl}>Categoria
+              <label style={lbl}>Categoria<AjudaCampo chave="agro.custo.categoria" rota={AJ_ROTA} />
                 <select value={fCat} onChange={(e) => setFCat(e.target.value)} style={inp}>
                   {CATEGORIAS.map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
               </label>
-              <label style={lbl}>Valor (R$)<input value={fValor} onChange={(e) => setFValor(e.target.value)} placeholder="0,00" style={inp} /></label>
-              <label style={lbl}>Competência<input type="date" value={fComp} onChange={(e) => setFComp(e.target.value)} style={inp} /></label>
-              <label style={lbl}>Diluir (meses)<input value={fDilui} onChange={(e) => setFDilui(e.target.value)} style={inp} /></label>
-              <label style={lbl}>Ciclo (opcional)<input value={fCiclo} onChange={(e) => setFCiclo(e.target.value)} placeholder="estacao_monta_2026" style={inp} /></label>
-              <label style={lbl}>Descrição<input value={fDesc} onChange={(e) => setFDesc(e.target.value)} style={inp} /></label>
+              <label style={lbl}>Valor (R$)<AjudaCampo chave="agro.custo.valor" rota={AJ_ROTA} /><input value={fValor} onChange={(e) => setFValor(e.target.value)} placeholder="0,00" style={inp} /></label>
+              <label style={lbl}>Competência<AjudaCampo chave="agro.custo.competencia" rota={AJ_ROTA} /><input type="date" value={fComp} onChange={(e) => setFComp(e.target.value)} style={inp} /></label>
+              <label style={lbl}>Diluir (meses)<AjudaCampo chave="agro.custo.diluicao" rota={AJ_ROTA} /><input value={fDilui} onChange={(e) => setFDilui(e.target.value)} style={inp} /></label>
+              <label style={lbl}>Ciclo (opcional)<AjudaCampo chave="agro.custo.ciclo" rota={AJ_ROTA} /><input value={fCiclo} onChange={(e) => setFCiclo(e.target.value)} placeholder="estacao_monta_2026" style={inp} /></label>
+              <label style={lbl}>Descrição<AjudaCampo chave="agro.custo.descricao" rota={AJ_ROTA} /><input value={fDesc} onChange={(e) => setFDesc(e.target.value)} style={inp} /></label>
             </div>
             <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
               <button onClick={() => void salvarLancamento()} disabled={busy} style={btnPri}>Salvar lançamento</button>
-              <button onClick={() => void importarFinanceiro()} disabled={busy} style={btnSec} title={`Traz de Contas a Pagar do período ${ini} a ${fim} (centro de custo pecuário)`}>⇩ Importar do financeiro</button>
+              <button onClick={() => void importarFinanceiro()} disabled={busy} style={btnSec} title={`Traz de Contas a Pagar do período ${ini} a ${fim} (centro de custo pecuário)`}>Importar do financeiro</button>
             </div>
           </div>
 
@@ -217,7 +223,7 @@ export default function CustoProducaoPage() {
                   {lancs.map((l) => (
                     <tr key={l.id} style={{ borderTop: `1px solid ${LINE}` }}>
                       <td style={td}>{l.data_competencia}</td>
-                      <td style={td}><span style={{ padding: '1px 6px', borderRadius: 4, fontSize: 11, background: l.tipo_apropriacao === 'extra' ? '#eee' : l.tipo_apropriacao === 'direto' ? '#E8F4DC' : '#FBF3E0' }}>{l.tipo_apropriacao}</span></td>
+                      <td style={td}><span style={{ padding: '1px 6px', borderRadius: 4, fontSize: 11, background: l.tipo_apropriacao === 'extra' ? `color-mix(in srgb, ${ESP} 8%, ${SUP})` : l.tipo_apropriacao === 'direto' ? `color-mix(in srgb, var(--ps-verde) 16%, ${SUP})` : `color-mix(in srgb, ${GOLD} 16%, ${SUP})` }}>{l.tipo_apropriacao}</span></td>
                       <td style={td}>{loteNome(l.lote_id)}</td>
                       <td style={td}>{l.categoria}</td>
                       <td style={td}>{l.descricao}</td>
@@ -279,8 +285,9 @@ export default function CustoProducaoPage() {
                 <div style={{ fontWeight: 700 }}>{l.codigo} <span style={{ color: ESP60, fontWeight: 400, fontSize: 12 }}>· {l.fase}</span></div>
                 {!ind && <div style={{ color: ESP60, fontSize: 12, marginTop: 8 }}>Clique em "Calcular indicadores".</div>}
                 {ind && ind.indicador === null && (
-                  <div style={{ marginTop: 8, fontSize: 12, color: '#9A6A00', background: '#FBF3E0', padding: 8, borderRadius: 6 }}>
-                    ⚠️ Sem indicador: {ind.motivo}<br />Custo acumulado: {fmtBRL(ind.custo_total)}
+                  <div style={{ marginTop: 8, fontSize: 12, color: `color-mix(in srgb, ${GOLD} 72%, ${ESP})`, background: `color-mix(in srgb, ${GOLD} 16%, ${SUP})`, padding: 8, borderRadius: 6 }}>
+                    Sem indicador: {ind.motivo}<br />Custo acumulado: {fmtBRL(ind.custo_total)}
+                    {ind.custo_ua_dia != null && <><br />Custo por UA.dia: {fmtBRL(ind.custo_ua_dia)}</>}
                   </div>
                 )}
                 {ind && ind.indicador !== null && ind.fase === 'cria' && (
@@ -289,6 +296,8 @@ export default function CustoProducaoPage() {
                     <Kpi label="Bezerros desmamados" val={String(ind.bezerros_desmamados)} />
                     <Kpi label="Taxa de desmame" val={ind.taxa_desmame_pct != null ? ind.taxa_desmame_pct + '%' : '—'} />
                     <Kpi label="Custo/matriz.ano" val={ind.custo_matriz_ano != null ? fmtBRL(ind.custo_matriz_ano) : '—'} />
+                    <Kpi label="Custo por UA.dia" val={ind.custo_ua_dia != null ? fmtBRL(ind.custo_ua_dia) : '—'} />
+                    <Kpi label="UA do lote" val={ind.ua_lote != null ? String(ind.ua_lote) : '—'} />
                     <Kpi label="Custo total do período" val={fmtBRL(ind.custo_total)} />
                   </div>
                 )}
@@ -298,6 +307,8 @@ export default function CustoProducaoPage() {
                     <Kpi label="@ produzidas" val={String(ind.arrobas_produzidas)} />
                     <Kpi label="GMD (kg/dia)" val={ind.gmd_kg_dia != null ? String(ind.gmd_kg_dia) : '—'} />
                     <Kpi label="Custo cabeça.dia" val={ind.custo_cabeca_dia != null ? fmtBRL(ind.custo_cabeca_dia) : '—'} />
+                    <Kpi label="Custo por UA.dia" val={ind.custo_ua_dia != null ? fmtBRL(ind.custo_ua_dia) : '—'} />
+                    <Kpi label="UA do lote" val={ind.ua_lote != null ? String(ind.ua_lote) : '—'} />
                     <Kpi label="Custo total do período" val={fmtBRL(ind.custo_total)} />
                   </div>
                 )}
@@ -320,10 +331,10 @@ function Kpi({ label, val }: { label: string; val: string }) {
   )
 }
 
-const inp: React.CSSProperties = { display: 'block', width: '100%', padding: '6px 8px', border: `1px solid ${LINE}`, borderRadius: 6, fontSize: 13, marginTop: 3, background: '#fff', color: ESP }
+const inp: React.CSSProperties = { display: 'block', width: '100%', padding: '6px 8px', border: `1px solid ${LINE}`, borderRadius: 6, fontSize: 13, marginTop: 3, background: SUP, color: ESP }
 const lbl: React.CSSProperties = { fontSize: 12, color: ESP60 }
-const card: React.CSSProperties = { background: '#fff', border: `1px solid ${LINE}`, borderRadius: 10, padding: 16 }
+const card: React.CSSProperties = { background: SUP, border: `1px solid ${LINE}`, borderRadius: 10, padding: 16 }
 const th: React.CSSProperties = { padding: '6px 8px', fontWeight: 600, whiteSpace: 'nowrap' }
 const td: React.CSSProperties = { padding: '6px 8px', verticalAlign: 'top' }
-const btnPri: React.CSSProperties = { padding: '8px 14px', background: GOLD, color: '#3D2314', border: 'none', borderRadius: 6, fontWeight: 600, cursor: 'pointer', fontSize: 13 }
+const btnPri: React.CSSProperties = { padding: '8px 14px', background: GOLD, color: ESP, border: 'none', borderRadius: 6, fontWeight: 600, cursor: 'pointer', fontSize: 13 }
 const btnSec: React.CSSProperties = { padding: '8px 14px', background: 'transparent', color: ESP, border: `1px solid ${LINE}`, borderRadius: 6, fontWeight: 600, cursor: 'pointer', fontSize: 13 }

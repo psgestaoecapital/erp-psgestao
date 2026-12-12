@@ -6,6 +6,7 @@
 // Parte 1: fiação do aceitacao-pos-migration.yml. Parte 2: a decisão pura (decidirEscopoPos / specsCriticos).
 import { readFileSync } from 'node:fs'
 import { decidirEscopoPos, specsCriticos, DIR_ACEITACAO } from '../merge/escopo-aceitacao'
+import type { ResolverImportadores } from '../merge/escopo-aceitacao'
 import { ehCritico } from '../../e2e/quarentena'
 
 let falhas = 0
@@ -29,6 +30,12 @@ ok(/continue-on-error: true/.test(passoEscopo), 'o passo de escopo é continue-o
 ok(!/npx playwright test e2e\/jornadas\/aceitacao --project/.test(wf), 'nenhum run roda a suíte inteira fixa (sempre pelo alvo)')
 // serialização/segurança do job intactas (grupo demo-e2e, sem cancel-in-progress:true no job producao)
 ok(/group: demo-e2e/.test(wf) && /cancel-in-progress: false/.test(wf), 'serialização demo-e2e intacta (queue:max, sem cancel-in-progress:true)')
+// CEO 09/12 Frente A item 1: escopo VAZIO (só fora-de-produção) curto-circuita o run — @pos verde SEM rodar
+ok(/ACEITACAO_VAZIO=true/.test(wf) && /\$\{ACEITACAO_VAZIO:-\}" = "true"/.test(wf) && /@pos verde sem rodar/.test(wf),
+  'escopo VAZIO (full=false, 0 specs) → curto-circuita: @pos verde sem rodar a suíte')
+// CEO 09/12 Frente A item 5: cache do navegador do Playwright (chave presa ao package-lock)
+ok(/actions\/cache@v4/.test(wf) && /ms-playwright/.test(wf) && /hashFiles\('package-lock\.json'\)/.test(wf),
+  'cache do navegador Playwright presente (chave = package-lock)')
 
 // ── Parte 2: decisão pura ────────────────────────────────────────────────────────────────────────────────────────
 const SPECS = [
@@ -65,13 +72,26 @@ ok(specsCriticos(SPECS).sort().join(',') === CRITICOS.sort().join(',') && CRITIC
 
 // 3) núcleo/compartilhado no lote → full
 for (const [arq, rot] of [
-  ['src/components/Botao.tsx', 'componente compartilhado'],
-  ['src/lib/supabase.ts', 'lib compartilhada'],
-  ['.github/workflows/x.yml', '.github'],
+  ['src/components/Botao.tsx', 'componente compartilhado (sem grafo → conservador)'],
+  ['src/lib/supabase.ts', 'lib de núcleo (cliente supabase)'],
   ['supabase/functions/sync/index.ts', 'edge function'],
 ] as [string, string][]) {
   ok(decidirEscopoPos([arq, 'src/app/dashboard/obras/page.tsx'], SPECS).full === true,
     `3) fallback → suíte completa quando o lote toca ${rot}`)
+}
+
+// 3b) CEO 09/12 item 1 — lote só com arquivos fora de produção → escopo VAZIO (0 specs, nem os críticos entram)
+{
+  const d = decidirEscopoPos(['docs/x/README.md', 'scripts/gates/check-y.ts', '.github/workflows/z.yml'], SPECS)
+  ok(d.full === false && d.specs.length === 0, '3b) lote só fora-de-produção → escopo VAZIO (0 specs, @pos verde sem rodar)')
+}
+
+// 3c) CEO 09/12 item 2 — compartilhado não-core no lote vai pelo grafo (telas que importam) + críticos sempre
+{
+  const fake: ResolverImportadores = (f) => f.includes('propostaPdf') ? ['src/app/dashboard/obras/cronograma/page.tsx'] : []
+  const d = decidirEscopoPos(['src/lib/orcamento/propostaPdf.ts'], SPECS, new Set(), fake)
+  ok(d.full === false && d.specs.includes(`${DIR_ACEITACAO}/caminho-obras-cronograma.spec.ts`), '3c) compartilhado → grafo → jornada da tela importadora (obras)')
+  ok(CRITICOS.every((c) => d.specs.includes(c)), '3c) e SEMPRE todas as jornadas críticas (nunca pula segurança)')
 }
 
 // 4) lote vazio / não-mapeável → roda tudo (nunca pula)

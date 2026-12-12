@@ -60,6 +60,8 @@ export type Unidade = {
   cotacao_base: number | null; cotacao_hoje: number | null; cotacao_competencia: string | null; cotacao_fonte: string | null
   /** competência da série usada como base; indice_base_falta = a série não tem o mês da data-base (cálculo provisório) */
   indice_base_competencia?: string | null; indice_base_falta?: boolean
+  /** contrato com índice sem a série lançada: saldo_rs é nominal em R$ (contrato − pago), sem correção */
+  saldo_sem_indice?: boolean
   /** contrato inteiro: parte em imóvel + parte em dinheiro (parcelas) */
   valor_imovel?: number; valor_dinheiro?: number; valor_contrato_total?: number; parcelas_dinheiro?: number; dinheiro_recebido?: number
   saldo_imovel?: number; saldo_dinheiro?: number; saldo_total?: number

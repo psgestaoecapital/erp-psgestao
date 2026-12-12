@@ -3,10 +3,11 @@
 // "Receitas Anteriores à Opção" (03/12/2026): o contador precisa conferir, mês a mês, a receita bruta dos 13
 // meses anteriores contra o pré-preenchido do PGDAS-D (RBT12 e Fator R / FS12 da folha). Esta tela é só LEITURA:
 // lê a base JÁ computada por fn_fiscal_pgdas_receitas_anteriores (backend #7859, já na main) e mostra, por
-// empresa, os 13 meses com receita (NF-e/NFS-e), RBT12, folha, FS12 e Fator R, com exportação em CSV para o
-// contador. RD-98 n/a (não grava). RD-106: casco PaginaPremium + tokens --ps-* (0 hex solto, 0 font-size solto,
-// 0 emoji); RD-95: "?" em todo indicador/coluna. Sem window.alert/confirm. Escopo por company_id (a função é
-// SECURITY DEFINER e valida a empresa do usuário).
+// empresa, os 13 meses com receita (NF-e/NFS-e), RBT12, folha, FS12 e Fator R, com exportação em CSV e em PDF
+// (impressão) para o contador — como pede o radar RTC item 5 ("exportável CSV/PDF"). RD-98 n/a (não grava).
+// RD-106: casco PaginaPremium + tokens --ps-* (0 hex solto, 0 font-size solto, 0 emoji); RD-95: "?" em todo
+// indicador/coluna. Sem window.alert/confirm. Escopo por company_id (a função é SECURITY DEFINER e valida a
+// empresa do usuário). O PDF usa window.print (sem dependência nova) com cabeçalho só-impressão e @media print.
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
@@ -110,6 +111,10 @@ export default function PgdasReceitasAnterioresPage() {
     URL.revokeObjectURL(url)
   }, [meses, periodo])
 
+  // PDF para o contador: usa a impressão do navegador (sem dependência nova). O @media print branqueia o fundo,
+  // esconde controles (.no-print) e mostra o cabeçalho só-impressão (.only-print).
+  const imprimirPdf = useCallback(() => { window.print() }, [])
+
   const colunas: ColunaTabela<Mes>[] = [
     { chave: 'competencia', titulo: 'Competência', ajudaChave: 'fiscal.pgdas_receitas.col_competencia', render: (m) => compBR(m.competencia), larguraMin: 110 },
     { chave: 'receita_bruta', titulo: 'Receita bruta', ajudaChave: 'fiscal.pgdas_receitas.col_receita_bruta', alinhar: 'fim', render: (m) => brl(m.receita_bruta) },
@@ -142,6 +147,38 @@ export default function PgdasReceitasAnterioresPage() {
       ajudaChave="fiscal.pgdas_receitas.tela"
       subtitulo="Base de conferência do contador: receita bruta dos 13 meses, RBT12 e Fator R contra o pré-preenchido da RFB"
     >
+      <style>{`@media print { .no-print { display: none !important; } .only-print { display: block !important; } body { background: white !important; } } .only-print { display: none; }`}</style>
+
+      {/* Cabeçalho só-impressão: identifica o PDF que o contador anexa ao papel de trabalho */}
+      <div className="only-print" style={{ marginBottom: 'var(--ps-space-4, 16px)' }}>
+        <div style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 600 }}>PGDAS-D · Receitas anteriores à opção</div>
+        <div style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM }}>
+          {periodo.inicio && periodo.fim ? `Período ${compBR(periodo.inicio)} a ${compBR(periodo.fim)} · ` : ''}Emitido em {new Date().toLocaleString('pt-BR')}
+        </div>
+      </div>
+
+      {/* Ação: baixar PDF (impressão do navegador) — além do CSV da tabela */}
+      <div className="no-print" style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 'var(--ps-space-3, 12px)' }}>
+        <button
+          type="button"
+          onClick={imprimirPdf}
+          disabled={loading || !!erro || meses.length === 0}
+          style={{
+            background: 'transparent',
+            color: 'var(--ps-texto)',
+            border: `1px solid ${BORDA}`,
+            borderRadius: 'var(--ps-raio-cartao, 12px)',
+            padding: '8px 14px',
+            fontSize: 'var(--ps-fs-sm)',
+            fontWeight: 600,
+            cursor: loading || !!erro || meses.length === 0 ? 'not-allowed' : 'pointer',
+            opacity: loading || !!erro || meses.length === 0 ? 0.5 : 1,
+          }}
+        >
+          Baixar PDF
+        </button>
+      </div>
+
       {erro ? (
         <div role="alert" style={{ marginBottom: 'var(--ps-space-4, 16px)', padding: '10px 14px', borderRadius: 'var(--ps-raio-cartao, 12px)', border: `1px solid ${BORDA}`, background: 'color-mix(in srgb, var(--ps-vermelho) 8%, transparent)', color: 'var(--ps-texto)', fontSize: 'var(--ps-fs-sm)' }}>
           {erro}

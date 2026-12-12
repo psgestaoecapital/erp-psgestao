@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Fragmento esperado: NFSe/infNFSe/DPS/infDPS/IBSCBS/valores/trib (tributacao integral, CST 000).
+     Estrutura e ordem retiradas do leiaute oficial DPS_NFS-e-RT (NT 009 v1.02) ja no repo:
+       docs/fiscal/xsd/nfse/v1.04.00/anexovi-leiautesrn_rtc_ibscbs-v1-04-02-nt009.xlsx (aba "LEIAUTE DPS_NFS-e - RT")
+     e do catalogo na main public.fiscal_nfse_rtc_leiaute.
+     CST e cClassTrib = A CONFIRMAR (sem dominio no catalogo; a tabela cClassTrib e externa). Nao e valor legal.
+     gIBSCBS (0-1) e OMITIDO no caso de tributacao integral: so vem para situacoes especiais
+     (credito presumido, ajuste, diferimento, estorno, pagamento antecipado). -->
+<trib>
+  <CST>000</CST>
+  <cClassTrib>000000</cClassTrib>
+</trib>
