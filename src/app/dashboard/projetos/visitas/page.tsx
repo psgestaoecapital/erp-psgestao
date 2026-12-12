@@ -438,11 +438,11 @@ export default function VisitasPage() {
                   </div>
                 </div>
                 {atrasada(r, agora) ? (
-                  <span className="text-[11px] px-2 py-1 rounded-full font-medium" style={{ background: '#F4D6D6', color: '#7A1F1F' }} data-testid="visita-badge" title="Visita agendada cuja data já passou">
+                  <span className="text-[12px] px-2 py-1 rounded-full font-medium" style={{ background: '#F4D6D6', color: '#7A1F1F' }} data-testid="visita-badge" title="Visita agendada cuja data já passou">
                     Agendada · atrasada
                   </span>
                 ) : (
-                  <span className="text-[11px] px-2 py-1 rounded-full font-medium" style={{ background: cfg.bg, color: cfg.fg }} data-testid="visita-badge">
+                  <span className="text-[12px] px-2 py-1 rounded-full font-medium" style={{ background: cfg.bg, color: cfg.fg }} data-testid="visita-badge">
                     {cfg.l}
                   </span>
                 )}
