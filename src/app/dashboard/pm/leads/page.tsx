@@ -1,8 +1,8 @@
 'use client'
 // LEADS · CRM de entrada da agência (P&M). Funil sobre agency_leads, escopado por company_id (RD-45).
 // Etapas do kanban vêm de funil_etapa (fn_funil_etapas_listar) — configuráveis (add/editar/reordenar/excluir).
-// Cadastro rápido com autocomplete de clientes GE (fn_cliente_buscar) → grava erp_cliente_id (não cliente_id,
-// que tem FK p/ agency_clientes). Kanban (componente genérico QuadroFunil, o mesmo do PS CRM) arrasta card → etapa=chave. Ações Ganhar/Perder/Converter/Agendar.
+// Cadastro rápido com autocomplete de clientes GE (fn_cliente_buscar) -> grava erp_cliente_id (não cliente_id,
+// que tem FK p/ agency_clientes). Kanban (componente genérico QuadroFunil, o mesmo do PS CRM) arrasta card -> etapa=chave. Ações Ganhar/Perder/Converter/Agendar.
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
@@ -130,7 +130,7 @@ type PropRef = { id: string; titulo: string; status: string; valor_total: number
 // #57/#59 · no lead o contrato é só comunicação: mostra a situação que está no contrato da Gestão Empresarial.
 const SITUACAO_CONTRATO: Record<string, string> = { solicitado: 'solicitado', em_elaboracao: 'em elaboração', aguardando_info: 'aguardando informação', em_revisao: 'em revisão', aguardando_aprovacao: 'aguardando aprovação', ativo: 'ativo' }
 function situacaoContrato(st: string | null | undefined) { return SITUACAO_CONTRATO[st ?? ''] ?? (st ?? '—') }
-// #59 PDOIS · contrato de fee por cliente (erp_contratos.cliente_id = lead.erp_cliente_id) → "Ver contrato".
+// #59 PDOIS · contrato de fee por cliente (erp_contratos.cliente_id = lead.erp_cliente_id) -> "Ver contrato".
 type ContratoRef = { id: string; numero: string | null; status: string | null }
 type PropCascata = { id: string; titulo: string; status: string; valor_total: number | null; criterio: string }
 
@@ -161,7 +161,7 @@ export default function LeadsPage() {
   const [solicitarCli, setSolicitarCli] = useState<{ cliId: string | null } | null>(null)
   const [reuniaoLead, setReuniaoLead] = useState<Lead | null>(null) // modal de agendamento de reunião
   const [cadCliente, setCadCliente] = useState(false) // CEO 18/11: "cadastrar cliente" abre o cadastro COMPLETO do GE (PessoaForm)
-  const [detalheLead, setDetalheLead] = useState<Lead | null>(null) // detalhe da reunião (clique no 📅)
+  const [detalheLead, setDetalheLead] = useState<Lead | null>(null) // detalhe da reunião (clique no (calendário))
   const [reunioesMap, setReunioesMap] = useState<Record<string, { data: string; hora: string | null; link: string | null; local: string | null }>>({})
   // #97/#98 Pdois · tarefas do lead (no lugar do registro de reunião) + "Minhas tarefas"
   const [tarefas, setTarefas] = useState<Tarefa[]>([])
@@ -183,7 +183,7 @@ export default function LeadsPage() {
   const [origemCfgOpen, setOrigemCfgOpen] = useState(false)
   const [formPublicoOpen, setFormPublicoOpen] = useState(false)
   const [origens, setOrigens] = useState<Origem[]>([])
-  // PM-1 · semáforo unificado (fn_crm_leads_tempo): lead_id → 'verde'|'amarelo'|'vermelho'
+  // PM-1 · semáforo unificado (fn_crm_leads_tempo): lead_id -> 'verde'|'amarelo'|'vermelho'
   const [semaforoMap, setSemaforoMap] = useState<Record<string, string>>({})
   // PM-2 · propostas fortes por lead (chip) + seletor quando há várias / match fraco por título
   const [propMap, setPropMap] = useState<Record<string, PropRef[]>>({})
@@ -209,7 +209,7 @@ export default function LeadsPage() {
     const { data } = await supabase.from('agency_leads').select('*').eq('company_id', empresa).is('deleted_at', null).order('criado_em', { ascending: false })
     const rows = (data ?? []) as Lead[]
     setLeads(rows)
-    // PM-2 · propostas da empresa → mapa por lead (critérios fortes: lead_id ou erp_cliente_id) p/ o chip
+    // PM-2 · propostas da empresa -> mapa por lead (critérios fortes: lead_id ou erp_cliente_id) p/ o chip
     const { data: props } = await supabase.from('agency_propostas')
       .select('id, titulo, status, valor_total, lead_id, erp_cliente_id')
       .eq('company_id', empresa).is('deleted_at', null)
@@ -241,7 +241,7 @@ export default function LeadsPage() {
     for (const s of (sems ?? []) as { lead_id: string; semaforo: string }[]) sm[s.lead_id] = s.semaforo
     setSemaforoMap(sm)
     // PM-QW #14 · nomes via RPC do tenant (RD-26): from('users') direto vem VAZIO p/ não-admin (RLS)
-    // → o nome do responsável nunca aparecia. fn_usuarios_da_empresa é SECURITY DEFINER e resolve.
+    // -> o nome do responsável nunca aparecia. fn_usuarios_da_empresa é SECURITY DEFINER e resolve.
     const { data: us } = await supabase.rpc('fn_usuarios_da_empresa', { p_company_id: empresa })
     const m: Record<string, string> = {}
     // #56: nome de exibição = full_name; fallback = e-mail INTEIRO (nunca a parte antes do "@").
@@ -249,7 +249,7 @@ export default function LeadsPage() {
       m[u.id] = nomeUsuario(u)
     }
     setRespMap(m)
-    // reuniões vinculadas (erp_agendamento comercial · dados.lead_id) → mapa por lead (a mais recente)
+    // reuniões vinculadas (erp_agendamento comercial · dados.lead_id) -> mapa por lead (a mais recente)
     const { data: ags } = await supabase.from('erp_agendamento')
       .select('data, hora_inicio, link_reuniao, local, dados')
       .eq('company_id', empresa).eq('origem_modulo', 'comercial')
@@ -260,7 +260,7 @@ export default function LeadsPage() {
       if (lid && !rm[lid]) rm[lid] = { data: a.data, hora: a.hora_inicio, link: a.link_reuniao, local: a.local }
     }
     setReunioesMap(rm)
-    // #97/#98 · tarefas da empresa (RLS por empresa) → por lead e "Minhas tarefas".
+    // #97/#98 · tarefas da empresa (RLS por empresa) -> por lead e "Minhas tarefas".
     // A fazer vem INTEIRO; o histórico (feita/cancelada) só as 500 mais recentes. Numa consulta só, o teto de 1000
     // linhas da API cortava as tarefas a fazer de datas futuras quando o histórico crescia ("Minhas tarefas" sumia
     // com a tarefa nova — causa da @pos-migration vermelha, run 306).
@@ -293,7 +293,7 @@ export default function LeadsPage() {
 
   const etapaCfg = useCallback((chave: string) => etapas.find((e) => e.chave === chave) ?? { id: chave, chave, rotulo: chave, ordem: 999, cor: OFFWHITE, tipo_etapa: 'normal', ativo: true }, [etapas])
   const fechadas = useMemo(() => new Set(etapas.filter((e) => e.tipo_etapa !== 'normal').map((e) => e.chave)), [etapas])
-  // req 4313d344 · lead scoring: ordem das etapas ABERTAS do funil (chave → posição), base do peso de etapa.
+  // req 4313d344 · lead scoring: ordem das etapas ABERTAS do funil (chave -> posição), base do peso de etapa.
   const etapasAbertasOrdem = useMemo(() => {
     const abertas = etapas.filter((e) => e.tipo_etapa === 'normal' && e.ativo).sort((a, b) => a.ordem - b.ordem)
     const idx: Record<string, number> = {}
@@ -385,7 +385,7 @@ export default function LeadsPage() {
         pCpfCnpj = dig
         extra.email = emailFb || r.dados.email
         extra.telefone = telFb || r.dados.telefone
-        // endereço do cadastro (BrasilAPI) → cliente completo
+        // endereço do cadastro (BrasilAPI) -> cliente completo
         extra.logradouro = r.dados.logradouro; extra.numero = r.dados.numero; extra.bairro = r.dados.bairro
         extra.cidade = r.dados.cidade; extra.uf = r.dados.uf; extra.cep = r.dados.cep
       } else {
@@ -434,7 +434,7 @@ export default function LeadsPage() {
     const j = data as { ok?: boolean; erro?: string } | null
     if (error || !j?.ok) { setToast(erroAmigavel(error, 'Não foi possível concluir a ação. Tente de novo.')); return }
     setGanharAlvo(null)
-    setToast('GANHOU → proposta pronta.'); void carregar()
+    setToast('GANHOU · proposta pronta.'); void carregar()
     setTimeout(() => router.push('/dashboard/pm/propostas'), 700)
   }
   function perder(l: Lead) { setMotivoPerda(''); setPerderAlvo(l) } // abre o modal com o motivo (kit)
@@ -449,7 +449,7 @@ export default function LeadsPage() {
     setPerderAlvo(null); setMotivoPerda('')
     setToast('Marcado como PERDIDO.'); void carregar()
   }
-  // Converter: liga/cria um cadastro GE (erp_clientes) → erp_cliente_id (não cliente_id/FK agency) e vai às Propostas.
+  // Converter: liga/cria um cadastro GE (erp_clientes) -> erp_cliente_id (não cliente_id/FK agency) e vai às Propostas.
   async function converter(l: Lead) {
     if (!empresa) return
     setBusy(true)
@@ -463,13 +463,13 @@ export default function LeadsPage() {
         cid = novoCid
         if (cid) await supabase.from('agency_leads').update({ erp_cliente_id: cid, atualizado_em: new Date().toISOString() }).eq('id', l.id)
       }
-      setToast('Cliente ligado ao lead → Propostas.'); void carregar()
+      setToast('Cliente ligado ao lead · Propostas.'); void carregar()
       setTimeout(() => router.push('/dashboard/pm/propostas'), 700)
     } finally { setBusy(false) }
   }
 
-  // PM-2 · Proposta: resolve o destino no SERVIDOR por cascata (lead_id → erp_cliente_id → título).
-  //  1 forte → abre direto · várias → seletor · só título → lista com aviso · nenhuma → cria pré-preenchida.
+  // PM-2 · Proposta: resolve o destino no SERVIDOR por cascata (lead_id -> erp_cliente_id -> título).
+  //  1 forte -> abre direto · várias -> seletor · só título -> lista com aviso · nenhuma -> cria pré-preenchida.
   function abrirProposta(id: string) { router.push(`/dashboard/pm/propostas?proposta=${id}&from=leads`) }
   // #59 PDOIS · abre a aba "Solicitações & Fee" já no contrato (ContratosFeePanel aceita ?c=<id>).
   function verContrato(id: string) { router.push(`/dashboard/contratos?tab=fee&c=${id}`) }
@@ -493,10 +493,10 @@ export default function LeadsPage() {
       const lista = (r?.ok && r.propostas) ? r.propostas : []
       const fortes = lista.filter((p) => p.criterio === '1_lead' || p.criterio === '2_cliente')
       const fracas = lista.filter((p) => p.criterio === '3_titulo')
-      if (fortes.length === 1) { abrirProposta(fortes[0].id); return }             // 1 forte → abre direto
-      if (fortes.length > 1) { setSeletor({ lead: l, propostas: fortes, fraco: false }); return }  // várias → seletor
-      if (fracas.length > 0) { setSeletor({ lead: l, propostas: fracas, fraco: true }); return }    // só título → aviso
-      await criarPropostaDoLead(l)                                                  // nenhuma → cria pré-preenchida
+      if (fortes.length === 1) { abrirProposta(fortes[0].id); return }             // 1 forte -> abre direto
+      if (fortes.length > 1) { setSeletor({ lead: l, propostas: fortes, fraco: false }); return }  // várias -> seletor
+      if (fracas.length > 0) { setSeletor({ lead: l, propostas: fracas, fraco: true }); return }    // só título -> aviso
+      await criarPropostaDoLead(l)                                                  // nenhuma -> cria pré-preenchida
     } finally { setBusy(false) }
   }
 
@@ -661,7 +661,7 @@ export default function LeadsPage() {
                           {l.criado_por && l.criado_por !== l.responsavel_id && respMap[l.criado_por] && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>criado por: {respMap[l.criado_por]}</div>}
                           <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 3, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }} title={new Date(l.criado_em).toLocaleString('pt-BR')}><Clock size={11} aria-hidden /> criado há {tempoCurto(l.criado_em)}</span>
-                            {!fim && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: corEtapa, fontWeight: sem === 'verde' ? 400 : 700 }} title={sem === 'vermelho' ? 'Lead parado além do limite (config. em Configurações → Alertas)' : sem === 'amarelo' ? 'Atenção: tempo elevado nesta etapa' : undefined}><Timer size={11} aria-hidden /> {dEtapa} {dEtapa === 1 ? 'dia' : 'dias'} nesta etapa</span>}
+                            {!fim && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: corEtapa, fontWeight: sem === 'verde' ? 400 : 700 }} title={sem === 'vermelho' ? 'Lead parado além do limite (config. em Configurações · Alertas)' : sem === 'amarelo' ? 'Atenção: tempo elevado nesta etapa' : undefined}><Timer size={11} aria-hidden /> {dEtapa} {dEtapa === 1 ? 'dia' : 'dias'} nesta etapa</span>}
                           </div>
                           {l.reuniao_agendada_em && (
                             <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: DOURADO, marginTop: 2, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -882,7 +882,7 @@ export default function LeadsPage() {
       {solicitarCli && empresa && (
         <SolicitarContratoModal companyId={empresa} clienteId={solicitarCli.cliId}
           onClose={() => setSolicitarCli(null)}
-          onSolicitado={(r) => { setSolicitarCli(null); setToast(`Contrato solicitado${r.numero ? ` (nº ${r.numero})` : ''}. Veja em Contratos → Solicitações & Fee.`); void carregar() /* #59 · recarrega p/ o botão virar "Ver contrato" */ }} />
+          onSolicitado={(r) => { setSolicitarCli(null); setToast(`Contrato solicitado${r.numero ? ` (nº ${r.numero})` : ''}. Veja em Contratos · Solicitações & Fee.`); void carregar() /* #59 · recarrega p/ o botão virar "Ver contrato" */ }} />
       )}
 
       {cadCliente && empresa && (
@@ -1038,7 +1038,7 @@ function ConfigFunil({ empresa, etapas, leads, onClose, onChange, setToast }: {
     setExcluirAlvo(null)
     setToast('Etapa EXCLUÍDA.'); await onChange()
   }
-  // reordenar por arrasto → reescreve ordem (índice*10) e persiste as que mudaram
+  // reordenar por arrasto -> reescreve ordem (índice*10) e persiste as que mudaram
   async function soltarSobre(alvo: Etapa) {
     if (!drag || drag === alvo.id) { setDrag(null); return }
     const arr = rows.slice()
@@ -1238,7 +1238,7 @@ function ConfigOrigens({ empresa, origens, leads, onClose, onChange, setToast }:
   )
 }
 
-// ── Detalhe da reunião (clique no 📅 do card): hora/local + ▶ Entrar + Ver na Agenda + Reagendar ──
+// ── Detalhe da reunião (clique no (calendário) do card): hora/local + > Entrar + Ver na Agenda + Reagendar ──
 function ReuniaoDetalheModal({ lead, info, onClose, onVerAgenda, onReagendar }: {
   lead: Lead; info: { data: string; hora: string | null; link: string | null; local: string | null } | null
   onClose: () => void; onVerAgenda: (data: string) => void; onReagendar: () => void
@@ -1298,7 +1298,7 @@ function ReuniaoModal({ lead, empresa, uid, reuniaoChave, onClose, onSaved, setT
     await supabase.from('agency_leads').update({
       reuniao_agendada_em: iso, etapa: reuniaoChave ? reuniaoChave : lead.etapa, atualizado_em: new Date().toISOString(),
     }).eq('id', lead.id)
-    // cria o evento na Agenda (comercial) com local + link (via dados → colunas)
+    // cria o evento na Agenda (comercial) com local + link (via dados -> colunas)
     const { error } = await supabase.rpc('fn_agendamento_criar', {
       p_company_id: empresa, p_origem: 'comercial', p_titulo: titulo.trim() || `Reunião · ${nomeLead}`,
       p_cliente_id: lead.erp_cliente_id ?? null, p_cliente_nome: lead.empresa || lead.nome || null,
