@@ -8,6 +8,9 @@ import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
 import { authFetch } from '@/lib/authFetch'
 import { supabase } from '@/lib/supabase'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+
+const ROTA_AJUDA = '/dashboard/ehs/funcionarios'
 
 const C = {
   espresso: '#3D2314',
@@ -57,6 +60,8 @@ export default function NovoFuncionarioModal({
   const [nome, setNome] = useState('')
   const [cpf, setCpf] = useState('')
   const [cargo, setCargo] = useState('')
+  const [funcao, setFuncao] = useState('')
+  const [cbo, setCbo] = useState('')
   const [setorId, setSetorId] = useState<string>('')
   const [empresaTomadora, setEmpresaTomadora] = useState('')
   const [obra, setObra] = useState('')
@@ -149,6 +154,8 @@ export default function NovoFuncionarioModal({
           nome_completo: nome,
           cpf: cpf || null,
           cargo: cargo || null,
+          funcao: funcao.trim() || null,
+          cbo: cbo.trim() || null,
           setor: setor?.nome || null,
           setor_id: setor?.id || null,
           empresa_tomadora_nome: empresaTomadora || null,
@@ -250,6 +257,8 @@ export default function NovoFuncionarioModal({
         <Field label="Nome completo *"><input value={nome} onChange={(e: any) => setNome(e.target.value)} style={inputStyle()} /></Field>
         <Field label="CPF"><input value={cpf} onChange={(e: any) => setCpf(e.target.value)} style={inputStyle()} placeholder="000.000.000-00" /></Field>
         <Field label="Cargo"><input value={cargo} onChange={(e: any) => setCargo(e.target.value)} style={inputStyle()} /></Field>
+        <Field label="Função" chave="ehs.funcionario.form_funcao"><input value={funcao} onChange={(e: any) => setFuncao(e.target.value)} style={inputStyle()} placeholder="O que a pessoa faz no posto (vai no PPP/eSocial)" /></Field>
+        <Field label="CBO" chave="ehs.funcionario.form_cbo"><input value={cbo} onChange={(e: any) => setCbo(e.target.value)} style={inputStyle()} inputMode="numeric" placeholder="Ex.: 724310" /></Field>
 
         <Field label="Setor">
           <div style={{ display: 'flex', gap: 8 }}>
@@ -383,10 +392,13 @@ function NovoSetorModal({
   )
 }
 
-function Field({ label, children }: { label: string; children: any }) {
+function Field({ label, children, chave }: { label: string; children: any; chave?: string }) {
   return (
     <div style={{ marginBottom: 12 }}>
-      <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }}>{label}</label>
+      <label style={{ display: 'flex', alignItems: 'center', fontSize: 11, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }}>
+        {label}
+        {chave && <AjudaCampo chave={chave} rota={ROTA_AJUDA} />}
+      </label>
       {children}
     </div>
   )
