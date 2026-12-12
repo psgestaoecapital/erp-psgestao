@@ -27,6 +27,10 @@ function nomeCliente(c: Cliente): string {
   return c.nome_fantasia || c.razao_social || 'Cliente sem nome'
 }
 
+function fmtR(v: number): string {
+  return v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+}
+
 function plus30(): string {
   const d = new Date()
   d.setDate(d.getDate() + 30)
@@ -43,9 +47,17 @@ export default function NovaVendaModal({ open, onClose, companyId }: Props) {
   const [valor, setValor] = useState('')
   const [vencimento, setVencimento] = useState(plus30())
   const [categoria, setCategoria] = useState('')
+  const [descontoTipo, setDescontoTipo] = useState<'reais' | 'percent'>('reais')
+  const [desconto, setDesconto] = useState('')
   const [emitirNF, setEmitirNF] = useState(false)
   const [loading, setLoading] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
+
+  const valorBruto = moedaParaNumero(valor) ?? 0
+  const descontoReais = descontoTipo === 'reais'
+    ? (moedaParaNumero(desconto) ?? 0)
+    : Math.round(valorBruto * (parseFloat(desconto.replace(',', '.')) || 0)) / 100
+  const totalLiquido = Math.round((valorBruto - descontoReais) * 100) / 100
 
   useEffect(() => {
     if (!open || !companyId) return
@@ -67,7 +79,12 @@ export default function NovaVendaModal({ open, onClose, companyId }: Props) {
     if (!clienteId) { setErro('Selecione um cliente'); return }
     if (!descricao.trim()) { setErro('Descreva a venda'); return }
     const valorNum = moedaParaNumero(valor)
-    if (valorNum === null || valorNum <= 0) { setErro('Informe o valor'); return }
+    if (valorNum === null || valorNum <= 0) { setErro('Informe o valor bruto da venda (maior que zero).'); return }
+    if (descontoReais < 0) { setErro('O desconto não pode ser negativo.'); return }
+    if (descontoReais >= valorNum) {
+      setErro(`O desconto (${fmtR(descontoReais)}) não pode ser maior ou igual ao valor bruto (${fmtR(valorNum)}): o total líquido ficaria zero ou negativo.`)
+      return
+    }
 
     setLoading(true)
     const { data, error } = await supabase.rpc('fn_orcamento_criar_venda', {
@@ -76,7 +93,7 @@ export default function NovaVendaModal({ open, onClose, companyId }: Props) {
       p_tipo_venda: tipo,
       p_situacao: tipo === 'orcamento' ? 'pendente' : 'aprovado',
       p_descricao: descricao.trim(),
-      p_valor: valorNum,
+      p_valor: totalLiquido,
       p_data_venda: new Date().toISOString().split('T')[0],
       p_vencimento: vencimento,
       p_categoria_codigo: categoria || null,
@@ -128,6 +145,31 @@ export default function NovaVendaModal({ open, onClose, companyId }: Props) {
             </Field>
             <Field label="Vencimento" ajuda="orcamento.nova_venda.vencimento">
               <input type="date" value={vencimento} onChange={(e) => setVencimento(e.target.value)} style={input} />
+            </Field>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 8, alignItems: 'end' }}>
+            <Field label="Desconto" ajuda="orcamento.nova_venda.desconto">
+              <div style={{ display: 'flex', gap: 6 }}>
+                <div data-ajuda="orcamento.nova_venda.desconto" style={{ display: 'flex', border: '0.5px solid rgba(61,35,20,0.2)', borderRadius: 6, overflow: 'hidden' }}>
+                  {([['reais', 'R$'], ['percent', '%']] as Array<['reais' | 'percent', string]>).map(([k, label]) => (
+                    <button key={k} type="button" onClick={() => setDescontoTipo(k)}
+                      style={{ border: 'none', padding: '8px 10px', fontSize: 13, fontWeight: 600, cursor: 'pointer',
+                        background: descontoTipo === k ? '#C8941A' : 'transparent', color: '#3D2314' }}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {descontoTipo === 'reais'
+                  ? <CampoMoeda value={desconto} onChange={setDesconto} placeholder="R$ 0,00" style={{ ...input, flex: 1 }} />
+                  : <input value={desconto} onChange={(e) => setDesconto(e.target.value)} inputMode="decimal" placeholder="0" style={{ ...input, flex: 1 }} />}
+              </div>
+            </Field>
+            <Field label="Total líquido" ajuda="orcamento.nova_venda.total_liquido">
+              <div data-ajuda="orcamento.nova_venda.total_liquido"
+                style={{ ...input, display: 'flex', alignItems: 'center', fontWeight: 700, background: 'rgba(61,35,20,0.04)' }}>
+                {fmtR(totalLiquido > 0 ? totalLiquido : 0)}
+              </div>
             </Field>
           </div>
 
