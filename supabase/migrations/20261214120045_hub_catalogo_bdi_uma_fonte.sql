@@ -120,3 +120,7 @@ BEGIN
   );
 END;
 $function$;
+
+-- SECURITY DEFINER: fecha anon/PUBLIC, mantém authenticated/service_role (check_fn_guards).
+REVOKE ALL ON FUNCTION public.fn_projetos_servico_completo(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_projetos_servico_completo(uuid) TO authenticated, service_role;
