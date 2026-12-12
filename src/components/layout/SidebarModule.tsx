@@ -55,12 +55,13 @@ export default function SidebarModule({ modulo, pathname, currentTab, isExpanded
           'px-4 py-2.5 text-[13px] font-medium',
           'transition-colors border-l-[3px]',
           isActive
-            ? 'bg-[#C8941A]/15 text-[#FAF7F2] border-[#C8941A]'
-            : 'text-[#FAF7F2]/85 hover:bg-white/8 border-transparent',
+            ? 'mx-1.5 rounded-md font-semibold bg-[var(--ps-ouro,#C8941A)] text-[var(--ps-ouro-texto,#14110C)] border-transparent'
+            : 'text-[var(--ps-estrutura-texto)]/85 hover:bg-white/8 border-transparent',
         ].join(' ')}
+        aria-current={isActive ? 'page' : undefined}
+        data-ativo={isActive ? 'modulo' : undefined}
       >
         <span>{modulo.label}</span>
-        {isActive && <span className="text-[#C8941A] text-[10px]">●</span>}
       </Link>
     )
   }
@@ -72,24 +73,36 @@ export default function SidebarModule({ modulo, pathname, currentTab, isExpanded
         onClick={onToggle}
         aria-expanded={isExpanded}
         className={[
-          'w-full flex items-center justify-between',
+          hasActiveChild ? 'w-[calc(100%-12px)]' : 'w-full',
+          'flex items-center justify-between',
           'px-4 py-2.5 text-[13px] font-medium',
           'transition-colors border-l-[3px]',
+          // Estilo ultra premium (CEO 12/12): o módulo da tela atual fica MARCADO em ouro (fundo ouro, texto com
+          // contraste AA calculado em --ps-ouro-texto); aberto sem filho ativo ganha só o contorno ouro.
           hasActiveChild
-            ? 'bg-[#C8941A]/15 text-[#FAF7F2] border-[#C8941A]'
-            : 'text-[#FAF7F2]/85 hover:bg-white/8 border-transparent',
+            ? 'mx-1.5 rounded-md font-semibold bg-[var(--ps-ouro,#C8941A)] text-[var(--ps-ouro-texto,#14110C)] border-transparent'
+            : isExpanded
+              ? 'text-[var(--ps-estrutura-texto)] bg-white/5 border-[var(--ps-ouro,#C8941A)]'
+              : 'text-[var(--ps-estrutura-texto)]/85 hover:bg-white/8 border-transparent',
         ].join(' ')}
+        data-ativo={hasActiveChild ? 'modulo' : undefined}
       >
         <span>{modulo.label}</span>
         {isExpanded ? (
-          <ChevronDown size={14} className="opacity-60" />
+          <ChevronDown size={14} className="opacity-80" />
         ) : (
           <ChevronRight size={14} className="opacity-60" />
         )}
       </button>
 
       {isExpanded && modulo.items && (
-        <div className="bg-[#2D1A0E]">
+        // O submenu aberto fica um tom mais escuro que a barra, mas SEMPRE sobre o tema ativo (CEO 10/12): em vez de um
+        // espresso cravado, um escurecimento translúcido sobre var(--ps-estrutura) — acompanha verde, espresso e os
+        // demais temas, no computador e na gaveta do celular (que reusa este SidebarModule).
+        // Marcador da sublista aberta (CEO 12/12): linha de ouro à esquerda acompanha todos os subitens da lista aberta.
+        <div className="bg-black/15 py-1" data-sublista-aberta>
+          <div className="ml-5 border-l-2 border-[var(--ps-ouro,#C8941A)]">
+
           {modulo.items.map((item) => (
             <SidebarSubItem
               key={item.id}
@@ -98,6 +111,7 @@ export default function SidebarModule({ modulo, pathname, currentTab, isExpanded
               onNavigate={onNavigate}
             />
           ))}
+          </div>
         </div>
       )}
     </div>

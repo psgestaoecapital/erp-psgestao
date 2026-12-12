@@ -155,8 +155,14 @@ export type Topo = {
   feed: EventoFeed[]
 }
 
+// "Espera você" só conta o que REALMENTE depende de alguém (CEO 10/12). As PRs já com MERGE AUTORIZADO do revisor
+// NÃO entram aqui: o comentário já está na PR e a fila publica sozinha — viram só o contador informativo (qtdAutorizadasNaFila).
 export function temAcaoVoce(a: Acao | null | undefined): boolean {
-  return !!a && a.merge_autorizado.length + a.para_fechar.length + a.aguardando_ceo.length + a.docs_aprovar.length > 0
+  return !!a && a.para_fechar.length + a.aguardando_ceo.length + a.docs_aprovar.length > 0
+}
+/** PRs já autorizadas pelo revisor, só esperando a vez na fila de publicação — informação, não ação de ninguém */
+export function qtdAutorizadasNaFila(a: Acao | null | undefined): number {
+  return a ? a.merge_autorizado.length : 0
 }
 export function temAcaoSocios(a: Acao | null | undefined): boolean {
   return !!a && a.bandeja_socios.length + a.pedidos_ok.length > 0
@@ -192,9 +198,9 @@ export const MAX_CODES_EMPILHADOS = 7
 /** meta de essenciais atendidos por vertical */
 export const META_ESSENCIAIS = 95
 
-export type PontoPub = { rotulo: string; abertas: number; publicadas: number; por_code: Record<string, number> }
+export type PontoPub = { rotulo: string; abertas: number; publicadas: number; por_code: Record<string, number>; por_vertical: Record<string, number> }
 export type Publicacoes = {
-  ok: boolean; gerado_em: string; janela: JanelaPub; por_hora: boolean; codes: string[]
+  ok: boolean; gerado_em: string; janela: JanelaPub; por_hora: boolean; codes: string[]; verticais: string[]
   serie: PontoPub[]; total_publicadas: number; total_abertas: number
 }
 export type Fatia = { nome: string; n: number; esperando_ps?: number }
@@ -232,6 +238,18 @@ export function empilhar(p: Publicacoes, nomes: Record<string, string> = {}, max
     const o: Record<string, number | string> = { rotulo: s.rotulo, abertas: s.abertas, publicadas: s.publicadas }
     for (const c of topo) o[c] = s.por_code[c] ?? 0
     if (resto.length) o.__outros = resto.reduce((a, c) => a + (s.por_code[c] ?? 0), 0)
+    return o
+  })
+  return { series, linhas }
+}
+
+/** Publicações empilhadas por VERTICAL (CEO 06/12): uma série por vertical, na ordem que o banco manda
+ *  (fn_dev_vertical_da_pr classifica cada PR pelo título; o banco já ordena por volume decrescente). */
+export function empilharVertical(p: Publicacoes) {
+  const series = p.verticais.map((v) => ({ chave: v, nome: v }))
+  const linhas = p.serie.map((s) => {
+    const o: Record<string, number | string> = { rotulo: s.rotulo, abertas: s.abertas, publicadas: s.publicadas }
+    for (const v of p.verticais) o[v] = s.por_vertical[v] ?? 0
     return o
   })
   return { series, linhas }

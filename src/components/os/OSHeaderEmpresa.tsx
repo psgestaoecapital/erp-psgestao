@@ -26,12 +26,12 @@ export default function OSHeaderEmpresa({ empresa }: { empresa: EmpresaHeader })
       <div style={{ minWidth: 0 }}>
         <div style={{ fontSize: 15, fontWeight: 700, color: '#3D2314' }}>{e.nome ?? e.razao_social ?? '—'}</div>
         {e.razao_social && e.razao_social !== e.nome && <div style={{ fontSize: 11, color: '#6B5D4F' }}>{e.razao_social}</div>}
-        <div style={{ fontSize: 10, color: '#6B5D4F', marginTop: 4, display: 'flex', flexWrap: 'wrap', gap: '2px 12px' }}>
+        <div style={{ fontSize: 12, color: '#6B5D4F', marginTop: 4, display: 'flex', flexWrap: 'wrap', gap: '2px 12px' }}>
           {e.cnpj && <span>CNPJ: {e.cnpj}</span>}
           {e.ie && <span>IE: {e.ie}</span>}
           {e.im && <span>IM: {e.im}</span>}
         </div>
-        {local && <div style={{ fontSize: 10, color: '#6B5D4F', marginTop: 2 }}>{local}</div>}
+        {local && <div style={{ fontSize: 12, color: '#6B5D4F', marginTop: 2 }}>{local}</div>}
       </div>
     </div>
   )

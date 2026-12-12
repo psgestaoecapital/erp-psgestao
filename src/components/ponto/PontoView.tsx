@@ -19,6 +19,7 @@ import { hhmmParaDecimal } from '@/lib/ponto/hhmm'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import PontoPainelDia from './PontoPainelDia'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { AvisoPontoEC141 } from './AvisoPontoEC141'
 
 // RD-95: componente de ponto compartilhado pelas lentes Industrial e Compliance.
 // A ajuda "?" é registrada na rota industrial (erp_ajuda_campo) e lida com rota
@@ -425,6 +426,9 @@ export default function PontoView({ lente }: { lente: Lente }) {
 
   return (
     <Casca rotulo={rotuloArea}>
+      {/* RD-107 · EC 141/2026 + Portaria MTE 2.041/2026 + Decreto 13.173/2026:
+          aviso visível do que o ERP ainda não calcula (nunca induzir a erro em silêncio). */}
+      <AvisoPontoEC141 />
       {/* Header provider + sync */}
       <section style={{ background: 'var(--ps-superficie)', border: `0.5px solid ${LINE}`, borderRadius: 10, padding: 18, marginBottom: 14 }}>
         {loading ? (

@@ -38,7 +38,7 @@ export function CardGrafico({
     <div
       style={{
         background: 'var(--ps-superficie, #FFFFFF)',
-        border: '1px solid var(--ps-borda, #ECE7E1)',
+        border: '1px solid var(--ps-moldura, var(--ps-borda, #ECE7E1))',
         borderRadius: 'var(--ps-raio-cartao, 12px)',
         padding: 'var(--ps-space-4, 16px)',
         boxShadow: 'var(--ps-sombra, 0 1px 3px rgba(42,30,22,0.08))',

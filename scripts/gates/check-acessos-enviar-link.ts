@@ -31,10 +31,16 @@ const retornoOk = post.slice(post.lastIndexOf('return NextResponse.json({ ok: tr
 ok(!/\blink\b(?!:)/.test(retornoOk.replace(/plano\.link/g, '')) && !retornoOk.includes('action_link'), 'a resposta de sucesso NÃO devolve o link (só vai no e-mail)')
 ok(post.includes(`acao: ACAO_AUDIT_LINK`) && ACAO_AUDIT_LINK === 'ACESSO_LINK_ENVIADO' && post.includes('user_email:'), 'registra em audit_log_global quem enviou e quando')
 
-// 4) a tela: botão em cada pessoa e em cada convite pendente, via a rota
+// 4) a tela (CEO 09/12 "o sistema diz o próximo passo"): o cartão ProximoPasso em cada pessoa e em cada convite
+//    pendente, com e-mail + WhatsApp; o envio chama a rota (a regra fica no servidor).
+const pp = readFileSync('src/components/acessos/ProximoPasso.tsx', 'utf8')
+ok(/data-testid="pp-email"/.test(pp) && /data-testid="pp-whatsapp"/.test(pp), 'ProximoPasso tem o botão de e-mail e o do WhatsApp')
+// 🛡️ SIT 3 (já entrou): o componente NUNCA gera/expõe link de recuperação (fica só no servidor/e-mail).
+ok(!/generateLink|action_link|type=recovery|\/auth\/nova-senha/.test(pp), 'ProximoPasso nunca expõe link de recuperação na tela/WhatsApp')
+const cli = readFileSync('src/lib/acessos/enviarLinkClient.ts', 'utf8')
+ok(cli.includes("fetch('/api/acessos/enviar-link'"), 'o envio chama a rota (a regra fica no servidor)')
 const pg = readFileSync('src/app/dashboard/admin/acessos/page.tsx', 'utf8')
-ok((pg.match(/data-testid="enviar-link"/g) || []).length === 2, 'botão "Enviar link de acesso" na pessoa e no convite pendente')
-ok(pg.includes('fetch("/api/acessos/enviar-link"'), 'a tela chama a rota (a regra fica no servidor)')
+ok((pg.match(/<ProximoPasso\b/g) || []).length >= 2, 'Próximo passo aparece na pessoa e no convite pendente')
 
 if (falhas) { console.error(`\ncheck-acessos-enviar-link: ${falhas} falha(s)`); process.exit(1) }
 console.log('\ncheck-acessos-enviar-link: ok')

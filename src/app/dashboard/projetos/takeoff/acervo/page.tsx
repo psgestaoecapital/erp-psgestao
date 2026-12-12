@@ -245,7 +245,7 @@ export default function AcervoTakeoffPage() {
       <div style={{ maxWidth: 900, margin: '0 auto' }}>
         <header style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
           <div>
-            <div style={{ fontSize: 11, fontWeight: 600, letterSpacing: 1, textTransform: 'uppercase', color: GOLD }}>Construção · acervo</div>
+            <div style={{ fontSize: 12, fontWeight: 600, letterSpacing: 1, textTransform: 'uppercase', color: GOLD }}>Construção · acervo</div>
             <h1 style={{ fontSize: 24, color: ESP, margin: '4px 0 0', fontFamily: 'ui-serif,Georgia,serif' }}>Plantas analisadas</h1>
             <p style={{ fontSize: 12, color: ESP60, marginTop: 4 }}>
               As análises são permanentes. Reabrir aqui não gera nova cobrança.
@@ -383,7 +383,7 @@ export default function AcervoTakeoffPage() {
                       <FileText size={12} style={{ verticalAlign: '-2px', marginRight: 6, color: GOLD }} />
                       {p.nome}
                     </div>
-                    <div style={{ fontSize: 11, color: ESP60, marginTop: 4, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                    <div style={{ fontSize: 12, color: ESP60, marginTop: 4, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                       <span>{ROTULO[est]}{dt ? ` · ${new Date(dt).toLocaleString('pt-BR')}` : ''}</span>
                       {p.arquivo_tipo && <span>· {p.arquivo_tipo.toUpperCase()}</span>}
                       {nObj !== undefined && <span>· {nObj} objetos</span>}
@@ -392,19 +392,19 @@ export default function AcervoTakeoffPage() {
                       {p.orcamento_id && <span>· tem orçamento</span>}
                     </div>
                     {(p.projeto_nome || p.cliente_nome) && (
-                      <div style={{ fontSize: 11, color: ESP60, marginTop: 2 }}>
+                      <div style={{ fontSize: 12, color: ESP60, marginTop: 2 }}>
                         {p.projeto_nome && <span>{p.projeto_nome}</span>}
                         {p.projeto_nome && p.cliente_nome && <span> · </span>}
                         {p.cliente_nome && <span>{p.cliente_nome}</span>}
                       </div>
                     )}
                   </div>
-                  <div style={{ fontSize: 10, color: cor.fg, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1 }}>
+                  <div style={{ fontSize: 12, color: cor.fg, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1 }}>
                     {ROTULO[est]}
                   </div>
                 </Link>
                 <div style={{ borderTop: `0.5px solid ${LINE}`, padding: '7px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: 11, color: ESP60, display: 'inline-flex', alignItems: 'center', gap: 4 }} data-testid="acervo-autor">
+                  <span style={{ fontSize: 12, color: ESP60, display: 'inline-flex', alignItems: 'center', gap: 4 }} data-testid="acervo-autor">
                     {nomeAutor(p.criado_por) || nomeAutor(p.analisado_por) ? (
                       <>
                         {nomeAutor(p.criado_por) && <span>Enviada por {nomeAutor(p.criado_por)}</span>}
@@ -460,7 +460,7 @@ export default function AcervoTakeoffPage() {
 
         {!loading && filtradas.length > 0 && (
           <div style={{ textAlign: 'center', marginTop: 14 }}>
-            <div style={{ fontSize: 11, color: ESP60, marginBottom: visiveis.length < filtradas.length ? 8 : 0 }}>
+            <div style={{ fontSize: 12, color: ESP60, marginBottom: visiveis.length < filtradas.length ? 8 : 0 }}>
               Mostrando {visiveis.length} de {filtradas.length} planta(s)
             </div>
             {visiveis.length < filtradas.length && (
@@ -478,7 +478,7 @@ export default function AcervoTakeoffPage() {
             <div style={{ fontSize: 16, fontWeight: 700, color: ESP, marginBottom: 8 }}>Excluir a planta &ldquo;{excluirPlanta.nome}&rdquo;?</div>
             <div style={{ fontSize: 13.5, color: ESP60, lineHeight: 1.5, marginBottom: 12 }}>Ela vai para a lixeira e fica auditável (quem, quando e por quê). Planta já confirmada (que virou orçamento) não pode ser excluída.</div>
             <label style={{ display: 'block', marginBottom: 16 }}>
-              <span style={{ display: 'block', fontSize: 11, color: ESP60, fontWeight: 700, marginBottom: 4 }}>Motivo da exclusão * (mín. 3 letras)</span>
+              <span style={{ display: 'block', fontSize: 12, color: ESP60, fontWeight: 700, marginBottom: 4 }}>Motivo da exclusão * (mín. 3 letras)<AjudaCampo chave="hub.takeoff.acervo.excluir_motivo" /></span>
               <textarea autoFocus value={motivoExcluir} onChange={(e) => setMotivoExcluir(e.target.value)} placeholder="Ex.: planta duplicada, enviada por engano…" data-testid="acervo-excluir-motivo" style={{ width: '100%', minHeight: 60, padding: '10px 12px', border: `1px solid ${LINE}`, borderRadius: 8, fontSize: 13, color: ESP, background: '#fff', boxSizing: 'border-box', resize: 'vertical' }} />
             </label>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>

@@ -9,6 +9,7 @@ import { useCompanyIds } from '@/lib/useCompanyIds'
 import { supabase } from '@/lib/supabase'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import NovoFuncionarioModal from '../_components/NovoFuncionarioModal'
+import { JornadaEsocialLote } from '@/components/rh/JornadaEsocialLote'
 
 const ROTA = '/dashboard/ehs/funcionarios'
 
@@ -87,6 +88,8 @@ export default function FuncionariosPage() {
   const [ec141Open, setEc141Open] = useState(false)
   const [ec141Lista, setEc141Lista] = useState<Ec141Item[] | null>(null)
   const [ec141ListaBusy, setEc141ListaBusy] = useState(false)
+  // incrementa quando o lote grava, para o aviso acima recontar
+  const [ec141Rev, setEc141Rev] = useState(0)
 
   // useCompanyIds devolve um array novo a cada render — estabiliza pelo CSV ordenado.
   const companyIdsKey = useMemo(() => [...(companyIds ?? [])].sort().join(','), [companyIds])
@@ -179,7 +182,7 @@ export default function FuncionariosPage() {
       setEc141((data as Ec141Resumo[]) || [])
     })()
     return () => { vivo = false }
-  }, [companyIdsKey])
+  }, [companyIdsKey, ec141Rev])
 
   // Agrega só as empresas em tela (o resumo vem de todas as do usuário).
   const ec141Ag = useMemo(() => {
@@ -308,7 +311,7 @@ export default function FuncionariosPage() {
             <ul style={{ margin: '8px 0 0', paddingLeft: 18, color: C.espresso, fontSize: 13, lineHeight: 1.6 }}>
               {ec141Ag.semTp > 0 && (
                 <li>
-                  {ec141Ag.semTp} funcionário(s) ativo(s) ainda <strong>sem Tipo de jornada (eSocial)</strong> definido — abra o cadastro de cada um e defina o tipo de jornada antes de 16/12/2026.
+                  {ec141Ag.semTp} funcionário(s) ativo(s) ainda <strong>sem Tipo de jornada (eSocial)</strong> definido — use <strong>Definir em lote</strong> logo abaixo (com a sugestão pelo ponto) ou o cadastro de cada um, antes de 16/12/2026.
                 </li>
               )}
               {ec141Ag.precisa > 0 && (
@@ -370,6 +373,18 @@ export default function FuncionariosPage() {
               </div>
             )}
           </section>
+        )}
+
+        {/* RD-107 · EC 141/2026: tipo de jornada em lote + sugestão pelo ponto (mesmo componente do Quadro de pessoal) */}
+        {empresasNoEscopo.length > 0 && (
+          <div style={{ marginBottom: 16 }}>
+            <JornadaEsocialLote
+              empresas={empresasNoEscopo}
+              rota={ROTA}
+              prefixoAjuda="compliance.funcionarios.jornada_lote"
+              onAlterou={() => { setEc141Rev((n) => n + 1); setEc141Lista(null); setEc141Open(false) }}
+            />
+          </div>
         )}
 
         <section style={{ backgroundColor: 'white', borderRadius: 12, padding: 16, boxShadow: '0 1px 3px rgba(61, 35, 20, 0.06)', display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 16, alignItems: 'flex-end' }}>
@@ -585,7 +600,7 @@ function selectStyle() {
 }
 
 const filtroLbl: CSSProperties = { display: 'inline-flex', flexDirection: 'column', gap: 3 }
-const filtroCap: CSSProperties = { fontSize: 10, fontWeight: 700, color: 'rgba(61, 35, 20, 0.6)', textTransform: 'uppercase', letterSpacing: 1, display: 'inline-flex', alignItems: 'center', gap: 3 }
+const filtroCap: CSSProperties = { fontSize: 11, fontWeight: 700, color: 'rgba(61, 35, 20, 0.6)', textTransform: 'uppercase', letterSpacing: 1, display: 'inline-flex', alignItems: 'center', gap: 3 }
 
 function Th({ children }: { children: any }) {
   return (<th style={{ padding: '10px 16px', textAlign: 'left', fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: 'rgba(61, 35, 20, 0.65)' }}>{children}</th>)

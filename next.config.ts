@@ -39,6 +39,13 @@ const nextConfig: NextConfig = {
   images: {
     remotePatterns: [{ protocol: 'https', hostname: '*.supabase.co' }],
   },
+  // Vercel: build de produção morrendo por FALTA DE MEMÓRIA (8 GB) de forma intermitente — 3 de ~20 deploys da main em
+  // 12/12 (#8086, #8898, #8903: "Build Failed (out of memory)"). Medida do guia oficial (docs/01-app/02-guides/
+  // memory-usage.md): a checagem de tipos sai SÓ do build da Vercel — ela já roda no build-pr (GitHub Actions, sem a
+  // variável VERCEL), que a fila exige verde antes de publicar; nada chega à main sem tipos conferidos. Sem source maps de
+  // servidor no build (também do guia). Eng. Chefe 12/12/2026.
+  typescript: { ignoreBuildErrors: process.env.VERCEL === '1' },
+  experimental: { serverSourceMaps: false },
   poweredByHeader: false,
   compress: true,
   // FIX-NAV-COMMERCE-EM-GE-v1 · redirects 308 permanentes pras rotas canonicas
@@ -132,6 +139,22 @@ const nextConfig: NextConfig = {
       {
         source: '/dashboard/clientes',
         destination: '/dashboard/cadastros/clientes',
+        permanent: true,
+      },
+      // Auditoria do Eng. Chefe 10/12 (404 do menu · tarefa e8d35714): as telas COMPARTILHADAS
+      // moravam em /dashboard/_compartilhado/*, mas no App Router do Next uma pasta com "_" é
+      // PRIVADA e nunca vira rota — os itens de menu (module_catalog) caíam em 404. As rotas
+      // públicas canônicas passam a ser /dashboard/compartilhado/* (mesma tela; RD-30: a pasta
+      // privada e o gate que a lê continuam intactos). 308 do caminho antigo preserva o menu,
+      // a sidebar, os links do Planejamento e o redirect de /dashboard/industrial/plano-acao.
+      {
+        source: '/dashboard/_compartilhado/plano-acao',
+        destination: '/dashboard/compartilhado/plano-acao',
+        permanent: true,
+      },
+      {
+        source: '/dashboard/_compartilhado/divergencias',
+        destination: '/dashboard/compartilhado/divergencias',
         permanent: true,
       },
     ]

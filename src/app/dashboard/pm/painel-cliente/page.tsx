@@ -16,7 +16,7 @@
 // Code: desenvolvedor_5_g
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import Link from 'next/link'
-import { Globe, Share2, Megaphone, Search, Briefcase, CalendarCheck, PlugZap, Palette, Projector, Link2, Copy, Check, Ban, CalendarClock } from 'lucide-react'
+import { Globe, Share2, Megaphone, Search, Briefcase, CalendarCheck, PlugZap, Palette, Projector, Link2, Copy, Check, Ban, CalendarClock, Inbox, ArrowRight } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
@@ -387,6 +387,28 @@ export default function PainelClientePage() {
           {cabecalhoMarca}
 
           {carregando && !resumo ? <Esqueleto linhas={3} /> : <FaixaKpi itens={kpis} carregando={carregando} />}
+
+          {/* Estado vazio com próximo passo (req 4968ba7f): cliente sem nenhuma produção no período → leva a quem gera o dado. */}
+          {!carregando && resumo && resumo.jobs === 0 && resumo.pecas === 0 && (
+            <EstadoVazio
+              titulo="Nenhuma produção deste cliente no período"
+              descricao="Assim que a agência registrar trabalhos e peças para este cliente, eles aparecem aqui. Comece abrindo a Produção."
+              icone={<Inbox size={28} strokeWidth={1.75} aria-hidden />}
+              acao={
+                <Link
+                  href="/dashboard/producao"
+                  style={{
+                    display: 'inline-flex', alignItems: 'center', gap: 6, height: 'var(--ps-campo-altura, 40px)',
+                    padding: '0 14px', borderRadius: 'var(--ps-raio-botao, 8px)',
+                    background: 'var(--ps-destaque)', color: 'var(--ps-destaque-contraste)',
+                    fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, textDecoration: 'none',
+                  }}
+                >
+                  Abrir a Produção<ArrowRight size={16} strokeWidth={1.75} aria-hidden />
+                </Link>
+              }
+            />
+          )}
 
           {/* Link público do painel — fatia 3 (gerar/copiar/listar/revogar). Some no modo apresentação (é controle interno). */}
           {!apresentacao && (

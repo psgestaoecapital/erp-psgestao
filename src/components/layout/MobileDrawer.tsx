@@ -55,12 +55,12 @@ function MobileDrawerInner() {
 
       <aside
         data-testid="menu-gaveta"
-        className={`fixed top-0 left-0 h-full w-[85%] max-w-[320px] bg-[#3D2314] text-[#FAF7F2] z-50 md:hidden flex flex-col transform transition-transform duration-300 ease-out shadow-[8px_0_32px_rgba(0,0,0,0.45)] ${
+        className={`fixed top-0 left-0 h-full w-[85%] max-w-[320px] bg-[var(--ps-estrutura)] text-[var(--ps-estrutura-texto)] border-r border-[var(--ps-ouro,#C8941A)] z-50 md:hidden flex flex-col transform transition-transform duration-300 ease-out shadow-[8px_0_32px_rgba(0,0,0,0.45)] ${
           open ? 'translate-x-0' : '-translate-x-full'
         }`}
         aria-hidden={!open}
       >
-        <div className="flex items-center justify-end px-3 py-2 border-b border-[#4D2E1D]">
+        <div className="flex items-center justify-end px-3 py-2 border-b border-[color-mix(in_srgb,var(--ps-estrutura-texto)_15%,transparent)]">
           <button
             type="button"
             onClick={closeDrawer}
@@ -97,7 +97,7 @@ function MobileDrawerInner() {
         </nav>
 
         {modulosRodape.length > 0 && (
-          <div className="border-t border-[#4D2E1D] py-2">
+          <div className="border-t border-[color-mix(in_srgb,var(--ps-estrutura-texto)_15%,transparent)] py-2">
             {modulosRodape.map((modulo) => (
               <SidebarModule
                 key={modulo.id}

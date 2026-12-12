@@ -27,12 +27,12 @@ const SITUACAO: Record<string, { rotulo: string; cor: string; bg: string }> = {
 const pct = (n: number | null | undefined) => `${(n ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 1 })}%`
 
 // Nó da árvore EAP (modo 'eap')
-type NoEap = { eap_codigo: string; nome: string; nivel: number; parent_codigo: string | null; material: number; mao_obra: number; total: number; pct: number }
+type NoEap = { eap_codigo: string; nome: string; nivel: number; parent_codigo: string | null; material: number; mao_obra: number; equipamento: number; total: number; pct: number }
 // Linha por local (modo 'local')
-type NoLocal = { local_tipo: string | null; local_nome: string; material: number; mao_obra: number; total: number; pct: number }
+type NoLocal = { local_tipo: string | null; local_nome: string; material: number; mao_obra: number; equipamento: number; total: number; pct: number }
 type Arvore = {
   orcamento_id: string; modo: 'eap' | 'local'
-  total_geral: number; material_geral: number; mao_obra_geral: number
+  total_geral: number; material_geral: number; mao_obra_geral: number; equipamento_geral: number
   nos: NoEap[] | NoLocal[]
 }
 type ObraInfo = { numero: string; nome: string | null; orcamento_id: string | null; area_construida_m2: number | null; company_id: string | null }
@@ -47,7 +47,7 @@ const ehAncestral = (cod: string, p: string) => (p.startsWith('=') ? p.slice(1) 
 // Serviço do catálogo da empresa (origem do custo do item)
 type Servico = { id: string; codigo: string | null; nome: string; unidade: string | null; eap_codigo: string | null; custo_material: number | null; custo_mao_obra: number | null }
 // Item individual do orçamento com complemento EAP (para editar/excluir) — fn_projetos_orcamento_item_eap_listar (#5814)
-type ItemEap = { item_id: string; servico_id: string | null; servico_codigo: string | null; servico_descricao: string | null; unidade: string | null; eap_codigo: string; local_tipo: string | null; local_nome: string | null; quantidade: number; custo_material_unit: number | null; custo_mao_obra_unit: number | null; subtotal: number }
+type ItemEap = { item_id: string; servico_id: string | null; servico_codigo: string | null; servico_descricao: string | null; unidade: string | null; eap_codigo: string; local_tipo: string | null; local_nome: string | null; quantidade: number; custo_material_unit: number | null; custo_mao_obra_unit: number | null; custo_equipamento_unit: number | null; observacao: string | null; subtotal: number }
 // §108 — orçamento candidato a ORIGEM da cópia (outro orçamento da MESMA empresa). fn_projetos_orcamento_copiar
 // ADICIONA os itens da origem a este orçamento (não substitui) — a RPC exige mesma empresa (isolamento de tenant).
 type OrcamentoOrigem = { id: string; numero: string | null; cliente_nome: string | null; total: number | null; status: string | null; data_emissao: string | null }
@@ -91,6 +91,8 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
   const [localNome, setLocalNome] = useState('')
   const [custoMat, setCustoMat] = useState('')
   const [custoMo, setCustoMo] = useState('')
+  const [custoEquip, setCustoEquip] = useState('')
+  const [observacao, setObservacao] = useState('')
   const [eapOverride, setEapOverride] = useState('')
   const [salvando, setSalvando] = useState(false)
   const [erroForm, setErroForm] = useState<string | null>(null)
@@ -113,6 +115,18 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
   const [bdiSalvando, setBdiSalvando] = useState(false)
   const [bdiErro, setBdiErro] = useState<string | null>(null)
   const [bdiMsg, setBdiMsg] = useState<string | null>(null)
+  // §315 BDI detalhado (composição · TCU 2622/2013): administração central, seguro+garantia, risco,
+  // despesas financeiras, lucro e tributos; o bdi_pct passa a ser CALCULADO por eles. Leitura por RLS, escrita por RPC.
+  const [bdiComposicaoAberta, setBdiComposicaoAberta] = useState(false)
+  const [bdiAc, setBdiAc] = useState('')
+  const [bdiSg, setBdiSg] = useState('')
+  const [bdiRisco, setBdiRisco] = useState('')
+  const [bdiDf, setBdiDf] = useState('')
+  const [bdiLucro, setBdiLucro] = useState('')
+  const [bdiTrib, setBdiTrib] = useState('')
+  const [bdiCompSalvando, setBdiCompSalvando] = useState(false)
+  const [bdiCompErro, setBdiCompErro] = useState<string | null>(null)
+  const [bdiCompMsg, setBdiCompMsg] = useState<string | null>(null)
   // §315 (essencial, req ecd5fc8b): CUB de referência do mês (R$/m²) para comparar com o custo/m² da obra.
   const [cubM2, setCubM2] = useState('')
   const [cubComp, setCubComp] = useState('')
@@ -161,10 +175,21 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
     setReservaPos(r?.pos_obra_pct != null && r.pos_obra_pct > 0 ? String(r.pos_obra_pct) : '')
     setReservaMsg(null); setReservaErro(null)
     // §315 BDI do orçamento — leitura por RLS (escrita por RPC), mesmo padrão da reserva.
-    const { data: bd } = await supabase.from('projetos_orcamento_bdi').select('bdi_pct').eq('orcamento_id', info.orcamento_id).maybeSingle()
-    const b = bd as { bdi_pct?: number } | null
+    const { data: bd } = await supabase.from('projetos_orcamento_bdi')
+      .select('bdi_pct,adm_central_pct,seguro_garantia_pct,risco_pct,desp_financeira_pct,lucro_pct,tributos_pct,composicao_ativa')
+      .eq('orcamento_id', info.orcamento_id).maybeSingle()
+    const b = bd as {
+      bdi_pct?: number; adm_central_pct?: number; seguro_garantia_pct?: number; risco_pct?: number
+      desp_financeira_pct?: number; lucro_pct?: number; tributos_pct?: number; composicao_ativa?: boolean
+    } | null
     setBdiPct(b?.bdi_pct != null && b.bdi_pct > 0 ? String(b.bdi_pct) : '')
     setBdiMsg(null); setBdiErro(null)
+    // §315 composição do BDI: pré-preenche os campos e abre o detalhamento quando já está ativo.
+    const comp = (v: number | undefined) => (v != null && v > 0 ? String(v) : '')
+    setBdiAc(comp(b?.adm_central_pct)); setBdiSg(comp(b?.seguro_garantia_pct)); setBdiRisco(comp(b?.risco_pct))
+    setBdiDf(comp(b?.desp_financeira_pct)); setBdiLucro(comp(b?.lucro_pct)); setBdiTrib(comp(b?.tributos_pct))
+    setBdiComposicaoAberta(!!b?.composicao_ativa)
+    setBdiCompMsg(null); setBdiCompErro(null)
     // §315 CUB de referência do orçamento — leitura por RLS (escrita por RPC), mesmo padrão do BDI.
     const { data: cb } = await supabase.from('projetos_orcamento_cub').select('cub_m2,competencia').eq('orcamento_id', info.orcamento_id).maybeSingle()
     const c = cb as { cub_m2?: number; competencia?: string | null } | null
@@ -216,13 +241,14 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
     const s = servicos.find((x) => x.id === sid)
     setCustoMat(s?.custo_material != null ? String(s.custo_material) : '')
     setCustoMo(s?.custo_mao_obra != null ? String(s.custo_mao_obra) : '')
+    setCustoEquip('') // o catálogo não traz equipamento; o usuário informa por obra quando houver
     setEapOverride('')
     setErroForm(null)
   }
 
   const fecharForm = () => {
     setFormAberto(false); setEditId(null); setServicoId(''); setQuantidade(''); setLocalTipo(''); setLocalNome('')
-    setCustoMat(''); setCustoMo(''); setEapOverride(''); setErroForm(null)
+    setCustoMat(''); setCustoMo(''); setCustoEquip(''); setObservacao(''); setEapOverride(''); setErroForm(null)
   }
 
   // §315: abrir/salvar o memorial descritivo e a especificação técnica de um item da EAP.
@@ -274,6 +300,25 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
     setBdiMsg('BDI salvo.')
   }
 
+  // §315: salva a composição do BDI (TCU 2622/2013) — o banco calcula o bdi_pct; a tela recarrega com o valor gravado.
+  const salvarBdiComposicao = async () => {
+    if (!obra?.orcamento_id) return
+    const ac = num(bdiAc) ?? 0, sg = num(bdiSg) ?? 0, r = num(bdiRisco) ?? 0
+    const df = num(bdiDf) ?? 0, l = num(bdiLucro) ?? 0, i = num(bdiTrib) ?? 0
+    for (const v of [ac, sg, r, df, l]) if (v < 0 || v > 100) { setBdiCompErro('Cada percentual deve ficar entre 0 e 100.'); return }
+    if (i < 0 || i >= 100) { setBdiCompErro('Os tributos sobre a venda devem ficar entre 0 e menos de 100.'); return }
+    setBdiCompSalvando(true); setBdiCompErro(null); setBdiCompMsg(null)
+    const { data, error } = await supabase.rpc('fn_projetos_orcamento_bdi_composicao_salvar', {
+      p_orcamento_id: obra.orcamento_id, p_adm_central: ac, p_seguro_garantia: sg, p_risco: r,
+      p_desp_financeira: df, p_lucro: l, p_tributos: i,
+    })
+    setBdiCompSalvando(false)
+    const j = data as { ok?: boolean } | null
+    if (error || !j?.ok) { setBdiCompErro(erroAmigavel(error, 'Não foi possível salvar a composição do BDI.')); return }
+    setBdiCompMsg('Composição salva. O BDI foi calculado pela fórmula.')
+    await carregar()
+  }
+
   // §315: salva o CUB de referência (R$/m²) e a competência do orçamento, com a mesma guarda de empresa do BDI.
   const salvarCub = async () => {
     if (!obra?.orcamento_id) return
@@ -302,6 +347,8 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
     setLocalNome(it.local_nome ?? '')
     setCustoMat(it.custo_material_unit != null ? String(it.custo_material_unit) : '')
     setCustoMo(it.custo_mao_obra_unit != null ? String(it.custo_mao_obra_unit) : '')
+    setCustoEquip(it.custo_equipamento_unit != null ? String(it.custo_equipamento_unit) : '')
+    setObservacao(it.observacao ?? '')
     setEapOverride(it.eap_codigo ?? '')
     setErroForm(null)
     setFormAberto(true)
@@ -383,8 +430,8 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
     if (qtd == null || qtd <= 0) { setErroForm('Informe a quantidade (maior que zero).'); return }
     const eapEfetiva = eapOverride.trim() || (servicoSel?.eap_codigo ?? '').trim()
     if (!eapEfetiva) { setErroForm('Este serviço não tem código de EAP. Informe o código da EAP.'); return }
-    const mat = num(custoMat), mo = num(custoMo)
-    if ((mat != null && mat < 0) || (mo != null && mo < 0)) { setErroForm('Os custos não podem ser negativos.'); return }
+    const mat = num(custoMat), mo = num(custoMo), equip = num(custoEquip)
+    if ((mat != null && mat < 0) || (mo != null && mo < 0) || (equip != null && equip < 0)) { setErroForm('Os custos não podem ser negativos.'); return }
     setSalvando(true); setErroForm(null)
     const { error } = await supabase.rpc('fn_projetos_orcamento_item_eap_salvar', {
       p_orcamento_id: obra.orcamento_id,
@@ -395,7 +442,9 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
       p_eap_codigo: eapOverride.trim() || null,
       p_custo_material_unit: mat,
       p_custo_mao_obra_unit: mo,
+      p_custo_equipamento_unit: equip,
       p_item_id: editId,
+      p_observacao: observacao.trim() || null,
     })
     setSalvando(false)
     if (error) { setErroForm(erroAmigavel(error, editId ? 'Não foi possível salvar o item.' : 'Não foi possível adicionar o item.')); return }
@@ -442,9 +491,9 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
             <div style={{ minWidth: 0, overflow: 'hidden' }}>
               <div style={{ fontSize: 14, color: ESP, fontWeight: n.nivel <= 1 ? 700 : 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{n.nome}</div>
               {/* §315 C-2: material × mão de obra separados também por nó da EAP (não só no total geral). */}
-              {!simples && (n.material > 0 || n.mao_obra > 0) && (
+              {!simples && (n.material > 0 || n.mao_obra > 0 || n.equipamento > 0) && (
                 <div style={{ fontSize: 11, color: MUT, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  Material {brl(n.material)} · Mão de obra {brl(n.mao_obra)}
+                  Material {brl(n.material)} · Mão de obra {brl(n.mao_obra)}{n.equipamento > 0 ? ` · Equipamento ${brl(n.equipamento)}` : ''}
                 </div>
               )}
             </div>
@@ -487,7 +536,8 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
     const q = num(quantidade) ?? 0
     const m = num(custoMat) ?? (servicoSel?.custo_material ?? 0)
     const o = num(custoMo) ?? (servicoSel?.custo_mao_obra ?? 0)
-    return q * (m + o)
+    const eq = num(custoEquip) ?? 0
+    return q * (m + o + eq)
   })()
 
   // Importador de orçamento por planilha (.xlsx) — tela 334. Porta de entrada visível (RD-98 p1/RD-99):
@@ -591,6 +641,10 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
               <span style={rotuloCampo}>Custo mão de obra (unit.) <AjudaCampo chave="projetos.orcamento_eap.item_custo_mao_obra" rota={ROTA} /></span>
               <input data-testid="orc-add-mo" inputMode="decimal" value={custoMo} onChange={(e) => setCustoMo(e.target.value)} placeholder="0,00" style={campo} />
             </label>
+            <label style={{ display: 'block' }}>
+              <span style={rotuloCampo}>Custo equipamento (unit.) <AjudaCampo chave="projetos.orcamento_eap.item_custo_equipamento" rota={ROTA} /></span>
+              <input data-testid="orc-add-equip" inputMode="decimal" value={custoEquip} onChange={(e) => setCustoEquip(e.target.value)} placeholder="0,00" style={campo} />
+            </label>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
             <label style={{ display: 'block' }}>
@@ -609,6 +663,12 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
               <input data-testid="orc-add-eap" value={eapOverride} onChange={(e) => setEapOverride(e.target.value)} placeholder={servicoSel?.eap_codigo ?? 'Ex.: 08.03'} style={campo} />
             </label>
           </div>
+          <label style={{ display: 'block' }}>
+            <span style={rotuloCampo}>Observação <AjudaCampo chave="projetos.orcamento_eap.item_observacao" rota={ROTA} /></span>
+            <textarea data-testid="orc-add-observacao" value={observacao} onChange={(e) => setObservacao(e.target.value)} rows={2}
+              placeholder="Especificação, condição de execução ou restrição (opcional)"
+              style={{ ...campo, resize: 'vertical', minHeight: 44, fontFamily: 'inherit' }} />
+          </label>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
             <div style={{ fontSize: 13, color: MUT }}>Subtotal previsto: <strong style={{ color: ESP }}>{brl(subtotalPrevia)}</strong></div>
             <div style={{ display: 'flex', gap: 8 }}>
@@ -631,7 +691,7 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
         <Link href={`/dashboard/projetos/obras/${id}/cockpit?area=hub`} style={{ fontSize: 12, color: GOLD, textDecoration: 'none', fontWeight: 600 }}>← Cockpit da obra</Link>
         <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700, marginTop: 8 }}>Hub · Obra{obra ? ` · ${obra.numero}` : ''}</div>
         <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 24, fontWeight: 400, color: ESP, margin: '2px 0 4px' }}>Orçamento por EAP</h1>
-        <div style={{ fontSize: 13, color: MUT, marginBottom: 14 }}>O custo da obra estruturado pela EAP (serviço × local), com material e mão de obra separados. Veja o total e o peso de cada etapa.</div>
+        <div style={{ fontSize: 13, color: MUT, marginBottom: 14 }}>O custo da obra estruturado pela EAP (serviço × local), com material, mão de obra e equipamento separados. Veja o total e o peso de cada etapa.</div>
 
         {erro && <div role="alert" data-testid="orc-erro" style={{ background: '#FBEAEA', color: VERM, borderRadius: 8, padding: 10, fontSize: 13, marginBottom: 12 }}>{erro}</div>}
 
@@ -708,6 +768,13 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
                 <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.6, color: MUT, fontWeight: 700 }}>Mão de obra <AjudaCampo chave="projetos.orcamento_eap.mao_obra" rota={ROTA} /></div>
                 <div style={{ fontSize: 18, color: ESP, fontWeight: 600 }}>{brl(arvore.mao_obra_geral)}{arvore.total_geral > 0 && <span style={{ fontSize: 12, color: MUT, fontWeight: 500 }}> · {pct((arvore.mao_obra_geral / arvore.total_geral) * 100)} do total</span>}</div>
               </div>
+              {/* KPI Equipamento (blueprint §315 essencial): parcela de equipamento além de material e mão de obra. Só aparece quando há. */}
+              {arvore.equipamento_geral > 0 && (
+                <div data-testid="orc-equipamento-geral">
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.6, color: MUT, fontWeight: 700 }}>Equipamento <AjudaCampo chave="projetos.orcamento_eap.item_custo_equipamento" rota={ROTA} /></div>
+                  <div style={{ fontSize: 18, color: ESP, fontWeight: 600 }}>{brl(arvore.equipamento_geral)}{arvore.total_geral > 0 && <span style={{ fontSize: 12, color: MUT, fontWeight: 500 }}> · {pct((arvore.equipamento_geral / arvore.total_geral) * 100)} do total</span>}</div>
+                </div>
+              )}
               </>)}
               {/* KPI Custo por m² (blueprint §315 essencial): total estruturado ÷ área construída da obra. */}
               {obra?.area_construida_m2 != null && obra.area_construida_m2 > 0 && (() => {
@@ -799,6 +866,72 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
               )
             })()}
 
+            {/* §315: BDI detalhado (composição · TCU 2622/2013) — monta o BDI pelos seus itens e CALCULA o %. */}
+            {(() => {
+              const base = arvore.total_geral
+              const acF = (num(bdiAc) ?? 0) / 100, sgF = (num(bdiSg) ?? 0) / 100, rF = (num(bdiRisco) ?? 0) / 100
+              const dfF = (num(bdiDf) ?? 0) / 100, lF = (num(bdiLucro) ?? 0) / 100, iF = (num(bdiTrib) ?? 0) / 100
+              const bdiFrac = iF >= 0 && iF < 1 ? ((1 + acF + sgF + rF) * (1 + dfF) * (1 + lF) / (1 - iF)) - 1 : null
+              const bdiCalcPct = bdiFrac != null ? bdiFrac * 100 : null
+              const precoComp = bdiFrac != null ? base * (1 + bdiFrac) : null
+              const foraFaixa = bdiCalcPct != null && (bdiCalcPct < 0 || bdiCalcPct > 100)
+              const campoComp = (rotulo: string, chave: string, valor: string, set: (v: string) => void, tid: string) => (
+                <label style={{ display: 'block' }}>
+                  <span style={rotuloCampo}>{rotulo} <AjudaCampo chave={chave} rota={ROTA} /></span>
+                  <input data-testid={tid} inputMode="decimal" value={valor} onChange={(e) => { set(e.target.value); setBdiCompMsg(null) }} placeholder="0" style={campo} />
+                </label>
+              )
+              return (
+                <div data-testid="orc-bdi-composicao" style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16, display: 'grid', gap: 12 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 15, color: ESP, fontWeight: 700 }}>
+                      BDI detalhado (composição) <AjudaCampo chave="projetos.orcamento_eap.bdi_composicao" rota={ROTA} />
+                    </div>
+                    <button data-testid="orc-bdi-composicao-toggle" onClick={() => setBdiComposicaoAberta((v) => !v)}
+                      style={{ padding: '7px 14px', borderRadius: 999, border: `1px solid ${bdiComposicaoAberta ? ESP : LINE}`, background: bdiComposicaoAberta ? ESP : '#fff', color: bdiComposicaoAberta ? '#fff' : MUT, fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
+                      {bdiComposicaoAberta ? 'Ocultar composição' : 'Compor o BDI pela fórmula'}
+                    </button>
+                  </div>
+                  {!bdiComposicaoAberta ? (
+                    <div style={{ fontSize: 13, color: MUT, lineHeight: 1.5 }}>
+                      Monte o BDI pelos seus itens — administração central, seguro e garantia, risco, despesas financeiras, lucro e tributos. O percentual de BDI passa a ser <strong>calculado</strong> pela fórmula do setor (TCU · Acórdão 2622/2013), deixando a proposta transparente.
+                    </div>
+                  ) : (
+                    <>
+                      {bdiCompErro && <div role="alert" data-testid="orc-bdi-composicao-erro" style={{ background: '#FBEAEA', color: VERM, borderRadius: 8, padding: 9, fontSize: 13 }}>{bdiCompErro}</div>}
+                      {bdiCompMsg && <div data-testid="orc-bdi-composicao-ok" style={{ background: '#E8F3EC', color: '#166534', borderRadius: 8, padding: 9, fontSize: 13 }}>{bdiCompMsg}</div>}
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
+                        {campoComp('Administração central (%)', 'projetos.orcamento_eap.bdi_adm_central', bdiAc, setBdiAc, 'orc-bdi-comp-ac')}
+                        {campoComp('Seguro e garantia (%)', 'projetos.orcamento_eap.bdi_seguro_garantia', bdiSg, setBdiSg, 'orc-bdi-comp-sg')}
+                        {campoComp('Risco (%)', 'projetos.orcamento_eap.bdi_risco', bdiRisco, setBdiRisco, 'orc-bdi-comp-risco')}
+                        {campoComp('Despesas financeiras (%)', 'projetos.orcamento_eap.bdi_desp_financeira', bdiDf, setBdiDf, 'orc-bdi-comp-df')}
+                        {campoComp('Lucro (%)', 'projetos.orcamento_eap.bdi_lucro', bdiLucro, setBdiLucro, 'orc-bdi-comp-lucro')}
+                        {campoComp('Tributos sobre a venda (%)', 'projetos.orcamento_eap.bdi_tributos', bdiTrib, setBdiTrib, 'orc-bdi-comp-tributos')}
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, alignItems: 'flex-end', justifyContent: 'space-between' }}>
+                        <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap' }}>
+                          <div>
+                            <span style={rotuloCampo}>BDI calculado</span>
+                            <div data-testid="orc-bdi-comp-calc" style={{ fontSize: 20, color: foraFaixa ? VERM : ESP, fontWeight: 700 }}>{bdiCalcPct != null ? pct(bdiCalcPct) : '—'}</div>
+                          </div>
+                          <div>
+                            <span style={rotuloCampo}>Preço de venda projetado</span>
+                            <div data-testid="orc-bdi-comp-preco" style={{ fontSize: 20, color: ESP, fontWeight: 700 }}>{precoComp != null ? brl(precoComp) : '—'}</div>
+                            <div style={{ fontSize: 11, color: MUT }}>Custo EAP {brl(base)} + BDI</div>
+                          </div>
+                        </div>
+                        <button data-testid="orc-bdi-composicao-salvar" onClick={() => void salvarBdiComposicao()} disabled={bdiCompSalvando || foraFaixa}
+                          style={{ padding: '9px 16px', borderRadius: 999, border: `1px solid ${ESP}`, background: (bdiCompSalvando || foraFaixa) ? MUT : ESP, color: '#fff', fontSize: 13, fontWeight: 700, cursor: (bdiCompSalvando || foraFaixa) ? 'default' : 'pointer' }}>
+                          {bdiCompSalvando ? 'Salvando…' : 'Salvar composição'}
+                        </button>
+                      </div>
+                      {foraFaixa && <div style={{ fontSize: 12, color: VERM }}>A composição resulta em BDI fora da faixa de 0 a 100%. Revise os percentuais.</div>}
+                    </>
+                  )}
+                </div>
+              )
+            })()}
+
             {/* §315 (essencial, req ecd5fc8b): CUB de referência do mês — régua de mercado para o custo/m² da obra. */}
             {(() => {
               const custoM2 = obra?.area_construida_m2 != null && obra.area_construida_m2 > 0 ? arvore.total_geral / obra.area_construida_m2 : null
@@ -876,9 +1009,9 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
                     {/* §315 C-2: material × mão de obra também no agrupamento por Local, igual ao nó da EAP. */}
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontSize: 14, color: ESP, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{l.local_nome}</div>
-                      {!simples && (l.material > 0 || l.mao_obra > 0) && (
+                      {!simples && (l.material > 0 || l.mao_obra > 0 || l.equipamento > 0) && (
                         <div style={{ fontSize: 11, color: MUT, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                          Material {brl(l.material)} · Mão de obra {brl(l.mao_obra)}
+                          Material {brl(l.material)} · Mão de obra {brl(l.mao_obra)}{l.equipamento > 0 ? ` · Equipamento ${brl(l.equipamento)}` : ''}
                         </div>
                       )}
                     </div>
@@ -937,6 +1070,7 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
                   const q = it.quantidade ?? 0
                   const matTot = (it.custo_material_unit ?? 0) * q
                   const moTot = (it.custo_mao_obra_unit ?? 0) * q
+                  const equipTot = (it.custo_equipamento_unit ?? 0) * q
                   const mem = memoriais[it.item_id]
                   const temMem = !!(mem && (mem.memorial || mem.especificacao))
                   const memOpen = memAberto === it.item_id
@@ -949,10 +1083,13 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
                         <div style={{ fontSize: 11, color: MUT, fontFamily: 'ui-monospace, monospace' }}>
                           EAP {it.eap_codigo}{loc} · {(it.quantidade ?? 0).toLocaleString('pt-BR')}{un}
                         </div>
-                        {!simples && (matTot > 0 || moTot > 0) && (
+                        {!simples && (matTot > 0 || moTot > 0 || equipTot > 0) && (
                           <div data-testid={`orc-item-split-${it.item_id}`} style={{ fontSize: 11, color: MUT, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                            Material {brl(matTot)} · Mão de obra {brl(moTot)}
+                            Material {brl(matTot)} · Mão de obra {brl(moTot)}{equipTot > 0 ? ` · Equipamento ${brl(equipTot)}` : ''}
                           </div>
+                        )}
+                        {it.observacao && (
+                          <div data-testid={`orc-item-obs-${it.item_id}`} style={{ fontSize: 12, color: MUT, fontStyle: 'italic', marginTop: 2 }}>{it.observacao}</div>
                         )}
                       </div>
                       <span style={{ fontSize: 13, color: ESP, fontWeight: 600, textAlign: 'right' }}>{brl(it.subtotal)}</span>

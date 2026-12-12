@@ -99,9 +99,10 @@ export default function GestaoEmpresarialHubClient() {
           }}
         >
           <Building2 size={64} color={PSGC_COLORS.dourado} style={{ opacity: 0.4, marginBottom: 16 }} />
-          <h2 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 26, fontWeight: 400, color: PSGC_COLORS.espresso, margin: '0 0 8px' }}>
+          {/* RD-95: título principal (h1) também no empty-state — a tela não pode ficar sem h1 (gap do auditor). */}
+          <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 26, fontWeight: 400, color: PSGC_COLORS.espresso, margin: '0 0 8px' }}>
             Gestão Empresarial Pró
-          </h2>
+          </h1>
           <p style={{ color: PSGC_COLORS.espressoLight, maxWidth: 420, margin: '0 0 20px', fontSize: 14 }}>
             {data.mensagem || 'Selecione uma empresa para acessar a Gestão Empresarial.'}
           </p>
@@ -151,10 +152,11 @@ export default function GestaoEmpresarialHubClient() {
 
         {/* KPIs sumários */}
         <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 40 }}>
-          <PSGCMetric label="Módulos totais" valor={data.kpis?.total_modulos ?? 0} icon="📦" ajuda="ge.hub.modulos_totais" ajudaRota={ROTA_AJUDA} />
-          <PSGCMetric label="Em construção" valor={data.kpis?.modulos_em_construcao ?? 0} icon="🛠️" cor={PSGC_COLORS.dourado} destaque ajuda="ge.hub.modulos_em_construcao" ajudaRota={ROTA_AJUDA} />
-          <PSGCMetric label="Previstos" valor={data.kpis?.modulos_previstos ?? 0} icon="🗺️" ajuda="ge.hub.modulos_previstos" ajudaRota={ROTA_AJUDA} />
-          <PSGCMetric label="Evolução média" valor={`${data.kpis?.pct_evolucao_media ?? 0}%`} icon="📈" ajuda="ge.hub.evolucao_media" ajudaRota={ROTA_AJUDA} />
+          {/* RD-106: sem emoji como ícone — indicadores do kit não usam emoji (medição Eng. Chefe 29/11). */}
+          <PSGCMetric label="Módulos totais" valor={data.kpis?.total_modulos ?? 0} ajuda="ge.hub.modulos_totais" ajudaRota={ROTA_AJUDA} />
+          <PSGCMetric label="Em construção" valor={data.kpis?.modulos_em_construcao ?? 0} cor={PSGC_COLORS.dourado} destaque ajuda="ge.hub.modulos_em_construcao" ajudaRota={ROTA_AJUDA} />
+          <PSGCMetric label="Previstos" valor={data.kpis?.modulos_previstos ?? 0} ajuda="ge.hub.modulos_previstos" ajudaRota={ROTA_AJUDA} />
+          <PSGCMetric label="Evolução média" valor={`${data.kpis?.pct_evolucao_media ?? 0}%`} ajuda="ge.hub.evolucao_media" ajudaRota={ROTA_AJUDA} />
         </section>
 
         {/* Widget Fluxo de Caixa — projeção 30 dias */}

@@ -334,7 +334,7 @@ export default function FichaTecnicaPage(){
         <div style={{fontSize:11,color:TXM}}>
           {allProds.length>0?<span style={{color:G}}>✅ {allProds.length} produtos carregados do ERP</span>:<span style={{color:Y}}>⚠️ Nenhum produto do ERP — conecte seu ERP em Dados ou cadastre manualmente</span>}
         </div>
-        <button onClick={()=>setShowGuia(!showGuia)} style={{padding:"5px 12px",borderRadius:6,border:`1px solid ${B}30`,background:B+"08",color:B,fontSize:10,cursor:"pointer"}}>📖 {showGuia?"Fechar":"Como usar"}</button>
+        <button onClick={()=>setShowGuia(!showGuia)} style={{padding:"5px 12px",borderRadius:6,border:`1px solid ${B}30`,background:B+"08",color:B,fontSize:12,cursor:"pointer"}}>📖 {showGuia?"Fechar":"Como usar"}</button>
       </div>
 
       {showGuia&&(
@@ -358,9 +358,9 @@ export default function FichaTecnicaPage(){
         {/* Left: fichas list */}
         <div>
           <div style={{display:"flex",gap:4,marginBottom:8,flexWrap:"wrap"}}>
-            <button onClick={()=>setShowTemplate(true)} style={{flex:1,padding:"8px",borderRadius:8,background:`linear-gradient(135deg,${GO},${GOL})`,color:BG,fontSize:10,fontWeight:700,border:"none",cursor:"pointer"}}>📋 Template</button>
-            <button onClick={()=>setShowNew(true)} style={{flex:1,padding:"8px",borderRadius:8,border:`1px solid ${BD}`,background:"transparent",color:TX,fontSize:10,cursor:"pointer"}}>+ Nova</button>
-            <button onClick={seedDatabase} disabled={seeding} style={{width:"100%",padding:"8px",borderRadius:8,background:seeding?BD:G+"15",border:`1px solid ${G}30`,color:seeding?TXD:G,fontSize:10,fontWeight:600,cursor:seeding?"wait":"pointer",marginTop:2}}>
+            <button onClick={()=>setShowTemplate(true)} style={{flex:1,padding:"8px",borderRadius:8,background:`linear-gradient(135deg,${GO},${GOL})`,color:BG,fontSize:12,fontWeight:700,border:"none",cursor:"pointer"}}>📋 Template</button>
+            <button onClick={()=>setShowNew(true)} style={{flex:1,padding:"8px",borderRadius:8,border:`1px solid ${BD}`,background:"transparent",color:TX,fontSize:12,cursor:"pointer"}}>+ Nova</button>
+            <button onClick={seedDatabase} disabled={seeding} style={{width:"100%",padding:"8px",borderRadius:8,background:seeding?BD:G+"15",border:`1px solid ${G}30`,color:seeding?TXD:G,fontSize:12,fontWeight:600,cursor:seeding?"wait":"pointer",marginTop:2}}>
               {seeding?"⏳ Criando 50 fichas...":"🚀 Carregar 50 Fichas + 35 Materiais"}
             </button>
           </div>
@@ -373,10 +373,10 @@ export default function FichaTecnicaPage(){
                 <div key={k} onClick={()=>criarDeTemplate(k)} style={{padding:"8px 10px",borderRadius:8,border:`1px solid ${BD}`,marginBottom:4,cursor:"pointer",background:"transparent"}}
                   onMouseEnter={e=>e.currentTarget.style.background=BG3} onMouseLeave={e=>e.currentTarget.style.background="transparent"}>
                   <div style={{fontSize:11,color:TX,fontWeight:500}}>{v.nome}</div>
-                  <div style={{fontSize:9,color:TXD}}>{v.itens.length} itens | MO: R$ {v.mo}/m²</div>
+                  <div style={{fontSize:12,color:TXD}}>{v.itens.length} itens | MO: R$ {v.mo}/m²</div>
                 </div>
               ))}
-              <button onClick={()=>setShowTemplate(false)} style={{width:"100%",padding:"6px",borderRadius:6,border:`1px solid ${BD}`,background:"transparent",color:TXM,fontSize:10,cursor:"pointer",marginTop:4}}>Cancelar</button>
+              <button onClick={()=>setShowTemplate(false)} style={{width:"100%",padding:"6px",borderRadius:6,border:`1px solid ${BD}`,background:"transparent",color:TXM,fontSize:12,cursor:"pointer",marginTop:4}}>Cancelar</button>
             </div>
           )}
 
@@ -394,7 +394,7 @@ export default function FichaTecnicaPage(){
               </div>
               <div style={{display:"flex",gap:4}}>
                 <button onClick={criarFicha} style={{flex:1,padding:"8px",borderRadius:6,background:GO,color:BG,fontSize:11,fontWeight:600,border:"none",cursor:"pointer"}}>Criar</button>
-                <button onClick={()=>setShowNew(false)} style={{padding:"8px",borderRadius:6,border:`1px solid ${BD}`,background:"transparent",color:TXM,fontSize:10,cursor:"pointer"}}>X</button>
+                <button onClick={()=>setShowNew(false)} style={{padding:"8px",borderRadius:6,border:`1px solid ${BD}`,background:"transparent",color:TXM,fontSize:12,cursor:"pointer"}}>X</button>
               </div>
             </div>
           )}
@@ -409,7 +409,7 @@ export default function FichaTecnicaPage(){
                 borderLeft:`4px solid ${f.categoria==="parede"?GO:f.categoria==="forro"?B:f.categoria==="revestimento"?G:P}`,
               }}>
                 <div style={{fontSize:12,fontWeight:isSel?600:400,color:isSel?GOL:TX}}>{f.nome}</div>
-                <div style={{fontSize:9,color:TXD,marginTop:2}}><span style={{color:isSel?GO:TXM,fontFamily:"monospace"}}>{(f as any).codigo||""}</span> | {f.categoria}</div>
+                <div style={{fontSize:12,color:TXD,marginTop:2}}><span style={{color:isSel?GO:TXM,fontFamily:"monospace"}}>{(f as any).codigo||""}</span> | {f.categoria}</div>
               </div>
             );
           })}
@@ -433,9 +433,9 @@ export default function FichaTecnicaPage(){
                   <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
                   <div style={{fontSize:16,fontWeight:700,color:GOL}}>{fichaAtual.nome}</div>
                   <div style={{display:"flex",gap:4}}>
-                    <button onClick={atualizarPrecosERP} style={{padding:"4px 10px",borderRadius:6,border:`1px solid ${B}30`,background:B+"10",color:B,fontSize:10,cursor:"pointer",fontWeight:500}}>🔄 Atualizar Preços (ERP)</button>
-                    <button onClick={()=>setShowProdSearch(!showProdSearch)} style={{padding:"4px 10px",borderRadius:6,border:`1px solid ${G}30`,background:G+"10",color:G,fontSize:10,cursor:"pointer",fontWeight:500}}>🔍 Buscar Produto</button>
-                    <button onClick={deleteFicha} style={{padding:"4px 10px",borderRadius:6,border:`1px solid ${R}30`,background:"transparent",color:R,fontSize:10,cursor:"pointer"}}>🗑</button>
+                    <button onClick={atualizarPrecosERP} style={{padding:"4px 10px",borderRadius:6,border:`1px solid ${B}30`,background:B+"10",color:B,fontSize:12,cursor:"pointer",fontWeight:500}}>🔄 Atualizar Preços (ERP)</button>
+                    <button onClick={()=>setShowProdSearch(!showProdSearch)} style={{padding:"4px 10px",borderRadius:6,border:`1px solid ${G}30`,background:G+"10",color:G,fontSize:12,cursor:"pointer",fontWeight:500}}>🔍 Buscar Produto</button>
+                    <button onClick={deleteFicha} style={{padding:"4px 10px",borderRadius:6,border:`1px solid ${R}30`,background:"transparent",color:R,fontSize:12,cursor:"pointer"}}>🗑</button>
                   </div>
                 </div>
 
@@ -444,37 +444,37 @@ export default function FichaTecnicaPage(){
                   <div data-ajuda="ficha.produto_busca" style={{background:BG3,borderRadius:10,padding:12,border:`1px solid ${G}30`,marginBottom:10}}>
                     <div style={{fontSize:12,fontWeight:600,color:G,marginBottom:6,display:"inline-flex",alignItems:"center",gap:4}}>🔍 Buscar no Estoque (ERP) (por nome ou código) <AjudaCampo chave="ficha.produto_busca" rota={ROTA_AJUDA} /></div>
                     <input value={prodSearch} onChange={e=>searchProdutos(e.target.value)} placeholder="Digite nome ou código do produto..." style={{...inp,marginBottom:6}}/>
-                    {loadingProds&&<div style={{fontSize:10,color:TXM}}>Buscando...</div>}
+                    {loadingProds&&<div style={{fontSize:12,color:TXM}}>Buscando...</div>}
                     <div style={{maxHeight:200,overflowY:"auto"}}>
                       {prodResults.map((p,i)=>(
                         <div key={i} onClick={()=>selectProduto(p)} style={{padding:"6px 10px",borderRadius:6,marginBottom:2,cursor:"pointer",display:"flex",justifyContent:"space-between",alignItems:"center",border:`1px solid ${BD}`}}
                           onMouseEnter={e=>e.currentTarget.style.background=BG2} onMouseLeave={e=>e.currentTarget.style.background="transparent"}>
                           <div>
                             <div style={{fontSize:11,color:TX,fontWeight:500}}>{p.descricao}</div>
-                            <div style={{fontSize:9,color:TXD}}>Cód: {p.codigo||p.codigo_omie} | {p.unidade} | NCM: {p.ncm} | Estoque: {p.estoque}</div>
+                            <div style={{fontSize:12,color:TXD}}>Cód: {p.codigo||p.codigo_omie} | {p.unidade} | NCM: {p.ncm} | Estoque: {p.estoque}</div>
                           </div>
                           <div style={{fontSize:12,fontWeight:600,color:G,whiteSpace:"nowrap"}}>R$ {fmtR(p.preco_custo||p.valor_unitario)}</div>
                         </div>
                       ))}
                     </div>
-                    {prodResults.length===0&&prodSearch.length>=2&&!loadingProds&&<div style={{fontSize:10,color:TXD}}>Nenhum produto encontrado. Conecte seu ERP em Dados ou adicione itens manualmente abaixo (Dados → Sincronizar).</div>}
+                    {prodResults.length===0&&prodSearch.length>=2&&!loadingProds&&<div style={{fontSize:12,color:TXD}}>Nenhum produto encontrado. Conecte seu ERP em Dados ou adicione itens manualmente abaixo (Dados → Sincronizar).</div>}
                   </div>
                 )}
                 <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:8}}>
                   <div>
-                    <label style={{fontSize:9,color:TXM,marginBottom:2,display:"block"}}><span style={{display:"inline-flex",alignItems:"center",gap:3}}>MO Direta (R$/m²) <AjudaCampo chave="ficha.mao_obra_direta" rota={ROTA_AJUDA} /></span>
+                    <label style={{fontSize:12,color:TXM,marginBottom:2,display:"block"}}><span style={{display:"inline-flex",alignItems:"center",gap:3}}>MO Direta (R$/m²) <AjudaCampo chave="ficha.mao_obra_direta" rota={ROTA_AJUDA} /></span>
                     <CampoMoeda value={numeroParaMoeda(fichaAtual.mao_obra_direta)} onChange={m=>updateFicha("mao_obra_direta",moedaParaNumero(m)??0)} style={inpSm}/></label>
                   </div>
                   <div>
-                    <label style={{fontSize:9,color:TXM,marginBottom:2,display:"block"}}><span style={{display:"inline-flex",alignItems:"center",gap:3}}>Custos Indiretos (%) <AjudaCampo chave="ficha.custos_indiretos_pct" rota={ROTA_AJUDA} /></span>
+                    <label style={{fontSize:12,color:TXM,marginBottom:2,display:"block"}}><span style={{display:"inline-flex",alignItems:"center",gap:3}}>Custos Indiretos (%) <AjudaCampo chave="ficha.custos_indiretos_pct" rota={ROTA_AJUDA} /></span>
                     <CampoPercent value={fichaAtual.custos_indiretos_pct} onChange={n=>updateFicha("custos_indiretos_pct",n??0)} style={inpSm}/></label>
                   </div>
                   <div>
-                    <label style={{fontSize:9,color:TXM,marginBottom:2,display:"block"}}><span style={{display:"inline-flex",alignItems:"center",gap:3}}>Impostos (%) <AjudaCampo chave="ficha.impostos_pct" rota={ROTA_AJUDA} /></span>
+                    <label style={{fontSize:12,color:TXM,marginBottom:2,display:"block"}}><span style={{display:"inline-flex",alignItems:"center",gap:3}}>Impostos (%) <AjudaCampo chave="ficha.impostos_pct" rota={ROTA_AJUDA} /></span>
                     <CampoPercent value={fichaAtual.impostos_pct} onChange={n=>updateFicha("impostos_pct",n??0)} style={inpSm}/></label>
                   </div>
                   <div>
-                    <label style={{fontSize:9,color:TXM,marginBottom:2,display:"block"}}><span style={{display:"inline-flex",alignItems:"center",gap:3}}>Markup (%) <AjudaCampo chave="ficha.markup_pct" rota={ROTA_AJUDA} /></span>
+                    <label style={{fontSize:12,color:TXM,marginBottom:2,display:"block"}}><span style={{display:"inline-flex",alignItems:"center",gap:3}}>Markup (%) <AjudaCampo chave="ficha.markup_pct" rota={ROTA_AJUDA} /></span>
                     <CampoPercent value={fichaAtual.markup_pct} onChange={n=>updateFicha("markup_pct",n??0)} style={inpSm}/></label>
                   </div>
                 </div>
@@ -492,7 +492,7 @@ export default function FichaTecnicaPage(){
                   {l:"Lucro/m²",v:`R$ ${fmtR(lucroUnit)}`,c:lucroUnit>0?G:R},
                 ].map((k,i)=>(
                   <div key={i} style={{background:i>=4?"linear-gradient(135deg,#1a1510,#161614)":BG2,borderRadius:10,padding:"10px",border:`1px solid ${i>=4?GO+"30":BD}`,textAlign:"center"}}>
-                    <div style={{fontSize:8,color:TXM,textTransform:"uppercase",letterSpacing:0.5}}>{k.l}</div>
+                    <div style={{fontSize:12,color:TXM,textTransform:"uppercase",letterSpacing:0.5}}>{k.l}</div>
                     <div style={{fontSize:i>=4?15:13,fontWeight:700,color:k.c,marginTop:2}}>{k.v}</div>
                   </div>
                 ))}
@@ -504,21 +504,21 @@ export default function FichaTecnicaPage(){
                   <table style={{width:"100%",fontSize:11,minWidth:700}}>
                     <thead style={{position:"sticky",top:0,background:BG2,zIndex:1}}>
                       <tr style={{borderBottom:`1px solid ${BD}`}}>
-                        <th style={{padding:"8px",textAlign:"left",color:GO,fontSize:10,fontWeight:600,width:30}}>#</th>
-                        <th style={{padding:"8px",textAlign:"left",color:GO,fontSize:10,fontWeight:600,width:90}}>CÓDIGO <AjudaCampo chave="ficha.item_codigo" rota={ROTA_AJUDA} /></th>
-                        <th style={{padding:"8px",textAlign:"left",color:GO,fontSize:10,fontWeight:600}}>MATERIAL / INSUMO <AjudaCampo chave="ficha.item_material" rota={ROTA_AJUDA} /></th>
-                        <th style={{padding:"8px",textAlign:"center",color:GO,fontSize:10,fontWeight:600}}>UN <AjudaCampo chave="ficha.item_unidade" rota={ROTA_AJUDA} /></th>
-                        <th style={{padding:"8px",textAlign:"right",color:GO,fontSize:10,fontWeight:600}}>QTD/m² <AjudaCampo chave="ficha.item_qtd" rota={ROTA_AJUDA} /></th>
-                        <th style={{padding:"8px",textAlign:"right",color:GO,fontSize:10,fontWeight:600}}>PREÇO UN. <AjudaCampo chave="ficha.item_preco" rota={ROTA_AJUDA} /></th>
-                        <th style={{padding:"8px",textAlign:"right",color:GO,fontSize:10,fontWeight:600}}>CUSTO/m²</th>
-                        <th style={{padding:"8px",textAlign:"center",color:GO,fontSize:10,fontWeight:600,width:50}}></th>
+                        <th style={{padding:"8px",textAlign:"left",color:GO,fontSize:12,fontWeight:600,width:30}}>#</th>
+                        <th style={{padding:"8px",textAlign:"left",color:GO,fontSize:12,fontWeight:600,width:90}}>CÓDIGO <AjudaCampo chave="ficha.item_codigo" rota={ROTA_AJUDA} /></th>
+                        <th style={{padding:"8px",textAlign:"left",color:GO,fontSize:12,fontWeight:600}}>MATERIAL / INSUMO <AjudaCampo chave="ficha.item_material" rota={ROTA_AJUDA} /></th>
+                        <th style={{padding:"8px",textAlign:"center",color:GO,fontSize:12,fontWeight:600}}>UN <AjudaCampo chave="ficha.item_unidade" rota={ROTA_AJUDA} /></th>
+                        <th style={{padding:"8px",textAlign:"right",color:GO,fontSize:12,fontWeight:600}}>QTD/m² <AjudaCampo chave="ficha.item_qtd" rota={ROTA_AJUDA} /></th>
+                        <th style={{padding:"8px",textAlign:"right",color:GO,fontSize:12,fontWeight:600}}>PREÇO UN. <AjudaCampo chave="ficha.item_preco" rota={ROTA_AJUDA} /></th>
+                        <th style={{padding:"8px",textAlign:"right",color:GO,fontSize:12,fontWeight:600}}>CUSTO/m²</th>
+                        <th style={{padding:"8px",textAlign:"center",color:GO,fontSize:12,fontWeight:600,width:50}}></th>
                       </tr>
                     </thead>
                     <tbody>
                       {itens.map((item,i)=>(
                         <tr key={item.id} style={{borderBottom:`0.5px solid ${BD}30`}}>
-                          <td style={{padding:"6px 8px",color:TXD,fontSize:10}}>{i+1}</td>
-                          <td style={{padding:"6px 8px",color:B,fontSize:10,fontFamily:"monospace"}}>{(item as any).codigo||"—"}</td>
+                          <td style={{padding:"6px 8px",color:TXD,fontSize:12}}>{i+1}</td>
+                          <td style={{padding:"6px 8px",color:B,fontSize:12,fontFamily:"monospace"}}>{(item as any).codigo||"—"}</td>
                           <td style={{padding:"6px 8px",color:TX,fontSize:12,fontWeight:500}}>{item.nome}</td>
                           <td style={{padding:"6px 8px",textAlign:"center",color:TXM}}>{item.unidade}</td>
                           <td style={{padding:"6px 8px",textAlign:"right"}}>
@@ -536,12 +536,12 @@ export default function FichaTecnicaPage(){
                       {/* Add new item row */}
                       <tr style={{background:BG3}}>
                         <td style={{padding:"6px 8px",color:G}}>+</td>
-                        <td style={{padding:"6px 8px"}}><input value={editItem?.obs||""} onChange={e=>setEditItem({...editItem,obs:e.target.value})} placeholder="Código" style={{...inp,fontSize:10,width:80}}/></td>
+                        <td style={{padding:"6px 8px"}}><input value={editItem?.obs||""} onChange={e=>setEditItem({...editItem,obs:e.target.value})} placeholder="Código" style={{...inp,fontSize:12,width:80}}/></td>
                         <td style={{padding:"6px 8px"}}><input value={editItem?.nome||""} onChange={e=>setEditItem({...editItem,nome:e.target.value})} placeholder="Nome do material" style={{...inp,fontSize:11}}/></td>
-                        <td style={{padding:"6px 8px"}}><select value={editItem?.unidade||"un"} onChange={e=>setEditItem({...editItem,unidade:e.target.value})} style={{...inp,width:60,fontSize:10}}>{UNIDADES.map(u=><option key={u}>{u}</option>)}</select></td>
+                        <td style={{padding:"6px 8px"}}><select value={editItem?.unidade||"un"} onChange={e=>setEditItem({...editItem,unidade:e.target.value})} style={{...inp,width:60,fontSize:12}}>{UNIDADES.map(u=><option key={u}>{u}</option>)}</select></td>
                         <td style={{padding:"6px 8px"}}><CampoPercent value={editItem?.quantidade??null} onChange={n=>setEditItem({...editItem,quantidade:n??0})} placeholder="0" style={{...inpSm,width:70}}/></td>
                         <td style={{padding:"6px 8px"}}><CampoMoeda value={editItem?.preco_unitario?numeroParaMoeda(editItem.preco_unitario):""} onChange={m=>setEditItem({...editItem,preco_unitario:moedaParaNumero(m)??0})} placeholder="R$ 0,00" style={{...inpSm,width:80}}/></td>
-                        <td colSpan={2} style={{padding:"6px 8px"}}><button onClick={addItem} disabled={!editItem?.nome} style={{padding:"4px 12px",borderRadius:6,background:editItem?.nome?GO:BD,color:editItem?.nome?BG:TXD,fontSize:10,fontWeight:600,border:"none",cursor:editItem?.nome?"pointer":"default"}}>Adicionar</button></td>
+                        <td colSpan={2} style={{padding:"6px 8px"}}><button onClick={addItem} disabled={!editItem?.nome} style={{padding:"4px 12px",borderRadius:6,background:editItem?.nome?GO:BD,color:editItem?.nome?BG:TXD,fontSize:12,fontWeight:600,border:"none",cursor:editItem?.nome?"pointer":"default"}}>Adicionar</button></td>
                       </tr>
                       {/* Total row */}
                       <tr style={{borderTop:`2px solid ${BD}`,background:"#1a1510"}}>

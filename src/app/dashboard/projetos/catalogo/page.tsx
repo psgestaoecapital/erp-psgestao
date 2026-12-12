@@ -41,6 +41,10 @@ interface Servico {
   custo_mao_obra: number | null;
   custo_equipamento: number | null;
   produtividade_unidade_dia: number | null;
+  // F2b (#7694): colunas numéricas da premissa de produtividade expostas pela view, para a tela conferir a conta
+  // (produtividade/dia = equipe_pessoas × produtividade_pessoa) e sinalizar incoerência.
+  produtividade_pessoa: number | null;
+  equipe_pessoas: number | null;
   qtd_itens_bom: number | null;
   qtd_insumos: number | null;
   qtd_mo: number | null;
@@ -87,9 +91,36 @@ function origemDoServico(s: Servico): OrigemInfo {
 // semente deixa quando ninguém informou a produtividade real), o CPU sai de uma premissa não confirmada. Esses
 // serviços ganham o selo amarelo "a confirmar" e sobem numa fila no topo do catálogo, para o usuário confirmar a
 // produtividade real (equipe × produção por pessoa) antes de confiar no preço.
-function premissaAConfirmar(s: { produtividade_unidade_dia: number | null }): boolean {
+type PremissaProdutividade = {
+  produtividade_unidade_dia: number | null;
+  produtividade_pessoa?: number | null;
+  equipe_pessoas?: number | null;
+};
+
+// F2 coerência (auditoria Tryo 03/12): quando a equipe (equipe_pessoas) e a produção por pessoa
+// (produtividade_pessoa) estão informadas, a produtividade/dia TEM de bater com equipe × produção por pessoa.
+// Divergência (ex.: FORRO 16/dia com 10 × 2 pessoas = 20) é premissa incoerente — o CPU da mão de obra sai de um
+// número que não fecha com a própria conta. Essas colunas vêm da view v_projetos_servicos_catalogo (migração F2b,
+// #7694). Tolerância relativa de 1% (e 0,1 absoluto) para não acusar incoerência por arredondamento.
+function produtividadeIncoerente(s: PremissaProdutividade): boolean {
+  const dia = s.produtividade_unidade_dia;
+  const pessoa = s.produtividade_pessoa;
+  const equipe = s.equipe_pessoas;
+  if (dia === null || dia === undefined || pessoa === null || pessoa === undefined || equipe === null || equipe === undefined) {
+    return false;
+  }
+  const calc = Number(pessoa) * Number(equipe);
+  if (!(calc > 0)) return false;
+  return Math.abs(Number(dia) - calc) > Math.max(0.1, calc * 0.01);
+}
+
+// Premissa a confirmar = produtividade em branco, no valor padrão de 8/dia, OU incoerente com a conta
+// equipe × produção por pessoa (F2 coerência). Em todos os casos o CPU da mão de obra sai de uma premissa
+// que o usuário precisa confirmar antes de confiar no preço.
+function premissaAConfirmar(s: PremissaProdutividade): boolean {
   const p = s.produtividade_unidade_dia;
-  return p === null || p === undefined || Number(p) === 8;
+  if (p === null || p === undefined || Number(p) === 8) return true;
+  return produtividadeIncoerente(s);
 }
 
 // Preço/BDI de UMA fonte só (fn_projetos_catalogo_precos → mesma função do detalhe da composição).
@@ -492,7 +523,7 @@ export default function CatalogoServicosPage() {
           <div className="font-medium text-[#3D2314]">{s.nome}</div>
           <div className="mt-0.5 flex flex-wrap gap-1">
             {(s.custo_unitario_total ?? 0) === 0 && (s.qtd_itens_bom ?? 0) > 0 && (
-              <span className="rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-medium text-red-800">
+              <span className="rounded-full bg-red-100 px-2 py-0.5 text-[12px] font-medium text-red-800">
                 Sem CPU
               </span>
             )}
@@ -503,7 +534,7 @@ export default function CatalogoServicosPage() {
               (s.custo_material ?? 0) === 0 &&
               (s.custo_equipamento ?? 0) === 0 && (
                 <span
-                  className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800"
+                  className="rounded-full bg-amber-100 px-2 py-0.5 text-[12px] font-medium text-amber-800"
                   title="Há materiais/equipamentos na composição sem preço: eles entram como R$ 0,00 e não somam no custo. O valor ao lado reflete só o que tem preço (ex.: mão de obra). Abra o serviço e informe o custo do material."
                 >
                   Material sem preço
@@ -511,8 +542,12 @@ export default function CatalogoServicosPage() {
               )}
             {premissaAConfirmar(s) && (
               <span
-                className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800"
-                title="Produtividade em branco ou no valor padrão (8/dia): o custo da mão de obra sai de uma premissa não confirmada. Confirme a produtividade real do serviço."
+                className="rounded-full bg-amber-100 px-2 py-0.5 text-[12px] font-medium text-amber-800"
+                title={
+                  produtividadeIncoerente(s)
+                    ? `Produtividade incoerente: ${s.produtividade_unidade_dia}/dia não bate com equipe × produção por pessoa (${s.equipe_pessoas} × ${s.produtividade_pessoa} = ${Number(s.equipe_pessoas) * Number(s.produtividade_pessoa)}/dia). O custo da mão de obra depende dessa conta; confirme a produtividade real.`
+                    : "Produtividade em branco ou no valor padrão (8/dia): o custo da mão de obra sai de uma premissa não confirmada. Confirme a produtividade real do serviço."
+                }
               >
                 Produtividade a confirmar
               </span>
@@ -555,10 +590,16 @@ export default function CatalogoServicosPage() {
         // A conta do custo da mão de obra depende dela, então o selo pede a confirmação antes de confiar no preço.
         premissaAConfirmar(s) ? (
           <span
-            className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800"
-            title="Produtividade em branco ou no valor padrão (8/dia). O custo da mão de obra depende dela; confirme a produtividade real (equipe × produção por pessoa) para o preço ser confiável."
+            className="rounded-full bg-amber-100 px-2 py-0.5 text-[12px] font-medium text-amber-800"
+            title={
+              produtividadeIncoerente(s)
+                ? `Incoerente: ${s.produtividade_unidade_dia}/dia ≠ equipe × produção por pessoa (${s.equipe_pessoas} × ${s.produtividade_pessoa} = ${Number(s.equipe_pessoas) * Number(s.produtividade_pessoa)}/dia). Confirme a produtividade real para o preço ser confiável.`
+                : "Produtividade em branco ou no valor padrão (8/dia). O custo da mão de obra depende dela; confirme a produtividade real (equipe × produção por pessoa) para o preço ser confiável."
+            }
           >
-            {s.produtividade_unidade_dia != null
+            {produtividadeIncoerente(s)
+              ? `${s.produtividade_unidade_dia} ${s.unidade || "un"}/dia ≠ ${Number(s.equipe_pessoas) * Number(s.produtividade_pessoa)} · a confirmar`
+              : s.produtividade_unidade_dia != null
               ? `${s.produtividade_unidade_dia} ${s.unidade || "un"}/dia · a confirmar`
               : "a confirmar"}
           </span>
@@ -581,7 +622,7 @@ export default function CatalogoServicosPage() {
         return (
           <span
             title={o.titulo}
-            className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider ${o.cls}`}
+            className={`inline-flex rounded-full px-2 py-0.5 text-[12px] font-medium uppercase tracking-wider ${o.cls}`}
           >
             {o.label}
           </span>
@@ -646,7 +687,7 @@ export default function CatalogoServicosPage() {
             <span className="whitespace-nowrap font-mono font-medium text-[#3D2314]">
               {p.bdi_pct.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%
             </span>
-            <span className="whitespace-nowrap font-sans text-[10px] text-[#3D2314]/55">{FONTE_BDI[p.fonte]}</span>
+            <span className="whitespace-nowrap font-sans text-[12px] text-[#3D2314]/55">{FONTE_BDI[p.fonte]}</span>
           </span>
         );
       },

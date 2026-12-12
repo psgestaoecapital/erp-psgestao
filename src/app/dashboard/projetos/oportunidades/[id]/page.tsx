@@ -505,7 +505,7 @@ export default function OportunidadeFichaPage() {
                 <div key={v.id} className="rounded-lg border p-3" style={{ borderColor: BORDA, background: '#fff' }}>
                   <div className="flex items-center justify-between gap-2 flex-wrap mb-1">
                     <div className="font-medium text-sm">{fmtDate(v.data_visita)}</div>
-                    <span className="text-[11px] px-2 py-0.5 rounded-full font-medium" style={{ background: statusCfg.bg, color: statusCfg.fg }}>
+                    <span className="text-[12px] px-2 py-0.5 rounded-full font-medium" style={{ background: statusCfg.bg, color: statusCfg.fg }}>
                       {v.status}
                     </span>
                   </div>
@@ -568,7 +568,7 @@ export default function OportunidadeFichaPage() {
             {interacoes.map((i) => (
               <li key={i.id} className="rounded-lg border p-3" style={{ borderColor: BORDA, background: '#fff' }}>
                 <div className="flex items-center gap-2 mb-1">
-                  <span className="text-[11px] px-2 py-0.5 rounded-full font-medium"
+                  <span className="text-[12px] px-2 py-0.5 rounded-full font-medium"
                         style={{ background: OFFWHITE, color: ESPRESSO }}>
                     {i.tipo}
                   </span>
@@ -594,7 +594,7 @@ export default function OportunidadeFichaPage() {
               return (
                 <li key={h.id} className="rounded-lg border p-3" style={{ borderColor: BORDA, background: '#fff' }}>
                   <div className="flex items-center gap-2 flex-wrap mb-1">
-                    <span className="text-[11px] px-2 py-0.5 rounded-full font-medium" style={{ background: a.bg, color: a.fg }}>{a.l}</span>
+                    <span className="text-[12px] px-2 py-0.5 rounded-full font-medium" style={{ background: a.bg, color: a.fg }}>{a.l}</span>
                     <span className="text-xs" style={{ color: TEXTM }}>{fmtDate(h.criado_em)}</span>
                     {autor && <span className="text-xs" style={{ color: TEXTM }}>· por {autor}</span>}
                   </div>
@@ -711,7 +711,7 @@ function Sec({ titulo, acao, children }: { titulo: string; acao?: React.ReactNod
 function Kpi({ titulo, valor, destaque }: { titulo: string; valor: string; destaque?: boolean }) {
   return (
     <div className="rounded-lg p-2" style={{ background: OFFWHITE }}>
-      <div className="text-[11px] uppercase opacity-60 leading-tight">{titulo}</div>
+      <div className="text-[12px] uppercase opacity-60 leading-tight">{titulo}</div>
       <div className="font-bold leading-tight" style={{ color: destaque ? DOURADO : ESPRESSO, fontSize: 16 }}>{valor}</div>
     </div>
   )

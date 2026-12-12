@@ -4,6 +4,7 @@ import { withAuth } from '@/lib/withAuth'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { createFiscalService } from '@/lib/fiscal/service'
 import { conferirAntecipacaoNota } from '@/lib/fiscal/rtcAntecipacao'   // RD-107 · grupo VD
+import { TIPO_NOTA_DEBITO_ANTECIPACAO, chavesAntecipacaoDoPedido, unirChavesAntecipacao, type NotaEmitidaResumo } from '@/lib/fiscal/rtcNotaDebitoAntecipacao'
 import { buildNFeRequest, type NFeBuilderItemInput } from '@/lib/fiscal/nfe-builder'
 import { validateNFeRequest } from '@/lib/fiscal/nfe-validator'
 import { isFiscalError, FiscalError } from '@/lib/fiscal/errors'
@@ -14,6 +15,7 @@ import { registrarFalhaEmissaoNFe, registrarTentativaEmissaoNFe, type ContextoEm
 import { carregarVendaVeiculo, carregarEntradaVeiculo, carregarConsignacaoRetorno, carregarConsignacaoEntrada, carregarDevolucaoVenda, camposFaltandoRemetenteEntrada, mensagemRemetenteEntradaIncompleto, type ItemVeiculoMontado, type ItemVeiculoEntradaMontado, type OperacaoEntrada } from '@/lib/fiscal/nfe-veiculo'
 import { conferirOperacaoFornecimento, normalizarCodigoIndOp, type LocalRetirada, type OperacaoFornecimento } from '@/lib/fiscal/rtcIndOp'
 import { LIMITE_INF_CPL, excedeLimiteInfCpl, mensagemLimiteInfCpl, textoInformacoesComplementares } from '@/lib/fiscal/informacoesComplementares'
+import { ehConsumidorFinalNFe, itemStRetIncompleto } from '@/lib/fiscal/stRetObrigatorio'
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
@@ -169,9 +171,21 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
       devolucaoVendaVeic = await carregarDevolucaoVenda(body.companyId, body.devolucaoVendaId)
     }
 
+    // RD-107 · grupo VD (decisão do CEO 08/12 "os dois, campo primeiro"): a nota de entrega do pedido cita SOZINHA as
+    // notas de adiantamento (débito tipo 06) AUTORIZADAS desse pedido, além das chaves digitadas. Leitura tolerante:
+    // sem a coluna tipo_nota_debito (migration ainda não aplicada) fica só o que veio digitado, como antes.
+    let chavesAntecipacao = body.chavesAntecipacao ?? []
+    if (body.pedidoId) {
+      const { data: notasDebito, error: erroDebito } = await supabaseAdmin
+        .from('erp_nfe_emitidas')
+        .select('chave,status,finalidade,tipo_nota_debito,modelo')
+        .eq('company_id', body.companyId).eq('pedido_id', body.pedidoId)
+        .eq('finalidade', 'debito').eq('tipo_nota_debito', TIPO_NOTA_DEBITO_ANTECIPACAO).eq('status', 'autorizada')
+      if (!erroDebito) chavesAntecipacao = unirChavesAntecipacao(chavesAntecipacaoDoPedido((notasDebito ?? []) as NotaEmitidaResumo[]), chavesAntecipacao)
+    }
     // RD-107 · grupo VD: confere as chaves de antecipação ANTES de montar (VD01-10/VD03-05/10/20 da NT 2025.002 v1.60).
-    if (body.chavesAntecipacao?.length) {
-      const falhasAnt = conferirAntecipacaoNota({ modelo: 55, chaves: body.chavesAntecipacao })
+    if (chavesAntecipacao.length) {
+      const falhasAnt = conferirAntecipacaoNota({ modelo: 55, chaves: chavesAntecipacao })
       if (falhasAnt.length) {
         return NextResponse.json({ ok: false, mensagem: falhasAnt.map((f) => f.mensagem).join(' '), regras: falhasAnt }, { status: 400 })
       }
@@ -179,7 +193,7 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
 
     const nfeReq = await buildNFeRequest({
       companyId: body.companyId,
-      chavesAntecipacao: body.chavesAntecipacao,
+      chavesAntecipacao,
       vendaVeiculo: vendaVeic,
       onVeiculoMontado: (m) => { veicMontado = m },
       entradaVeiculo: entradaVeic,
@@ -366,6 +380,12 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
     nfeReq.observacoes = textoInformacoesComplementares(nfeReq.observacoes, body.informacoesComplementares)
     if (operacaoFornecimento) nfeReq.operacaoFornecimento = operacaoFornecimento
     const tamanhoInfCpl = (nfeReq.observacoes ?? '').length
+    // ST retido a consumidor final (NT 2018.005 v1.30): quando a operação é a consumidor final e há item CST
+    // 60/500 sem os campos de ST retido, a nota SAI sem esses campos (o validador não barra — a SEFAZ não os
+    // exige nesse caso). AVISO, não bloqueio: se a UF rejeitar, o operador preenche no cadastro do produto.
+    const avisoStRet = (ehConsumidorFinalNFe(nfeReq) && nfeReq.itens.some(itemStRetIncompleto))
+      ? 'Para consumidor final, o ICMS ST retido não é obrigatório; se a SEFAZ rejeitar, preencha no cadastro do produto (bloco Fiscal).'
+      : null
     if (body.apenasPrevia) {
       // #7641 etapa 2 · card de conferência: além do texto das Informações Complementares, devolve um
       // RESUMO estruturado da nota montada (sem emitir, sem gravar) para o operador conferir antes de enviar.
@@ -375,7 +395,7 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
         ok: true,
         // #11424 · avisoCreditoSN (soft-gate): a nota sai sem o crédito de ICMS do mês porque a competência não foi
         // lançada — o operador vê antes de enviar. NÃO bloqueia a emissão (decisão alerta×bloqueio é do Eng. Chefe).
-        previa: { informacoesComplementares: nfeReq.observacoes ?? '', tamanho: tamanhoInfCpl, limite: LIMITE_INF_CPL, avisoIbpt, avisoCreditoSN: nfeReq.avisoCreditoSN ?? null, nota },
+        previa: { informacoesComplementares: nfeReq.observacoes ?? '', tamanho: tamanhoInfCpl, limite: LIMITE_INF_CPL, avisoIbpt, avisoCreditoSN: nfeReq.avisoCreditoSN ?? null, avisoStRet, nota },
       })
     }
     if (excedeLimiteInfCpl(nfeReq.observacoes)) {
@@ -392,6 +412,40 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
         .eq('company_id', body.companyId).eq('provider', 'focusnfe').eq('ativo', true).maybeSingle()
       if ((cfgBloq as { credito_sn_bloqueia_sem_mes?: boolean } | null)?.credito_sn_bloqueia_sem_mes === true) {
         return NextResponse.json({ ok: false, mensagem: nfeReq.avisoCreditoSN ?? 'Crédito de ICMS do Simples do mês não lançado — lance a competência antes de emitir.', avisoCreditoSN: nfeReq.avisoCreditoSN ?? null }, { status: 400 })
+      }
+    }
+
+    // RD-107 · Ajuste SINIEF 29/2026 (vigência 14/12/2026, rej. 679): NF-e de saída (mod. 55) não pode referenciar
+    // NFC-e (mod. 65) na NFref — exceto NF-e complementar/devolução. A regra (data configurável, exceções, modelo 65
+    // pela chave) vive no banco em fn_fiscal_nfe_valida_ref_nfce (#8229); aqui só a consultamos no PRÉ-ENVIO e, se ela
+    // vetar, bloqueamos a transmissão citando o motivo legal. Só chamamos quando há documento referenciado (sem
+    // referência, nada a validar), evitando round-trip no caminho comum.
+    if (nfeReq.chaveReferenciada) {
+      const tpNf = nfeReq.tipoOperacao === 0 ? 0 : 1
+      const finNfe =
+        nfeReq.finalidade === 'complementar' ? 2 : nfeReq.finalidade === 'ajuste' ? 3 : nfeReq.finalidade === 'devolucao' ? 4 : 1
+      const { data: vereditoRefNfce, error: erroRefNfce } = await supabaseAdmin.rpc('fn_fiscal_nfe_valida_ref_nfce', {
+        p_tp_nf: tpNf,
+        p_fin_nfe: finNfe,
+        p_chaves_ref: [nfeReq.chaveReferenciada],
+      })
+      if (erroRefNfce) {
+        // Falha ao consultar a regra NÃO libera emissão ilegal: a SEFAZ ainda rejeita com 679. Só registramos e
+        // seguimos (defesa em profundidade), para não travar toda emissão por um erro transitório do banco.
+        console.error('[nfe/emitir] fn_fiscal_nfe_valida_ref_nfce falhou', erroRefNfce.message)
+      } else if (vereditoRefNfce && (vereditoRefNfce as { ok?: boolean }).ok === false) {
+        const v = vereditoRefNfce as { codigo?: string; mensagem?: string; chave_vedada?: string }
+        return NextResponse.json(
+          {
+            ok: false,
+            codigo: v.codigo ?? '679',
+            mensagem:
+              v.mensagem ??
+              'NF-e de saída não pode referenciar NFC-e (rejeição 679 — Ajuste SINIEF 32/2025 com redação do Ajuste SINIEF 29/2026). Exceção: NF-e complementar.',
+            chaveVedada: v.chave_vedada ?? null,
+          },
+          { status: 400 },
+        )
       }
     }
 

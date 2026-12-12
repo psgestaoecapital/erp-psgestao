@@ -18,6 +18,7 @@ import { RelatoriosFrota } from "@/components/frota/RelatoriosFrota";
 import { TabelaFrota } from "@/components/frota/TabelaFrota";
 import { SugestoesPlaca } from "@/components/frota/SugestoesPlaca";
 import { USOS, avisoKmInformado } from "@/components/frota/frota-comum";
+import { AvisoRepousoMotorista2141 } from "@/components/frota/AvisoRepousoMotorista2141";
 import { erroAmigavel, ErroUsuario } from "@/lib/erroAmigavel";
 
 const ROTA = "/dashboard/projetos/frota";
@@ -227,10 +228,20 @@ export default function FrotaPage() {
   const nomeEmpresa = companies.find((c) => c.id === companyId)?.nome_fantasia ?? "";
   const veic = useMemo(() => veiculos.find((v) => v.id === aberto) ?? null, [veiculos, aberto]);
 
-  if (!companyId) return <div className="p-4 text-sm" style={{ color: TXM }}>Escolha uma empresa para ver a frota.</div>;
+  // Sem empresa escolhida (modo consolidado/grupo) a tela mostrava só um texto solto, sem título (h1). O h1
+  // só existia depois de escolher a empresa. Agora o título vem sempre e o estado vazio orienta (RD-95/RD-98).
+  if (!companyId) return (
+    <div className="mx-auto max-w-6xl space-y-4 p-4" style={{ color: ESP, background: BG }}>
+      <h1 className="text-xl font-semibold">Controle de frota</h1>
+      <div className="rounded-lg border p-6 text-sm" style={{ borderColor: BD, background: BRANCO, color: TXM }} data-testid="frota-sem-empresa">
+        Escolha uma empresa específica no seletor do topo para ver a frota. No modo consolidado ou de grupo, a frota é apurada por empresa.
+      </div>
+    </div>
+  );
 
   return (
     <div className="mx-auto max-w-6xl space-y-4 p-4" style={{ color: ESP, background: BG }}>
+      <AvisoRepousoMotorista2141 />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-xl font-semibold">Controle de frota</h1>
@@ -317,14 +328,14 @@ export default function FrotaPage() {
                 <div className="font-mono text-base font-bold">{v.placa}</div>
                 <div className="text-xs" style={{ color: TXM }}>{[v.marca, v.modelo].filter(Boolean).join(" ") || "sem modelo"}</div>
               </div>
-              <span className="flex flex-col items-end rounded px-2 py-0.5 text-[11px] font-semibold" style={{ background: FUNDO[v.status_geral], color: COR[v.status_geral] }}>
-                <span className="text-[9px] font-bold uppercase opacity-70">Manutenção</span>
+              <span className="flex flex-col items-end rounded px-2 py-0.5 text-[12px] font-semibold" style={{ background: FUNDO[v.status_geral], color: COR[v.status_geral] }}>
+                <span className="text-[12px] font-bold uppercase opacity-70">Manutenção</span>
                 {ROTULO[v.status_geral]}
               </span>
             </div>
             <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
               <div><span style={{ color: TXM }} className="inline-flex items-center">Km atual<AjudaCampo chave="projetos.frota.km_atual" rota={ROTA} /></span><div className="font-semibold">{num(v.km_atual)}</div>
-                <div className="inline-flex items-center text-[10px]" style={{ color: TXM }} data-testid="frota-km-fonte">
+                <div className="inline-flex items-center text-[12px]" style={{ color: TXM }} data-testid="frota-km-fonte">
                   {FONTE_KM[v.km_fonte] ?? v.km_fonte}{v.km_atualizado_em ? ` · ${dataBR(v.km_atualizado_em)}` : ""}
                   <AjudaCampo chave="projetos.frota.km_fonte" rota={ROTA} />
                 </div>
@@ -350,7 +361,7 @@ export default function FrotaPage() {
             </div>
             {/* 1.4 ficha em %: o que falta para os alertas e o custo funcionarem; tocar no item abre o campo */}
             {v.ficha_pct != null && v.ficha_pct < 100 && (
-              <div className="mt-3 rounded-md p-2 text-[11px]" style={{ background: BG }} onClick={(e) => e.stopPropagation()}>
+              <div className="mt-3 rounded-md p-2 text-[12px]" style={{ background: BG }} onClick={(e) => e.stopPropagation()}>
                 <div className="flex items-center gap-1 font-semibold">Ficha {v.ficha_pct}%<AjudaCampo chave="projetos.frota.ficha" rota={ROTA} /></div>
                 <div className="mt-1 flex flex-wrap gap-1">
                   {v.ficha.filter((f) => !f.ok).map((f) => (
@@ -361,7 +372,7 @@ export default function FrotaPage() {
               </div>
             )}
             {/* Sinaliza no 1º paint que o card abre o detalhe completo do veículo. */}
-            <div className="mt-3 border-t pt-2 text-[11px] font-medium" style={{ borderColor: BD, color: ESP }}>
+            <div className="mt-3 border-t pt-2 text-[12px] font-medium" style={{ borderColor: BD, color: ESP }}>
               Toque para custos, documentos e manutenções →
             </div>
           </div>
@@ -399,7 +410,7 @@ export default function FrotaPage() {
 function Indicador({ titulo, valor, cor, chave }: { titulo: string; valor: number | string; cor?: string; chave: string }) {
   return (
     <div className="rounded-xl border p-3" style={{ borderColor: BD, background: BRANCO }}>
-      <div className="flex items-center gap-1 text-[11px] font-semibold uppercase" style={{ color: TXM }}>
+      <div className="flex items-center gap-1 text-[12px] font-semibold uppercase" style={{ color: TXM }}>
         {titulo} <AjudaCampo chave={chave} rota={ROTA} />
       </div>
       <div className="mt-1 text-xl font-bold" style={{ color: cor ?? ESP }}>{valor}</div>
@@ -628,7 +639,7 @@ function PainelVeiculo({ companyId, veic, veiculos, abaInicial, onAbrir, onFecha
                   <Campo rotulo="Fornecedor do veículo"><AjudaCampo chave="projetos.frota.fornecedor_veiculo" rota={ROTA} /><input aria-label="Fornecedor do veículo" className={inp} value={x.fornecedor_nome} onChange={(e) => setX({ ...x, fornecedor_nome: e.target.value })} /></Campo>
                   <Campo rotulo="CRLV (arquivo)"><AjudaCampo chave="projetos.frota.crlv" rota={ROTA} />
                     <input aria-label="CRLV (arquivo)" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" className="text-xs" onChange={(e) => setCrlvArquivo(e.target.files?.[0] ?? null)} />
-                    {x.crlv_path && !crlvArquivo && <button type="button" onClick={async () => { try { await abrirAnexo(x.crlv_path) } catch (e) { setErro(erroAmigavel(e)) } }} className="mt-1 w-fit text-[11px] underline" style={{ color: ESP }}>Abrir CRLV anexado</button>}
+                    {x.crlv_path && !crlvArquivo && <button type="button" onClick={async () => { try { await abrirAnexo(x.crlv_path) } catch (e) { setErro(erroAmigavel(e)) } }} className="mt-1 w-fit text-[12px] underline" style={{ color: ESP }}>Abrir CRLV anexado</button>}
                   </Campo>
                 </Secao>
                 <Secao titulo="Logística e custo">
@@ -670,7 +681,7 @@ function PainelVeiculo({ companyId, veic, veiculos, abaInicial, onAbrir, onFecha
                 <div className="mb-2 text-xs font-semibold" style={{ color: TXM }}>Adicionar item ao plano</div>
                 <LinhaPlano p={novoPlano} sugestoes onChange={setNovoPlano} />
               </div>
-              {veic && <div className="text-[11px] sm:col-span-2" style={{ color: TXM }}>Quando você registra uma manutenção feita (aba Manutenções), o contador daquele item recomeça daquele km e daquela data.</div>}
+              {veic && <div className="text-[12px] sm:col-span-2" style={{ color: TXM }}>Quando você registra uma manutenção feita (aba Manutenções), o contador daquele item recomeça daquele km e daquela data.</div>}
             </Secao>
 
             <div className="flex flex-wrap gap-2">
@@ -748,7 +759,7 @@ function ExcluirPlano({ id, tipo, onFeito }: { id: string; tipo: string; onFeito
     onFeito();
   }
   return (
-    <div className="mt-1 flex items-center gap-1 text-[11px]">
+    <div className="mt-1 flex items-center gap-1 text-[12px]">
       <button type="button" onClick={() => setConfirmando(true)} className="underline" style={{ color: TXM }}>Tirar do plano</button>
       <AjudaCampo chave="projetos.frota.plano_excluir" rota={ROTA} />
       {erro && <span role="alert" className="text-red-700">{erro}</span>}
@@ -961,14 +972,14 @@ function AbaCustos({ companyId, veiculo }: { companyId: string; veiculo: Veiculo
                     c.litros != null ? `${Number(c.litros).toLocaleString("pt-BR")} L` : null, c.hodometro != null ? `${num(c.hodometro)} km` : null].filter(Boolean).join(" · ") || "sem detalhes"}
                 </div>
                 {c.origem !== "manual" && (
-                  <div className="inline-flex items-center text-[10px]" style={{ color: TXM }}>
+                  <div className="inline-flex items-center text-[12px]" style={{ color: TXM }}>
                     veio sozinho {c.origem === "atak" ? "do ERP de origem" : "da Gestão Empresarial"}
                     <AjudaCampo chave="projetos.frota.custo_origem" rota={ROTA} />
                   </div>
                 )}
                 {c.anexo_path && <button onClick={async () => { try { await abrirAnexo(c.anexo_path as string) } catch (e) { setErro(erroAmigavel(e)) } }} className="mt-1 underline" style={{ color: ESP }}>Abrir anexo</button>}
               </div>
-              <button onClick={() => setExcluirId(c.id)} className="text-[11px] underline" style={{ color: TXM }}>Excluir</button>
+              <button onClick={() => setExcluirId(c.id)} className="text-[12px] underline" style={{ color: TXM }}>Excluir</button>
             </div>
           ))}
         </div>
@@ -1198,7 +1209,7 @@ function AbaManutencoes({ companyId, veiculo }: { companyId: string; veiculo: Ve
               <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" aria-label={`Feito: ${it.tipo}`} checked={it.marcado} onChange={(e) => setItem(i, { marcado: e.target.checked })} />
                 <span className="font-semibold">{it.tipo}</span>
-                {plano(it.tipo) && <span className="text-[11px]" style={{ color: COR[plano(it.tipo)!.status] }}>{faltaPlano(plano(it.tipo)!)}</span>}
+                {plano(it.tipo) && <span className="text-[12px]" style={{ color: COR[plano(it.tipo)!.status] }}>{faltaPlano(plano(it.tipo)!)}</span>}
                 <AjudaCampo chave="projetos.frota.itens_manutencao" rota={ROTA} />
               </label>
               {it.marcado && (
@@ -1251,7 +1262,7 @@ function AbaManutencoes({ companyId, veiculo }: { companyId: string; veiculo: Ve
                 {x.descricao && <div style={{ color: TXM }}>{x.descricao}</div>}
                 {x.anexo_path && <button onClick={() => abrirAnexo(x.anexo_path as string)} className="mt-1 underline" style={{ color: ESP }}>Abrir anexo</button>}
               </div>
-              <button onClick={() => setExcluirId(x.id)} className="text-[11px] underline" style={{ color: TXM }}>Excluir</button>
+              <button onClick={() => setExcluirId(x.id)} className="text-[12px] underline" style={{ color: TXM }}>Excluir</button>
             </div>
           ))}
         </div>

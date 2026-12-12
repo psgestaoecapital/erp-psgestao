@@ -10,9 +10,11 @@
 import { mkdirSync, writeFileSync } from 'fs'
 import { dirname, join } from 'path'
 import { chromium, devices } from '@playwright/test'
-import { BASE_URL, DEMO_REVENDA, ambienteDaBase, donoTrava, exigirEnv, obterSessionPayload, pegarTravaDemo, shaServido, storageKey } from './support/api'
+import { BASE_URL, DEMO_REVENDA, ambienteDaBase, demosDaRaia, donoDaRaia, donoTrava, exigirEnv, obterSessionPayload, pegarTravaDemo, pegarTravasDaRaia, raiaAtual, shaServido, storageKey } from './support/api'
 
-export const STORAGE_STATE = 'e2e/.auth/state.json'
+// @pos em paralelo por DEMO: cada raia (processo próprio) grava o SEU storageState — 3 processos escrevendo o mesmo
+// arquivo ao mesmo tempo podiam deixar um worker lendo JSON pela metade. Sem POS_RAIA, o caminho de sempre.
+export const STORAGE_STATE = process.env.POS_RAIA ? `e2e/.auth/state-raia-${process.env.POS_RAIA}.json` : 'e2e/.auth/state.json'
 const DIAG_DIR = 'e2e/diagnostico-host'   // fora de test-results/ (o Playwright limpa) e não oculta (o upload-artifact ignora pastas com ponto)
 const HOST_CANONICO = 'erp-psgestao.vercel.app'
 
@@ -67,6 +69,8 @@ export default async function globalSetup(): Promise<void> {
   const trava = await pegarTravaDemo(dono)
   process.env.JORNADA_TRAVA_DONO = trava === 'pega' ? dono : ''
   console.log(`[trava-demo] ${trava === 'pega' ? `pega por ${dono}` : 'sem trava (rpc ausente)'}`)
+  // raia do @pos paralelo: segura também a trava de CADA DEMO dela (disjunção garantida em runtime)
+  if (raiaAtual() && demosDaRaia().length && trava === 'pega') await pegarTravasDaRaia(demosDaRaia(), donoDaRaia())
   const session = await obterSessionPayload()
   const origem = new URL(BASE_URL).origin
   console.log(`[jornadas-revenda] BASE_URL = ${BASE_URL}`)

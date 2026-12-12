@@ -39,7 +39,7 @@ const fmt = (v: number) => {
   return `${v < 0 ? "-" : ""}${agrupaMilhar(int)}${decSemZero ? "," + decSemZero : ""}`
 }
 const inCls = "w-full rounded-lg border border-[#3D2314]/12 bg-white px-3 py-2 text-right font-mono text-sm text-[#3D2314] focus:border-[#C8941A] focus:outline-none";
-const lbCls = "mb-1 flex items-center gap-1 text-[11px] uppercase tracking-wider text-[#3D2314]/55";
+const lbCls = "mb-1 flex items-center gap-1 text-[12px] uppercase tracking-wider text-[#3D2314]/55";
 
 function Campo({ rotulo, chave, valor, set, testid }: { rotulo: string; chave: string; valor: string; set: (v: string) => void; testid: string }) {
   return (
@@ -305,7 +305,7 @@ export default function CalculadoraObraPage() {
 
       <section className="mb-5 rounded-2xl border border-[#3D2314]/8 bg-white p-5 shadow-sm">
         <div className="mb-4 flex flex-wrap items-center gap-2" role="tablist">
-          <span className="text-[11px] uppercase tracking-wider text-[#3D2314]/55">Sistema<AjudaCampo chave="projetos.calculadora.sistema" rota="/dashboard/projetos/calculadora" /></span>
+          <span className="text-[12px] uppercase tracking-wider text-[#3D2314]/55">Sistema<AjudaCampo chave="projetos.calculadora.sistema" rota="/dashboard/projetos/calculadora" /></span>
           {([["parede", "Parede simples (drywall)"], ["separativa", "Parede separativa"], ["cortafogo", "Parede corta-fogo"], ["forro", "Forro de gesso F530"], ["aramado", "Forro aramado"], ["revestimento", "Revestimento colado"], ["estruturado", "Revestimento estruturado"]] as const).map(([k, t]) => (
             <button key={k} role="tab" aria-selected={sistema === k} data-testid={`calc-sistema-${k}`} onClick={() => setSistema(k)}
               className={`rounded-full px-3 py-1.5 text-sm ${sistema === k ? "bg-[#3D2314] text-white" : "bg-[#3D2314]/5 text-[#3D2314]"}`}>{t}</button>

@@ -24,6 +24,14 @@ type Avanco = {
 }
 type FotoDia = { data: string | null; clima: string | null; atividades: string | null; fotos: string[] }
 type MedicaoPrev = { numero: number | null; competencia: string | null; status: string | null; valor_total: number | null; aprovada_em: string | null }
+type Aprovacao = {
+  id: string; tipo: string; titulo: string; descricao: string | null
+  valor_referencia: number | null; status: 'pendente' | 'aprovado' | 'recusado'
+  criado_por_nome: string | null; criado_em: string
+  decidido_por_nome: string | null; decidido_em: string | null; decisao_comentario: string | null
+}
+const aprovTipoRotulo = (t: string) =>
+  ({ orcamento: 'Orçamento', alteracao: 'Alteração de escopo', medicao: 'Medição', servico_extra: 'Serviço extra' } as Record<string, string>)[t] ?? t
 
 const fmtData = (iso: string | null) =>
   iso ? new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'
@@ -45,9 +53,15 @@ export default function PortalObraDetalhePage({ params }: { params: Promise<{ id
   const [avanco, setAvanco] = useState<Avanco | null>(null)
   const [fotos, setFotos] = useState<FotoDia[]>([])
   const [medicoes, setMedicoes] = useState<MedicaoPrev[]>([])
+  const [aprovacoes, setAprovacoes] = useState<Aprovacao[]>([])
+  const [decidindo, setDecidindo] = useState<string | null>(null)
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
+  const [aviso, setAviso] = useState('')
   const [bloqueado, setBloqueado] = useState(false)
+  // RD-106: a decisão (aprovar/recusar) é confirmada num modal do padrão PS, nunca em window.confirm/prompt do navegador.
+  const [decidirAlvo, setDecidirAlvo] = useState<{ a: Aprovacao; decisao: 'aprovar' | 'recusar' } | null>(null)
+  const [motivoRecusar, setMotivoRecusar] = useState('')
 
   const carregar = useCallback(async () => {
     setCarregando(true); setErro(''); setBloqueado(false)
@@ -62,12 +76,14 @@ export default function PortalObraDetalhePage({ params }: { params: Promise<{ id
       }
       if (av.data && Object.keys(av.data as object).length > 0) setAvanco(av.data as Avanco)
 
-      const [ft, md] = await Promise.all([
+      const [ft, md, ap] = await Promise.all([
         supabase.rpc('fn_obra_portal_fotos', { p_obra_id: id }),
         supabase.rpc('fn_obra_portal_medicoes', { p_obra_id: id }),
+        supabase.rpc('fn_obra_portal_aprovacoes_listar', { p_obra_id: id }),
       ])
       if (!ft.error && Array.isArray(ft.data)) setFotos(ft.data as FotoDia[])
       if (!md.error && Array.isArray(md.data)) setMedicoes(md.data as MedicaoPrev[])
+      if (!ap.error && Array.isArray(ap.data)) setAprovacoes(ap.data as Aprovacao[])
     } catch (e) {
       setErro(erroAmigavel(e, 'Não foi possível carregar o acompanhamento desta obra.'))
     } finally {
@@ -76,6 +92,31 @@ export default function PortalObraDetalhePage({ params }: { params: Promise<{ id
   }, [id, router])
 
   useEffect(() => { void carregar() }, [carregar])
+
+  const abrirDecisao = useCallback((a: Aprovacao, decisao: 'aprovar' | 'recusar') => {
+    setMotivoRecusar('')
+    setDecidirAlvo({ a, decisao })
+  }, [])
+
+  const confirmarDecisao = useCallback(async () => {
+    if (!decidirAlvo) return
+    const { a, decisao } = decidirAlvo
+    const comentario = decisao === 'recusar' ? (motivoRecusar.trim() || null) : null
+    setDecidindo(a.id); setErro(''); setAviso('')
+    try {
+      const { error } = await supabase.rpc('fn_obra_portal_aprovacao_decidir', {
+        p_aprovacao_id: a.id, p_decisao: decisao, p_comentario: comentario,
+      })
+      if (error) throw error
+      setDecidirAlvo(null); setMotivoRecusar('')
+      setAviso(decisao === 'aprovar' ? 'Aprovação registrada. A equipe já pode seguir.' : 'Pedido recusado. A equipe foi informada.')
+      await carregar()
+    } catch (e) {
+      setErro(erroAmigavel(e, 'Não foi possível registrar sua decisão.'))
+    } finally {
+      setDecidindo(null)
+    }
+  }, [carregar, decidirAlvo, motivoRecusar])
 
   const card: React.CSSProperties = { background: '#fff', border: `1px solid ${LINE}`, borderRadius: 14, padding: 18 }
   const lbl: React.CSSProperties = { fontSize: 12, fontWeight: 700, color: ESP, display: 'flex', alignItems: 'center', gap: 4 }
@@ -94,6 +135,7 @@ export default function PortalObraDetalhePage({ params }: { params: Promise<{ id
         </p>
 
         {erro && <div style={{ ...card, borderColor: VERM, color: VERM, marginTop: 14, fontSize: 13 }} data-testid="erro">{erro}</div>}
+        {aviso && <div style={{ ...card, borderColor: VERDE, color: VERDE, marginTop: 14, fontSize: 13 }} data-testid="aviso">{aviso}</div>}
 
         {bloqueado ? (
           <div style={{ ...card, marginTop: 16, color: MUT, fontSize: 13 }} data-testid="portal-sem-acesso">
@@ -180,9 +222,105 @@ export default function PortalObraDetalhePage({ params }: { params: Promise<{ id
                 </div>
               )}
             </div>
+
+            {/* Aprovações pedidas pela equipe (SLICE 2) */}
+            <div style={card} data-testid="detalhe-aprovacoes">
+              <div style={{ ...lbl, marginBottom: 10 }}>Aprovações <AjudaCampo chave="portal.obras.aprovacoes" rota={ROTA} /></div>
+              {aprovacoes.length === 0 ? (
+                <div style={{ fontSize: 13, color: MUT }}>Nenhum pedido de aprovação no momento. Quando a construtora pedir seu aceite (orçamento, medição, alteração ou serviço extra), ele aparece aqui para você aprovar ou recusar.</div>
+              ) : (
+                <div style={{ display: 'grid', gap: 10 }}>
+                  {aprovacoes.map((a) => {
+                    const cor = a.status === 'aprovado' ? VERDE : a.status === 'recusado' ? VERM : GOLD
+                    const rot = a.status === 'aprovado' ? 'Aprovado' : a.status === 'recusado' ? 'Recusado' : 'Aguardando você'
+                    return (
+                      <div key={a.id} style={{ border: `1px solid ${LINE}`, borderRadius: 12, padding: 12 }} data-testid={`portal-aprov-${a.id}`}>
+                        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                          <span style={{ fontSize: 11, fontWeight: 700, color: GOLD, background: 'rgba(200,148,26,0.1)', padding: '3px 8px', borderRadius: 14 }}>{aprovTipoRotulo(a.tipo)}</span>
+                          <div style={{ flex: '1 1 180px', minWidth: 0, fontWeight: 700, color: ESP, fontSize: 14 }}>{a.titulo}</div>
+                          {a.valor_referencia != null && <span style={{ fontSize: 13, fontWeight: 700, color: ESP }}>{fmtBRL(a.valor_referencia)}</span>}
+                          <span style={{ fontSize: 11, fontWeight: 700, color: cor, background: `${cor}1a`, padding: '4px 10px', borderRadius: 20 }}>{rot}</span>
+                        </div>
+                        {a.descricao && <div style={{ fontSize: 13, color: ESP, marginTop: 6, whiteSpace: 'pre-wrap' }}>{a.descricao}</div>}
+                        <div style={{ fontSize: 11, color: MUT, marginTop: 6 }}>
+                          Solicitado em {fmtData(a.criado_em)}{a.criado_por_nome ? ` por ${a.criado_por_nome}` : ''}
+                          {a.status !== 'pendente' && (
+                            <> · {rot === 'Aprovado' ? 'Aprovado' : 'Recusado'} em {fmtData(a.decidido_em)}{a.decisao_comentario ? ` — “${a.decisao_comentario}”` : ''}</>
+                          )}
+                        </div>
+                        {a.status === 'pendente' && (
+                          <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+                            <button onClick={() => abrirDecisao(a, 'aprovar')} disabled={decidindo === a.id}
+                              style={{ background: VERDE, color: '#fff', border: 'none', borderRadius: 9, padding: '10px 16px', fontSize: 14, fontWeight: 700, cursor: 'pointer', minHeight: 44, opacity: decidindo === a.id ? 0.6 : 1 }}
+                              data-testid={`portal-aprovar-${a.id}`}>
+                              {decidindo === a.id ? 'Enviando…' : 'Aprovar'}
+                            </button>
+                            <button onClick={() => abrirDecisao(a, 'recusar')} disabled={decidindo === a.id}
+                              style={{ background: 'transparent', color: VERM, border: `1px solid ${VERM}`, borderRadius: 9, padding: '10px 16px', fontSize: 14, fontWeight: 700, cursor: 'pointer', minHeight: 44, opacity: decidindo === a.id ? 0.6 : 1 }}
+                              data-testid={`portal-recusar-${a.id}`}>
+                              Recusar
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         )}
       </div>
+
+      {decidirAlvo && (() => {
+        const { a, decisao } = decidirAlvo
+        const enviando = decidindo === a.id
+        const aprovar = decisao === 'aprovar'
+        return (
+          <div
+            onClick={() => !enviando && setDecidirAlvo(null)}
+            style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.45)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+            data-testid="portal-decidir-modal"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              role="dialog"
+              aria-modal="true"
+              style={{ background: '#fff', borderRadius: 14, width: '100%', maxWidth: 440, padding: 20, border: `1px solid ${LINE}`, boxShadow: '0 20px 60px rgba(61,35,20,0.28)' }}
+            >
+              <div style={{ fontSize: 16, fontWeight: 700, color: ESP, marginBottom: 8 }}>
+                {aprovar ? `Aprovar “${a.titulo}”?` : `Recusar “${a.titulo}”?`}
+              </div>
+              <div style={{ fontSize: 13.5, color: MUT, lineHeight: 1.5, marginBottom: aprovar ? 16 : 12 }}>
+                {aprovar
+                  ? 'A equipe é avisada da sua aprovação e já pode seguir com este item.'
+                  : 'A equipe é avisada de que você recusou este item. Se quiser, diga o motivo para ajudar a equipe a ajustar.'}
+              </div>
+              {!aprovar && (
+                <label style={{ display: 'block', marginBottom: 16 }}>
+                  <span style={{ display: 'block', fontSize: 11, color: MUT, fontWeight: 700, marginBottom: 4 }}>Motivo (opcional)</span>
+                  <textarea
+                    autoFocus
+                    value={motivoRecusar}
+                    onChange={(e) => setMotivoRecusar(e.target.value)}
+                    placeholder="Ex.: valor acima do combinado, prefiro outra opção…"
+                    data-testid="portal-recusar-motivo"
+                    style={{ width: '100%', minHeight: 60, padding: '10px 12px', border: `1px solid ${LINE}`, borderRadius: 8, fontSize: 13, color: ESP, background: '#fff', boxSizing: 'border-box', resize: 'vertical' }}
+                  />
+                </label>
+              )}
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                <button type="button" onClick={() => setDecidirAlvo(null)} disabled={enviando}
+                  style={{ background: 'transparent', color: MUT, border: `1px solid ${LINE}`, borderRadius: 9, padding: '8px 14px', fontSize: 14, fontWeight: 700, cursor: 'pointer', minHeight: 44, opacity: enviando ? 0.6 : 1 }}
+                  data-testid="portal-decidir-voltar">Voltar</button>
+                <button type="button" onClick={() => void confirmarDecisao()} disabled={enviando}
+                  style={{ background: aprovar ? VERDE : VERM, color: '#fff', border: 'none', borderRadius: 9, padding: '8px 14px', fontSize: 14, fontWeight: 700, cursor: 'pointer', minHeight: 44, opacity: enviando ? 0.6 : 1 }}
+                  data-testid="portal-decidir-confirmar">{enviando ? 'Enviando…' : aprovar ? 'Aprovar' : 'Recusar'}</button>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
     </div>
   )
 }

@@ -20,7 +20,7 @@ export default function Sidebar() {
 
 function SidebarShell() {
   return (
-    <aside className="hidden md:flex flex-col fixed left-0 top-0 h-screen w-[220px] bg-[#3D2314] text-[#FAF7F2] border-r border-[#4D2E1D] z-30">
+    <aside className="hidden md:flex flex-col fixed left-0 top-0 h-screen w-[220px] bg-[var(--ps-estrutura)] text-[var(--ps-estrutura-texto)] border-r border-[var(--ps-ouro,#C8941A)] z-30">
       <SidebarHeader />
     </aside>
   )
@@ -60,7 +60,7 @@ function SidebarInner() {
   return (
     <aside
       data-testid="menu-lateral"
-      className="hidden md:flex flex-col fixed left-0 top-0 h-screen w-[220px] bg-[#3D2314] text-[#FAF7F2] border-r border-[#4D2E1D] z-30"
+      className="hidden md:flex flex-col fixed left-0 top-0 h-screen w-[220px] bg-[var(--ps-estrutura)] text-[var(--ps-estrutura-texto)] border-r border-[var(--ps-ouro,#C8941A)] z-30"
     >
       <SidebarHeader />
       <nav className="flex-1 overflow-y-auto py-2">

@@ -40,7 +40,8 @@ export function PaginaPremium({
   estreito,
   children,
 }: PaginaPremiumProps) {
-  const maxVar = estreito ? 'var(--ps-formulario-max, 720px)' : 'var(--ps-pagina-max, 1440px)'
+  // UP-C1 (RD-106): fallback fluido com teto de 2400px (antes 1440px) — espelha o seed v3 / UI_PADRAO_DEFAULT.
+  const maxVar = estreito ? 'var(--ps-formulario-max, 720px)' : 'var(--ps-pagina-max, 2400px)'
   return (
     <div
       style={{
@@ -119,7 +120,7 @@ function MenuSecundario({ acoes }: { acoes: AcaoSecundaria[] }) {
           height: 'var(--ps-campo-altura, 40px)',
           width: 'var(--ps-campo-altura, 40px)',
           borderRadius: 'var(--ps-raio-botao, 8px)',
-          border: '1px solid var(--ps-borda, #ECE7E1)',
+          border: '1px solid var(--ps-moldura, var(--ps-borda, #ECE7E1))',
           background: 'var(--ps-superficie, #FFFFFF)',
           color: 'var(--ps-texto, #2A1E16)',
           display: 'flex',
@@ -138,7 +139,7 @@ function MenuSecundario({ acoes }: { acoes: AcaoSecundaria[] }) {
             top: 'calc(var(--ps-campo-altura, 40px) + var(--ps-space-1, 4px))',
             minWidth: 200,
             background: 'var(--ps-superficie, #FFFFFF)',
-            border: '1px solid var(--ps-borda, #ECE7E1)',
+            border: '1px solid var(--ps-moldura, var(--ps-borda, #ECE7E1))',
             borderRadius: 'var(--ps-raio-cartao, 12px)',
             boxShadow: 'var(--ps-sombra, 0 1px 3px rgba(42,30,22,0.08))',
             padding: 'var(--ps-space-1, 4px)',

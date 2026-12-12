@@ -51,6 +51,7 @@ export function CustoProdutoView() {
   const [plants, setPlants] = useState<Plant[]>([])
   const [plantId, setPlantId] = useState<string | null>(null)
   const [produtos, setProdutos] = useState<Produto[]>([])
+  const [carregandoProdutos, setCarregandoProdutos] = useState(true)
   const [produtoId, setProdutoId] = useState<string>('')
   const [comp, setComp] = useState<string>('')
   const [dados, setDados] = useState<Cascata | null>(null)
@@ -69,6 +70,7 @@ export function CustoProdutoView() {
       if (!vivo) return
       const ps = (data as Plant[] | null) ?? []
       setPlants(ps); setPlantId((cur) => (cur && ps.some((p) => p.id === cur) ? cur : ps[0]?.id ?? null))
+      if (ps.length === 0) { setProdutos([]); setCarregandoProdutos(false) } // sem planta: nada a carregar
     })()
     return () => { vivo = false }
   }, [empresa])
@@ -84,11 +86,13 @@ export function CustoProdutoView() {
     let vivo = true
     ;(async () => {
       if (!empresa || !plantId) return
+      setCarregandoProdutos(true)
       const { data, error } = await supabase.rpc('fn_prod_custo_produtos', { p_company_id: empresa, p_plant_id: plantId })
       if (!vivo) return
-      if (error) { setErro(erroAmigavel(error, 'Não foi possível listar os produtos.')); return }
+      if (error) { setErro(erroAmigavel(error, 'Não foi possível listar os produtos.')); setCarregandoProdutos(false); return }
       const ps = ((data as { produtos?: Produto[] } | null)?.produtos) ?? []
       setProdutos(ps); setProdutoId((cur) => (cur && ps.some((p) => p.id === cur) ? cur : ps[0]?.id ?? ''))
+      setCarregandoProdutos(false)
     })()
     // eslint-disable-next-line react-hooks/set-state-in-effect -- carrega a folha quando a planta ou o mês mudam
     void carregarFolha()
@@ -153,8 +157,9 @@ export function CustoProdutoView() {
           </Campo>
         )}
         <Campo rotulo="Produto" chave="producao.custo.produto" largura="320px">
-          <select style={campo} value={produtoId} onChange={(e) => setProdutoId(e.target.value)} data-testid="custo-produto">
-            {produtos.length === 0 && <option value="">Nenhum produto montado</option>}
+          <select style={campo} value={produtoId} onChange={(e) => setProdutoId(e.target.value)} data-testid="custo-produto" disabled={carregandoProdutos}>
+            {carregandoProdutos && <option value="">Carregando…</option>}
+            {!carregandoProdutos && produtos.length === 0 && <option value="">Nenhum produto montado</option>}
             {produtos.map((p) => <option key={p.id} value={p.id}>{p.codigo} · {p.nome}</option>)}
           </select>
         </Campo>
@@ -169,7 +174,11 @@ export function CustoProdutoView() {
       {erro && <div role="alert" style={{ ...cartao, background: VERM_BG, borderColor: VERM, color: TXT, marginBottom: 12, fontSize: FS.sm }}>{erro}</div>}
       {aviso && !erro && <div role="status" style={{ ...cartao, background: DEST_BG, marginBottom: 12, fontSize: FS.sm }}>{aviso}</div>}
 
-      {produtos.length === 0 && (
+      {carregandoProdutos && (
+        <div style={{ ...cartao, fontSize: FS.sm, color: SUAVE }} role="status">Carregando os produtos da planta…</div>
+      )}
+
+      {!carregandoProdutos && produtos.length === 0 && (
         <div style={{ ...cartao, fontSize: FS.sm, color: SUAVE }}>
           Nenhum produto montado nesta planta. Monte o primeiro em{' '}
           <a href="/dashboard/produtividade/montar" style={{ color: DEST, fontWeight: 600 }}>Montar produto</a>: escolha o produto, ligue as origens e liste os passos.
@@ -315,7 +324,17 @@ function CartaoOrigem({ o, nomeCargo, onMp, ocupado }: { o: CascataOrigem; nomeC
         </div>
       )}
 
-      {linha('Utilidades', 'producao.custo.utilidades', o.utilidades_rs_kg, o.utilidades_rs_kg == null ? <span style={{ fontSize: FS.xs, color: SUAVE }}>cadastre em Utilidades</span> : undefined)}
+      {(o.custo_comum_nao_alocado_peca ?? 0) > 0 && (
+        <div data-testid={`custo-nao-alocado-${o.codigo}`} style={{ display: 'flex', alignItems: 'baseline', gap: 8, padding: '8px 0', borderTop: `1px solid ${LINHA}` }}>
+          <span style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 4, fontSize: FS.sm, color: SUAVE }}>
+            Comuns ainda não distribuídos<Aj k="producao.custo.nao_alocado" />
+            <span style={{ fontSize: FS.xs }}>· só {num(o.soma_rendimento_pct, 1)}% dos cortes cadastrados · não entra no custo deste corte</span>
+          </span>
+          <span style={{ fontSize: FS.base, fontWeight: 700, color: SUAVE, minWidth: 120, textAlign: 'right' }}>{brl(o.custo_comum_nao_alocado_peca, 4)}/peça</span>
+        </div>
+      )}
+
+      {linha('Utilidades', 'producao.custo.utilidades', o.utilidades_rs_kg, o.utilidades_rs_kg == null ? <a href="/dashboard/produtividade/utilidades" style={{ fontSize: FS.xs, color: DEST, fontWeight: 600 }}>cadastre em Utilidades</a> : undefined)}
 
       {o.pendencias.length > 0 && (
         <ul style={{ margin: '8px 0 0', paddingLeft: 18, fontSize: FS.xs, color: SUAVE }}>

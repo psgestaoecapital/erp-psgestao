@@ -19,7 +19,18 @@ permissions:
   actions: write
 
 jobs:
+  # Bancos de teste DESLIGADOS (CEO 08/12): projetos e segredos TEST_* excluídos. Nada apagado do código — religável:
+  # variável do repositório BANCO_TESTES_ATIVO=true + reprovisionar projetos/segredos. Desligado, só este aviso roda.
+  banco-desligado:
+    if: vars.BANCO_TESTES_ATIVO != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Banco de testes desativado
+        run: 'echo "::notice::Banco de testes desativado (CEO 08/12) — religar: variável BANCO_TESTES_ATIVO=true + reprovisionar projetos/segredos"'
+
   reset:
+    if: vars.BANCO_TESTES_ATIVO == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

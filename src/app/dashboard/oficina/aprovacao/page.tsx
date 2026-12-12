@@ -157,7 +157,19 @@ export default function AprovacaoPage() {
 
   useEffect(() => { if (!msg) return; const t = setTimeout(() => setMsg(null), 4500); return () => clearTimeout(t) }, [msg])
 
-  if (!companyId) return <div style={{ padding: 24, color: ESP60, background: BG, minHeight: '100vh' }}>Selecione uma empresa específica no topo para abrir a Aprovação.</div>
+  // Sem empresa específica a tela mostrava só um texto solto, sem título (h1) nem orientação — o h1 e o
+  // estado vazio orientado só existiam depois de escolher a empresa. Agora o título vem sempre e o estado
+  // vazio diz o próximo passo (RD-95/RD-98: estado vazio orienta a ação).
+  if (!companyId) return (
+    <div style={{ padding: 16, background: BG, minHeight: '100vh', color: ESP }}>
+      <div style={{ maxWidth: 820, margin: '0 auto' }}>
+        <h1 style={{ fontSize: 24, fontWeight: 700, margin: '2px 0 12px', display: 'flex', alignItems: 'center', gap: 8 }}><ClipboardCheck size={22} /> Aprovação do orçamento</h1>
+        <div style={{ border: `1px solid ${LINE}`, borderRadius: 12, background: '#fff', padding: 24, color: ESP60, fontSize: 14, lineHeight: 1.5 }} data-testid="aprovacao-sem-empresa">
+          Escolha uma empresa específica no seletor do topo para abrir a Aprovação. No modo consolidado ou de grupo, a aprovação do orçamento é feita por empresa.
+        </div>
+      </div>
+    </div>
+  )
 
   if (!osSel) return (
     <div style={{ background: BG, minHeight: '100vh', color: ESP }}>
@@ -173,7 +185,14 @@ export default function AprovacaoPage() {
             </label>
           </div>
         )}
-        {lista.length === 0 && <div style={{ color: ESP60, fontSize: 14, padding: '20px 0' }}>Nenhuma OS com laudo ainda. Faça o Diagnóstico primeiro.</div>}
+        {lista.length === 0 && (
+          <div style={{ background: '#fff', border: `1px dashed ${LINE}`, borderRadius: 12, padding: 24, textAlign: 'center', color: ESP60, fontSize: 14, lineHeight: 1.6 }}>
+            <ClipboardCheck size={28} style={{ color: GOLD, marginBottom: 8 }} />
+            <div style={{ fontWeight: 700, color: ESP, fontSize: 15, marginBottom: 4 }}>Nenhum laudo para orçar ainda</div>
+            <div style={{ marginBottom: 14 }}>Aqui você orça os itens do laudo e registra a aprovação do cliente. Os laudos chegam do <b>Diagnóstico</b>: comece por ele para abrir o primeiro orçamento.</div>
+            <button onClick={() => router.push('/dashboard/oficina/diagnostico')} style={{ minHeight: 44, padding: '0 18px', borderRadius: 8, background: GOLD, color: '#fff', border: 'none', fontWeight: 700, fontSize: 14, cursor: 'pointer' }}>Ir para o Diagnóstico</button>
+          </div>
+        )}
         {lista.length > 0 && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: ESP60, fontWeight: 700, margin: '2px 0 8px' }}>
             Laudos para orçar<AjudaCampo chave="oficina.aprovacao.lista" rota="/dashboard/oficina/aprovacao" />

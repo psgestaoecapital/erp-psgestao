@@ -79,7 +79,7 @@ function TabLink({ tab, isActive }: { tab: Tab; isActive: boolean }) {
       aria-current={isActive ? "page" : undefined}
       className={`flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium transition-colors ${
         isActive
-          ? "border-[#C8941A] bg-[#3D2314]/5 text-[#3D2314]"
+          ? "border-[var(--ps-ouro,#C8941A)] bg-[#3D2314]/5 text-[#3D2314]"
           : "border-transparent text-[#3D2314]/60 hover:bg-[#3D2314]/5 hover:text-[#3D2314]"
       }`}
     >
@@ -133,7 +133,7 @@ export default function ProjetosLayout({ children }: { children: React.ReactNode
   }, [router]);
 
   return (
-    <div className="min-h-screen bg-[#FAF7F2]">
+    <div className="min-h-screen bg-[var(--ps-fundo,#FFFFFF)]">
       {/* Breadcrumb */}
       <div className="px-6 pt-4 pb-2">
         <nav className="text-xs text-[#3D2314]/50">
@@ -146,13 +146,14 @@ export default function ProjetosLayout({ children }: { children: React.ReactNode
       </div>
 
       {/* Sub-nav sticky agrupada */}
-      <div className="sticky top-0 z-10 border-b border-[#3D2314]/10 bg-[#FAF7F2]">
+      <div className="sticky top-0 z-10 border-b border-[var(--ps-moldura,#E4D3A3)] bg-[var(--ps-fundo,#FFFFFF)]">
         <div className="mx-auto max-w-7xl px-6">
-          {/* Desktop: as abas quebram em linhas (nenhuma fica cortada); celular: rolagem horizontal. */}
+          {/* Desktop largo (>=lg): as abas quebram em linhas (nenhuma fica cortada). Ate tablet (incl. 871 px): a
+              rolagem fica DENTRO da barra (overflow-x-auto), para a pagina nunca ganhar rolagem lateral. */}
           <div
             ref={navRef}
             data-testid="hub-subnav"
-            className="flex items-center overflow-x-auto md:flex-wrap md:overflow-visible"
+            className="flex items-center overflow-x-auto lg:flex-wrap lg:overflow-visible"
           >
             {/* Grupo Comercial */}
             <div className="flex items-center">

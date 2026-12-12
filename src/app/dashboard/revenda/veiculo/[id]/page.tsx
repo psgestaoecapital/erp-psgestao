@@ -38,7 +38,7 @@ const C = {
   esp: '#3D2314', espM: '#6B5D4F', espL: '#9C8E80', bg: '#FAF7F2', white: '#FFFFFF', cream: '#F0ECE3',
   border: '#E0D8CC', gold: '#C8941A', green: '#166534', greenBg: '#ECFDF5', amber: '#BA7517', amberBg: '#FFF6E5', red: '#B42318', redBg: '#FDECEC',
 }
-const inp: React.CSSProperties = { padding: '8px 10px', fontSize: 13, border: `1px solid ${C.border}`, borderRadius: 8, background: C.white, color: C.esp, outline: 'none' }
+const inp: React.CSSProperties = { padding: '8px 10px', fontSize: 'var(--ps-fs-sm)', border: `1px solid ${C.border}`, borderRadius: 8, background: C.white, color: C.esp, outline: 'none' }
 const brl = (v: number) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const brDate = (d: string) => d ? String(d).slice(0, 10).split('-').reverse().join('/') : ''
 const SIT = ['em_preparacao', 'disponivel', 'reservado', 'vendido', 'entregue', 'devolvido']
@@ -456,17 +456,17 @@ function Inner() {
 
   return (
     <div style={{ background: C.bg, minHeight: '100vh', padding: '22px 16px 48px', maxWidth: 980, margin: '0 auto', color: C.esp }}>
-      <a href="/dashboard/revenda/patio" style={{ fontSize: 12, color: C.gold, textDecoration: 'none' }}>← voltar ao pátio</a>
-      {msg && <div style={{ background: C.amberBg, color: C.amber, padding: '9px 13px', borderRadius: 8, fontSize: 13, margin: '10px 0' }} onClick={() => setMsg(null)}>{msg}</div>}
-      {erro && <div style={{ background: C.redBg, color: C.red, padding: '9px 13px', borderRadius: 8, fontSize: 13, margin: '10px 0' }} onClick={() => setErro(null)}>{erro}</div>}
+      <a href="/dashboard/revenda/patio" style={{ fontSize: 'var(--ps-fs-xs)', color: C.gold, textDecoration: 'none' }}>← voltar ao pátio</a>
+      {msg && <div style={{ background: C.amberBg, color: C.amber, padding: '9px 13px', borderRadius: 8, fontSize: 'var(--ps-fs-sm)', margin: '10px 0' }} onClick={() => setMsg(null)}>{msg}</div>}
+      {erro && <div style={{ background: C.redBg, color: C.red, padding: '9px 13px', borderRadius: 8, fontSize: 'var(--ps-fs-sm)', margin: '10px 0' }} onClick={() => setErro(null)}>{erro}</div>}
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 10, marginTop: 8 }}>
         <div>
-          <h1 style={{ fontSize: 24, fontWeight: 700, margin: 0 }}>{v.marca || ''} {v.modelo || 'Veículo'} {v.ano_modelo ? `· ${v.ano_modelo}` : ''}</h1>
-          <div style={{ fontSize: 13, color: C.espM, fontFamily: 'monospace' }}>{v.placa || 'sem placa'} · chassi {v.chassi}</div>
-          {consignado && <span data-testid="chip-consignado" title="Carro consignado: sem custo de aquisição, só valor de venda" style={{ display: 'inline-block', marginTop: 4, fontSize: 10.5, padding: '2px 8px', borderRadius: 999, background: C.cream, color: C.espM, fontWeight: 700 }}>consignado</span>}
+          <h1 style={{ fontSize: 'var(--ps-fs-xl)', fontWeight: 700, margin: 0 }}>{v.marca || ''} {v.modelo || 'Veículo'} {v.ano_modelo ? `· ${v.ano_modelo}` : ''}</h1>
+          <div style={{ fontSize: 'var(--ps-fs-sm)', color: C.espM, fontFamily: 'monospace' }}>{v.placa || 'sem placa'} · chassi {v.chassi}</div>
+          {consignado && <span data-testid="chip-consignado" title="Carro consignado: sem custo de aquisição, só valor de venda" style={{ display: 'inline-block', marginTop: 4, fontSize: 'var(--ps-fs-xs)', padding: '2px 8px', borderRadius: 999, background: C.cream, color: C.espM, fontWeight: 700 }}>consignado</span>}
         </div>
-        <label style={{ fontSize: 12, color: C.espM }}>Situação&nbsp;
+        <label style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>Situação&nbsp;
           <select value={v.situacao} onChange={(e) => void mudarSituacao(e.target.value)} style={inp}>{SIT.map((s) => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}</select>
         </label>
       </div>
@@ -481,7 +481,7 @@ function Inner() {
           não calculam). Não bloqueia a entrada rápida no pátio — só não finge que está pronto.
           #115: consignado não tem aquisição por natureza — não é pendência, não avisa. */}
       {!consignado && !(v.valor_aquisicao && v.valor_aquisicao > 0) && (
-        <div style={{ background: C.amberBg, border: `1px solid ${C.amber}55`, borderLeft: `4px solid ${C.amber}`, borderRadius: 10, padding: '10px 12px', margin: '14px 0 0', fontSize: 12.5, color: '#8A4B08', lineHeight: 1.5 }}>
+        <div style={{ background: C.amberBg, border: `1px solid ${C.amber}55`, borderLeft: `4px solid ${C.amber}`, borderRadius: 10, padding: '10px 12px', margin: '14px 0 0', fontSize: 'var(--ps-fs-xs)', color: '#8A4B08', lineHeight: 1.5 }}>
           ⚠️ <b>Sem custo de aquisição</b> — sem ele a <b>margem e o preço mínimo não calculam</b>{v.ano_modelo ? '' : ', e o ano não está informado (a base fiscal de PIS/COFINS depende dele)'}. Informe na entrada do veículo. A entrada rápida no pátio é ok — só ainda não está completa.
         </div>
       )}
@@ -528,33 +528,33 @@ function Inner() {
 
       <Bloco titulo="Negociação">
         {!venda && !reserva && !['vendido', 'entregue'].includes(v.situacao) && (
-          <div style={{ fontSize: 12, color: C.espL, fontStyle: 'italic', marginBottom: 8 }}>Sem reserva ou venda. Reserve o veículo ou registre a venda.</div>
+          <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espL, fontStyle: 'italic', marginBottom: 8 }}>Sem reserva ou venda. Reserve o veículo ou registre a venda.</div>
         )}
         {reserva && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 13, padding: '8px 0' }}>
-            <span style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 999, background: C.amberBg, color: C.amber, fontWeight: 700 }}>RESERVADO</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 'var(--ps-fs-sm)', padding: '8px 0' }}>
+            <span style={{ fontSize: 'var(--ps-fs-xs)', padding: '2px 8px', borderRadius: 999, background: C.amberBg, color: C.amber, fontWeight: 700 }}>RESERVADO</span>
             <b>{reserva.cliente_nome || '—'}</b>
             {reserva.valor_sinal ? <span>sinal {brl(reserva.valor_sinal)}{reserva.receber_id ? ' · em contas a receber' : ''}</span> : null}
             {reserva.reservado_ate && <span style={{ color: C.espM }}>até {brDate(reserva.reservado_ate)}</span>}
-            <button onClick={() => void cancelarReserva()} style={{ marginLeft: 'auto', border: 'none', background: 'none', color: C.red, cursor: 'pointer', fontSize: 12 }}>cancelar reserva</button>
+            <button onClick={() => void cancelarReserva()} style={{ marginLeft: 'auto', border: 'none', background: 'none', color: C.red, cursor: 'pointer', fontSize: 'var(--ps-fs-xs)' }}>cancelar reserva</button>
           </div>
         )}
         {venda && (
           <div style={{ border: `1px solid ${C.border}`, borderRadius: 10, padding: 10, marginTop: 6 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <span style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 999, background: venda.situacao === 'entregue' ? C.greenBg : C.cream, color: venda.situacao === 'entregue' ? C.green : C.gold, fontWeight: 700 }}>{venda.situacao.toUpperCase()}</span>
+              <span style={{ fontSize: 'var(--ps-fs-xs)', padding: '2px 8px', borderRadius: 999, background: venda.situacao === 'entregue' ? C.greenBg : C.cream, color: venda.situacao === 'entregue' ? C.green : C.gold, fontWeight: 700 }}>{venda.situacao.toUpperCase()}</span>
               <b>{venda.cliente_nome || '—'}</b>
               <span style={{ fontWeight: 700 }}>{brl(venda.valor_venda ?? 0)}</span>
             </div>
-            <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 12, color: C.espM, marginTop: 6 }}>
+            <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 'var(--ps-fs-xs)', color: C.espM, marginTop: 6 }}>
               {venda.valor_entrada ? <span>entrada {brl(venda.valor_entrada)}</span> : null}
               {venda.valor_financiado ? <span>financiado {brl(venda.valor_financiado)} · {venda.banco_nome || 'banco'}</span> : null}
               {venda.retorno_banco ? <span>retorno banco {brl(venda.retorno_banco)}</span> : null}
               {venda.desconto_embutido_troca ? <span style={{ color: C.amber }} title="valor de troca − valor de avaliação">desconto embutido na troca {brl(venda.desconto_embutido_troca)}</span> : null}
             </div>
             <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-              {venda.situacao !== 'entregue' && <button onClick={() => void entregarVenda()} style={{ padding: '6px 12px', border: 'none', borderRadius: 8, background: C.green, color: C.white, fontWeight: 700, cursor: 'pointer', fontSize: 12 }}>marcar entregue</button>}
-              <button onClick={() => void cancelarVenda()} style={{ padding: '6px 12px', border: `1px solid ${C.border}`, borderRadius: 8, background: C.white, color: C.red, cursor: 'pointer', fontSize: 12 }}>cancelar venda</button>
+              {venda.situacao !== 'entregue' && <button onClick={() => void entregarVenda()} style={{ padding: '6px 12px', border: 'none', borderRadius: 8, background: C.green, color: C.white, fontWeight: 700, cursor: 'pointer', fontSize: 'var(--ps-fs-xs)' }}>marcar entregue</button>}
+              <button onClick={() => void cancelarVenda()} style={{ padding: '6px 12px', border: `1px solid ${C.border}`, borderRadius: 8, background: C.white, color: C.red, cursor: 'pointer', fontSize: 'var(--ps-fs-xs)' }}>cancelar venda</button>
             </div>
           </div>
         )}
@@ -568,6 +568,8 @@ function Inner() {
 
       <RenaveBloco veiculoId={id} onMsg={setMsg} onErro={setErro} />
 
+      <ConsignacaoBloco veiculoId={id} onMsg={setMsg} onErro={setErro} />
+
       {comp && <ComposicaoBloco comp={comp} margemAlvo={margem} />}
 
       <InteressadosBloco veiculoId={id} companyId={v.company_id} veiculoLabel={`${v.marca || ''} ${v.modelo || ''}`.trim()} onMsg={setMsg} onErro={setErro} />
@@ -579,25 +581,25 @@ function Inner() {
       <PrecificacaoBloco veiculoId={id} consignado={consignado} />
 
       <Bloco titulo="Custos no chassi">
-        <a href={`/dashboard/revenda/veiculo/${id}/custos`} style={{ display: 'inline-block', fontSize: 12, color: C.gold, textDecoration: 'underline', marginBottom: 8 }}>→ abrir a tela de custos (previsto × realizado, carrego, fora da curva)</a>
+        <a href={`/dashboard/revenda/veiculo/${id}/custos`} style={{ display: 'inline-block', fontSize: 'var(--ps-fs-xs)', color: C.gold, textDecoration: 'underline', marginBottom: 8 }}>→ abrir a tela de custos (previsto × realizado, carrego, fora da curva)</a>
         <NovoCusto veiculoId={id} onSaved={() => { setMsg('Custo lançado.'); void carregar() }} onErro={setErro} />
-        {custos.length === 0 ? <div style={{ fontSize: 12, color: C.espL, fontStyle: 'italic', marginTop: 8 }}>Nenhum custo ainda.</div> : (
+        {custos.length === 0 ? <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espL, fontStyle: 'italic', marginTop: 8 }}>Nenhum custo ainda.</div> : (
           <div style={{ marginTop: 10 }}>
             {custos.map((c) => (
-              <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, borderTop: `1px solid ${C.cream}`, padding: '7px 0', flexWrap: 'wrap' }}>
+              <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--ps-fs-sm)', borderTop: `1px solid ${C.cream}`, padding: '7px 0', flexWrap: 'wrap' }}>
                 <b style={{ minWidth: 110 }}>{c.categoria.replace('_', ' ')}</b>
                 <span>{brl(c.valor)}</span>
                 {c.fornecedor_nome && <span style={{ color: C.espM }}>· {c.fornecedor_nome}</span>}
-                <span style={{ color: C.espL, fontSize: 11 }}>{brDate(c.data_custo)}</span>
+                <span style={{ color: C.espL, fontSize: 'var(--ps-fs-xs)' }}>{brDate(c.data_custo)}</span>
                 {/* 3 estados fiscais — NULL nunca vira "fora da base" (§3.2/§4.1) */}
                 {c.entra_base_fiscal === null
-                  ? <span style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 999, background: C.amberBg, color: C.amber }} title="Item 2.5 do questionário do contador">aguarda contador</span>
+                  ? <span style={{ fontSize: 'var(--ps-fs-xs)', padding: '2px 8px', borderRadius: 999, background: C.amberBg, color: C.amber }} title="Item 2.5 do questionário do contador">aguarda contador</span>
                   : c.entra_base_fiscal
-                    ? <span style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 999, background: C.greenBg, color: C.green }}>entra na base fiscal</span>
-                    : <span style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 999, background: C.cream, color: C.espM }}>fora da base</span>}
-                {c.pagar_id && <span style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 999, background: C.cream, color: C.gold }}>tem título</span>}
-                {!c.pagar_id && <button onClick={() => setLancarPagar(c)} style={{ marginLeft: 'auto', border: `1px solid ${C.gold}`, background: C.white, color: C.gold, borderRadius: 7, padding: '3px 10px', fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}>lançar conta a pagar</button>}
-                <button onClick={() => void excluirCusto(c.id)} style={{ marginLeft: c.pagar_id ? 'auto' : 8, border: 'none', background: 'none', color: C.red, cursor: 'pointer', fontSize: 12 }}>excluir</button>
+                    ? <span style={{ fontSize: 'var(--ps-fs-xs)', padding: '2px 8px', borderRadius: 999, background: C.greenBg, color: C.green }}>entra na base fiscal</span>
+                    : <span style={{ fontSize: 'var(--ps-fs-xs)', padding: '2px 8px', borderRadius: 999, background: C.cream, color: C.espM }}>fora da base</span>}
+                {c.pagar_id && <span style={{ fontSize: 'var(--ps-fs-xs)', padding: '2px 8px', borderRadius: 999, background: C.cream, color: C.gold }}>tem título</span>}
+                {!c.pagar_id && <button onClick={() => setLancarPagar(c)} style={{ marginLeft: 'auto', border: `1px solid ${C.gold}`, background: C.white, color: C.gold, borderRadius: 7, padding: '3px 10px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, cursor: 'pointer' }}>lançar conta a pagar</button>}
+                <button onClick={() => void excluirCusto(c.id)} style={{ marginLeft: c.pagar_id ? 'auto' : 8, border: 'none', background: 'none', color: C.red, cursor: 'pointer', fontSize: 'var(--ps-fs-xs)' }}>excluir</button>
               </div>
             ))}
           </div>
@@ -606,8 +608,8 @@ function Inner() {
 
       {/* R3-fix T4 · Histórico do veículo (CRIOU/ALTEROU/EXCLUIU) — eventos reais do veículo. */}
       <Bloco titulo="Histórico de alterações">
-        {eventos.length === 0 ? <div style={{ fontSize: 12, color: C.espL }}>Nenhuma alteração registrada ainda.</div> : eventos.map((e) => (
-          <div key={e.id} style={{ fontSize: 12.5, borderLeft: `2px solid ${C.gold}`, paddingLeft: 10, margin: '6px 0' }}>
+        {eventos.length === 0 ? <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espL }}>Nenhuma alteração registrada ainda.</div> : eventos.map((e) => (
+          <div key={e.id} style={{ fontSize: 'var(--ps-fs-xs)', borderLeft: `2px solid ${C.gold}`, paddingLeft: 10, margin: '6px 0' }}>
             <b>{e.tipo}</b> · {e.descricao} <span style={{ color: C.espL }}>· {brDate(e.data_evento)} {String(e.data_evento).slice(11, 16)}</span>
           </div>
         ))}
@@ -616,9 +618,9 @@ function Inner() {
       {/* R3-fix T4 · Linha do tempo do VALOR — piso × anunciado a cada reprecificação (fonte: precificação hist). */}
       <Bloco titulo="Linha do tempo do valor">
         {precoHist.length === 0 ? (
-          <div style={{ fontSize: 12, color: C.espL }}>Sem reprecificações ainda — o histórico do piso e do anúncio aparece aqui a cada mudança de preço.</div>
+          <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espL }}>Sem reprecificações ainda — o histórico do piso e do anúncio aparece aqui a cada mudança de preço.</div>
         ) : precoHist.map((h, i) => (
-          <div key={i} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, borderTop: i ? `1px solid ${C.cream}` : 'none', padding: '6px 0' }}>
+          <div key={i} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--ps-fs-xs)', borderTop: i ? `1px solid ${C.cream}` : 'none', padding: '6px 0' }}>
             <span style={{ color: C.espM }}>{brDate(h.criado_em)}</span>
             <span style={{ fontFamily: 'monospace' }}>{consignado ? '' : `piso ${h.preco_minimo != null ? brl(h.preco_minimo) : '—'} · `}anunciado <b>{h.preco_venda != null ? brl(h.preco_venda) : '—'}</b></span>
           </div>
@@ -628,20 +630,20 @@ function Inner() {
       {/* #9787 · Notas fiscais DESTE veículo (visão por-veículo; o GE tem a lista geral, aqui é só o que é deste carro). */}
       <Bloco titulo="Notas fiscais deste veículo">
         {notas.length === 0 ? (
-          <div style={{ fontSize: 12, color: C.espL }}>Nenhuma nota fiscal deste veículo ainda — quando uma NF-e (entrada ou venda) deste carro for emitida, ela aparece aqui.</div>
+          <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espL }}>Nenhuma nota fiscal deste veículo ainda — quando uma NF-e (entrada ou venda) deste carro for emitida, ela aparece aqui.</div>
         ) : notas.map((n, i) => {
           const st = (n.status ?? '').toLowerCase()
           const corSt = st === 'autorizada' ? C.green : (st === 'cancelada' || st === 'rejeitada' || st === 'denegada') ? C.red : C.gold
           const bgSt = st === 'autorizada' ? C.greenBg : C.cream
           return (
-            <div key={n.id} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 12.5, borderTop: i ? `1px solid ${C.cream}` : 'none', padding: '8px 0' }}>
-              <span style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 999, background: bgSt, color: corSt, fontWeight: 700 }}>{(n.status ?? '—').toUpperCase()}</span>
+            <div key={n.id} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 'var(--ps-fs-xs)', borderTop: i ? `1px solid ${C.cream}` : 'none', padding: '8px 0' }}>
+              <span style={{ fontSize: 'var(--ps-fs-xs)', padding: '2px 8px', borderRadius: 999, background: bgSt, color: corSt, fontWeight: 700 }}>{(n.status ?? '—').toUpperCase()}</span>
               <span style={{ fontFamily: 'monospace' }}>{n.modelo === '65' ? 'NFC-e' : 'NF-e'}{n.numero ? ` nº ${n.numero}` : ''}{n.serie ? `/${n.serie}` : ''}</span>
-              {n.ambiente && <span style={{ fontSize: 10.5, padding: '2px 7px', borderRadius: 999, background: C.cream, color: n.ambiente === 'producao' ? C.esp : C.espM, fontWeight: 600 }}>{n.ambiente === 'producao' ? 'Produção' : 'Homologação'}</span>}
+              {n.ambiente && <span style={{ fontSize: 'var(--ps-fs-xs)', padding: '2px 7px', borderRadius: 999, background: C.cream, color: n.ambiente === 'producao' ? C.esp : C.espM, fontWeight: 600 }}>{n.ambiente === 'producao' ? 'Produção' : 'Homologação'}</span>}
               {n.natureza_operacao && <span style={{ color: C.espM }}>{n.natureza_operacao}</span>}
               {cfopDaNota(n) && <span style={{ color: C.espM, fontFamily: 'monospace' }}>CFOP {cfopDaNota(n)}</span>}
               {n.valor_total != null && <span style={{ fontWeight: 700 }}>{brl(n.valor_total)}</span>}
-              {n.data_emissao && <span style={{ color: C.espL, fontSize: 12 }}>{new Date(n.data_emissao).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>}
+              {n.data_emissao && <span style={{ color: C.espL, fontSize: 'var(--ps-fs-xs)' }}>{new Date(n.data_emissao).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>}
               <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 10 }}>
                 {n.danfe_url && <a href={n.danfe_url} target="_blank" rel="noopener noreferrer" style={{ color: C.gold, textDecoration: 'underline' }}>ver DANFE</a>}
                 {n.xml_url && <a href={n.xml_url} target="_blank" rel="noopener noreferrer" style={{ color: C.gold, textDecoration: 'underline' }}>XML</a>}
@@ -654,7 +656,7 @@ function Inner() {
       {/* #9787 · Nota fiscal de ENTRADA (compra PF/PJ, troca): espelho de conferência (prévia, SEM VALOR FISCAL). */}
       {OP_ENTRADA_POR_ORIGEM[v.origem ?? ''] && (
         <Bloco titulo="Nota fiscal de entrada">
-          <div style={{ fontSize: 12, color: C.espM, marginBottom: 8 }}>
+          <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, marginBottom: 8 }}>
             Gere o espelho (prévia — <b>sem valor fiscal</b>) da nota de entrada desta compra para conferir destinatário, CFOP, CST e natureza (que vêm do perfil fiscal aprovado) antes de emitir. A emissão em homologação é feita por você, na tela, com o certificado da empresa.
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -666,14 +668,14 @@ function Inner() {
               {emitEntBusy ? 'Emitindo…' : 'Emitir NF-e de entrada'}
             </button>
           </div>
-          <div style={{ fontSize: 11, color: C.espL, marginTop: 6 }}>A emissão transmite à SEFAZ no ambiente fiscal configurado (homologação × produção). Teste primeiro em homologação.</div>
+          <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espL, marginTop: 6 }}>A emissão transmite à SEFAZ no ambiente fiscal configurado (homologação × produção). Teste primeiro em homologação.</div>
         </Bloco>
       )}
 
       {/* FASE 2 · entrada em consignação (entrada, tpNF=0) — só para veículo consignado. Destinatário = consignante. */}
       {v.origem === 'consignacao' && (
         <Bloco titulo="NF-e de consignação (entrada)">
-          <div style={{ fontSize: 12, color: C.espM, marginBottom: 8 }}>
+          <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, marginBottom: 8 }}>
             Emite a NF-e de <b>entrada</b> do veículo recebido em consignação. CFOP/CST, natureza e valor vêm do perfil fiscal (operação <code>consignacao_entrada</code>); o destinatário é o <b>consignante</b> (preencha nome, documento e <b>endereço</b> na seção Consignação acima — a nota não autoriza sem o endereço). Transmite no ambiente fiscal configurado — teste primeiro em homologação.
           </div>
           <button onClick={() => setConfirmacao({ titulo: 'Emitir NF-e de consignação (entrada)', rotulo: 'Emitir entrada', texto: 'Isso TRANSMITE a NF-e de ENTRADA em consignação no ambiente fiscal configurado. Teste primeiro em homologação. Deseja emitir agora?', acao: () => void emitirConsignacaoEntrada() })} disabled={entConsBusy} style={{ padding: '8px 14px', border: 'none', borderRadius: 8, background: entConsBusy ? C.espL : C.gold, color: C.white, fontWeight: 700, cursor: entConsBusy ? 'wait' : 'pointer' }}>
@@ -685,7 +687,7 @@ function Inner() {
       {/* #9787 · devolução ao consignante (saída) — só para veículo consignado; gated pelo perfil fiscal. */}
       {v.origem === 'consignacao' && (
         <Bloco titulo="Devolução ao consignante">
-          <div style={{ fontSize: 12, color: C.espM, marginBottom: 8 }}>
+          <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, marginBottom: 8 }}>
             Emite a NF-e de <b>saída</b> (devolução) do veículo não vendido ao consignante. CFOP/CST, natureza e valor vêm do perfil fiscal (operação <code>consignacao_retorno</code>); o valor espelha a aquisição (entrada em consignação). Transmite no ambiente fiscal configurado — teste primeiro em homologação.
           </div>
           <button onClick={() => setConfirmacao({ titulo: 'Devolver ao consignante', rotulo: 'Emitir devolução', texto: 'Isso TRANSMITE a NF-e de DEVOLUÇÃO (saída) ao consignante no ambiente fiscal configurado. Teste primeiro em homologação. Deseja emitir agora?', acao: () => void devolverAoConsignante() })} disabled={retBusy} style={{ padding: '8px 14px', border: 'none', borderRadius: 8, background: retBusy ? C.espL : C.gold, color: C.white, fontWeight: 700, cursor: retBusy ? 'wait' : 'pointer' }}>
@@ -702,7 +704,7 @@ function Inner() {
         const sugestao = (v.preco_venda != null && v.consignante_valor_combinado != null) ? Number(v.preco_venda) - Number(v.consignante_valor_combinado) : null
         return (
           <Bloco titulo="Nota de serviço (NFS-e) — comissão de intermediação (consignação)">
-            <div style={{ fontSize: 12, color: C.espM, marginBottom: 8 }}>
+            <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, marginBottom: 8 }}>
               Emite a <b>NFS-e da comissão</b> de intermediação da venda do veículo consignado (serviço LC&nbsp;116 · 10.05).
               O tomador é o <b>consignante</b>{v.consignante_nome ? <> (<b>{v.consignante_nome}</b>)</> : null}: confira nome,
               documento e <b>endereço</b> na seção Consignação acima — a prefeitura não aceita sem o município do tomador.
@@ -711,7 +713,7 @@ function Inner() {
               <AjudaCampo chave="revenda.veiculo.nfse_comissao_consignacao" rota="/dashboard/revenda/veiculo" />
             </div>
             {temEfetiva ? (
-              <div style={{ fontSize: 12.5, color: C.espM }}>Já há uma NFS-e de comissão efetiva deste veículo. Para emitir outra, cancele a anterior.</div>
+              <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>Já há uma NFS-e de comissão efetiva deste veículo. Para emitir outra, cancele a anterior.</div>
             ) : (
               <button onClick={() => { setComissaoErro(null); setComissaoValor(sugestao != null && sugestao > 0 ? numeroParaMoeda(sugestao) : ''); setComissaoAberta(true) }} style={{ padding: '8px 14px', border: `1px solid ${C.gold}`, borderRadius: 8, background: C.white, color: C.gold, fontWeight: 700, cursor: 'pointer' }}>
                 Emitir NFS-e de comissão (consignação)
@@ -723,8 +725,8 @@ function Inner() {
               const cor = st === 'autorizada' ? C.green : (st === 'cancelada' || recusada) ? C.red : C.gold
               return (
                 <div key={n.id} style={{ borderTop: `1px solid ${C.cream}`, paddingTop: 8, marginTop: 8 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 12.5 }}>
-                    <span style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 999, background: C.cream, color: cor, fontWeight: 700 }}>{(n.status ?? '—').toUpperCase()}</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 'var(--ps-fs-xs)' }}>
+                    <span style={{ fontSize: 'var(--ps-fs-xs)', padding: '2px 8px', borderRadius: 999, background: C.cream, color: cor, fontWeight: 700 }}>{(n.status ?? '—').toUpperCase()}</span>
                     <span style={{ fontFamily: 'monospace' }}>NFS-e{n.numero ? ` nº ${n.numero}` : ''}</span>
                     {n.valor_servicos != null && <span style={{ fontWeight: 700 }}>{brl(n.valor_servicos)}</span>}
                     {n.data_emissao && <span style={{ color: C.espM }}>{brDate(n.data_emissao)}</span>}
@@ -732,18 +734,18 @@ function Inner() {
                       {n.pdf_url
                         ? <a href={n.pdf_url} target="_blank" rel="noopener noreferrer" style={{ color: C.gold, textDecoration: 'underline' }}>Visualizar nota</a>
                         : <span style={{ color: C.espL }}>PDF quando autorizada</span>}
-                      <button onClick={() => void acompanharNfse(n.id)} disabled={nfseBusy === n.id} style={{ padding: '4px 10px', border: `1px solid ${C.border}`, borderRadius: 7, background: C.white, color: C.esp, fontWeight: 600, cursor: nfseBusy === n.id ? 'wait' : 'pointer', fontSize: 12 }}>
+                      <button onClick={() => void acompanharNfse(n.id)} disabled={nfseBusy === n.id} style={{ padding: '4px 10px', border: `1px solid ${C.border}`, borderRadius: 7, background: C.white, color: C.esp, fontWeight: 600, cursor: nfseBusy === n.id ? 'wait' : 'pointer', fontSize: 'var(--ps-fs-xs)' }}>
                         {nfseBusy === n.id ? 'Acompanhando…' : 'Acompanhar'}
                       </button>
                       {st === 'autorizada' && (
-                        <button onClick={() => { setCancelErro(null); setCancelJust(''); setCancelNota(n) }} style={{ padding: '4px 10px', border: `1px solid ${C.red}`, borderRadius: 7, background: C.white, color: C.red, fontWeight: 600, cursor: 'pointer', fontSize: 12 }}>Cancelar NFS-e</button>
+                        <button onClick={() => { setCancelErro(null); setCancelJust(''); setCancelNota(n) }} style={{ padding: '4px 10px', border: `1px solid ${C.red}`, borderRadius: 7, background: C.white, color: C.red, fontWeight: 600, cursor: 'pointer', fontSize: 'var(--ps-fs-xs)' }}>Cancelar NFS-e</button>
                       )}
                     </span>
                   </div>
                   {/* #7595 · RD-04: recusa mostra o MOTIVO real da prefeitura (ex.: E0207 CPF do tomador não encontrado),
                       nunca um erro cru escondido. Corrigir o cadastro do consignante e reemitir não duplica nota válida. */}
                   {recusada && n.motivo_rejeicao && (
-                    <div style={{ marginTop: 6, fontSize: 12, color: C.red, background: C.redBg, borderRadius: 7, padding: '6px 10px', lineHeight: 1.5 }}>
+                    <div style={{ marginTop: 6, fontSize: 'var(--ps-fs-xs)', color: C.red, background: C.redBg, borderRadius: 7, padding: '6px 10px', lineHeight: 1.5 }}>
                       <b>Motivo da recusa:</b> {n.motivo_rejeicao}. Corrija o documento/endereço do consignante na seção Consignação e emita de novo.
                     </div>
                   )}
@@ -759,7 +761,7 @@ function Inner() {
           código de tributação 10.02.01, tomador = banco (PJ), valor = retorno do banco. CST/ISS vêm da parametrização. */}
       {venda && (venda.banco_nome || (venda.retorno_banco ?? 0) > 0) && (
         <Bloco titulo="Nota de serviço (NFS-e) — intermediação">
-          <div style={{ fontSize: 12, color: C.espM, marginBottom: 8 }}>
+          <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, marginBottom: 8 }}>
             Emite a <b>NFS-e de intermediação</b> do financiamento (serviço 10.02.01 — agenciamento/corretagem).
             O tomador é o <b>banco</b> {venda.banco_nome ? <b>({venda.banco_nome})</b> : null} e o valor é o <b>retorno do banco</b>
             {venda.retorno_banco != null ? <> ({brl(venda.retorno_banco)})</> : null}. A tributação (ISS/PIS/COFINS) vem da
@@ -774,8 +776,8 @@ function Inner() {
             const st = (n.status ?? '').toLowerCase()
             const cor = st === 'autorizada' ? C.green : (st === 'cancelada' || st === 'rejeitada' || st.includes('erro')) ? C.red : C.gold
             return (
-              <div key={n.id} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 12.5, borderTop: `1px solid ${C.cream}`, paddingTop: 8, marginTop: 8 }}>
-                <span style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 999, background: C.cream, color: cor, fontWeight: 700 }}>{(n.status ?? '—').toUpperCase()}</span>
+              <div key={n.id} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 'var(--ps-fs-xs)', borderTop: `1px solid ${C.cream}`, paddingTop: 8, marginTop: 8 }}>
+                <span style={{ fontSize: 'var(--ps-fs-xs)', padding: '2px 8px', borderRadius: 999, background: C.cream, color: cor, fontWeight: 700 }}>{(n.status ?? '—').toUpperCase()}</span>
                 <span style={{ fontFamily: 'monospace' }}>NFS-e{n.numero ? ` nº ${n.numero}` : ''}</span>
                 {n.valor_servicos != null && <span style={{ fontWeight: 700 }}>{brl(n.valor_servicos)}</span>}
                 {n.data_emissao && <span style={{ color: C.espM }}>{brDate(n.data_emissao)}</span>}
@@ -783,11 +785,11 @@ function Inner() {
                   {n.pdf_url
                     ? <a href={n.pdf_url} target="_blank" rel="noopener noreferrer" style={{ color: C.gold, textDecoration: 'underline' }}>Visualizar nota</a>
                     : <span style={{ color: C.espL }}>PDF quando autorizada</span>}
-                  <button onClick={() => void acompanharNfse(n.id)} disabled={nfseBusy === n.id} style={{ padding: '4px 10px', border: `1px solid ${C.border}`, borderRadius: 7, background: C.white, color: C.esp, fontWeight: 600, cursor: nfseBusy === n.id ? 'wait' : 'pointer', fontSize: 12 }}>
+                  <button onClick={() => void acompanharNfse(n.id)} disabled={nfseBusy === n.id} style={{ padding: '4px 10px', border: `1px solid ${C.border}`, borderRadius: 7, background: C.white, color: C.esp, fontWeight: 600, cursor: nfseBusy === n.id ? 'wait' : 'pointer', fontSize: 'var(--ps-fs-xs)' }}>
                     {nfseBusy === n.id ? 'Acompanhando…' : 'Acompanhar'}
                   </button>
                   {st === 'autorizada' && (
-                    <button onClick={() => { setCancelErro(null); setCancelJust(''); setCancelNota(n) }} style={{ padding: '4px 10px', border: `1px solid ${C.red}`, borderRadius: 7, background: C.white, color: C.red, fontWeight: 600, cursor: 'pointer', fontSize: 12 }}>Cancelar NFS-e</button>
+                    <button onClick={() => { setCancelErro(null); setCancelJust(''); setCancelNota(n) }} style={{ padding: '4px 10px', border: `1px solid ${C.red}`, borderRadius: 7, background: C.white, color: C.red, fontWeight: 600, cursor: 'pointer', fontSize: 'var(--ps-fs-xs)' }}>Cancelar NFS-e</button>
                   )}
                 </span>
               </div>
@@ -820,27 +822,27 @@ function Inner() {
       {previaEnt && (previaEnt.nota || previaEnt.erro) && (
         <Modal titulo="Prévia da nota de entrada — SEM VALOR FISCAL" onClose={() => setPreviaEnt(null)}>
           {previaEnt.erro ? (
-            <div style={{ fontSize: 13, color: C.red }}>{previaEnt.erro}</div>
+            <div style={{ fontSize: 'var(--ps-fs-sm)', color: C.red }}>{previaEnt.erro}</div>
           ) : previaEnt.nota ? (
-            <div style={{ fontSize: 13, display: 'grid', gap: 8 }}>
+            <div style={{ fontSize: 'var(--ps-fs-sm)', display: 'grid', gap: 8 }}>
               <div><span style={{ color: C.espM }}>Natureza:</span> <b>{previaEnt.nota.naturezaOperacao}</b></div>
               <div>
                 <span style={{ color: C.espM }}>Remetente:</span> {previaEnt.nota.remetente.razaoSocial || '—'}
                 {previaEnt.nota.remetente.documento ? ` · ${previaEnt.nota.remetente.tipoDocumento} ${previaEnt.nota.remetente.documento}` : ''}
-                {previaEnt.nota.remetente.endereco ? <div style={{ color: C.espM, fontSize: 12 }}>{previaEnt.nota.remetente.endereco}</div> : null}
+                {previaEnt.nota.remetente.endereco ? <div style={{ color: C.espM, fontSize: 'var(--ps-fs-xs)' }}>{previaEnt.nota.remetente.endereco}</div> : null}
               </div>
               {previaEnt.nota.itens.map((it, i) => (
                 <div key={i} style={{ borderTop: `1px solid ${C.cream}`, paddingTop: 6 }}>
                   <b>{it.descricao}</b>
-                  <div style={{ fontSize: 12, color: C.espM }}>NCM {it.ncm ?? '—'} · CFOP {it.cfop ?? '—'} · CST {it.cst ?? '—'}{it.cBenef ? ` · cBenef ${it.cBenef}` : ''}{it.chassi ? ` · chassi ${it.chassi}` : ''}</div>
+                  <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>NCM {it.ncm ?? '—'} · CFOP {it.cfop ?? '—'} · CST {it.cst ?? '—'}{it.cBenef ? ` · cBenef ${it.cBenef}` : ''}{it.chassi ? ` · chassi ${it.chassi}` : ''}</div>
                   <div style={{ fontWeight: 700 }}>{brl(it.valorTotal)}</div>
                 </div>
               ))}
               <div><span style={{ color: C.espM }}>Total:</span> <b>{brl(previaEnt.nota.totais.produtos)}</b></div>
               {previaEnt.avisos && previaEnt.avisos.length > 0 && (
-                <div style={{ background: C.amberBg, color: C.amber, padding: '6px 10px', borderRadius: 7, fontSize: 12 }}>{previaEnt.avisos.join(' ')}</div>
+                <div style={{ background: C.amberBg, color: C.amber, padding: '6px 10px', borderRadius: 7, fontSize: 'var(--ps-fs-xs)' }}>{previaEnt.avisos.join(' ')}</div>
               )}
-              <div style={{ fontSize: 11, color: C.espL }}>Prévia sem valor fiscal — não transmite ao SEFAZ nem consome numeração/série.</div>
+              <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espL }}>Prévia sem valor fiscal — não transmite ao SEFAZ nem consome numeração/série.</div>
               {/* #9724 (decisão B) · baixa o espelho desta prévia em PDF (nota de ENTRADA → contraparte = remetente). */}
               <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 4 }}>
                 <button
@@ -871,7 +873,7 @@ function Inner() {
 
       {confirmacao && (
         <Modal titulo={confirmacao.titulo} onClose={() => setConfirmacao(null)} fecharFora={false}>
-          <div style={{ fontSize: 13, display: 'grid', gap: 12 }}>
+          <div style={{ fontSize: 'var(--ps-fs-sm)', display: 'grid', gap: 12 }}>
             <div>{confirmacao.texto}</div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
               <button onClick={() => setConfirmacao(null)} style={{ padding: '8px 14px', border: `1px solid ${C.border}`, borderRadius: 8, background: C.white, color: C.esp, fontWeight: 600, cursor: 'pointer' }}>Cancelar</button>
@@ -882,20 +884,20 @@ function Inner() {
       )}
       {comissaoAberta && v && (
         <Modal titulo="Emitir NFS-e de comissão (consignação · 10.05)" onClose={() => { if (!comissaoBusy) setComissaoAberta(false) }} fecharFora={false}>
-          <div style={{ fontSize: 13, display: 'grid', gap: 12 }}>
+          <div style={{ fontSize: 'var(--ps-fs-sm)', display: 'grid', gap: 12 }}>
             <div style={{ color: C.espM }}>
               Tomador: <b>{v.consignante_nome || 'consignante (preencha na seção Consignação)'}</b>. O serviço 10.05, o ISS e a
               tributação da Reforma vêm do serviço cadastrado da empresa. Informe o valor da comissão de intermediação.
             </div>
             <label style={{ display: 'grid', gap: 4 }}>
-              <span style={{ fontSize: 12, color: C.espM, display: 'inline-flex', alignItems: 'center' }}>
+              <span style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, display: 'inline-flex', alignItems: 'center' }}>
                 Valor da comissão (R$)
                 <AjudaCampo chave="revenda.veiculo.comissao_valor" rota="/dashboard/revenda/veiculo" />
               </span>
               <CampoMoeda value={comissaoValor} onChange={setComissaoValor} placeholder="valor da comissão (R$)" style={{ ...inp, width: 200 }} testId="comissao-valor" />
             </label>
-            {comissaoErro && <div style={{ background: C.redBg, color: C.red, padding: '7px 11px', borderRadius: 7, fontSize: 12.5 }}>{comissaoErro}</div>}
-            <div style={{ fontSize: 11, color: C.espL }}>Isso TRANSMITE a NFS-e no ambiente fiscal configurado. Teste primeiro em homologação.</div>
+            {comissaoErro && <div style={{ background: C.redBg, color: C.red, padding: '7px 11px', borderRadius: 7, fontSize: 'var(--ps-fs-xs)' }}>{comissaoErro}</div>}
+            <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espL }}>Isso TRANSMITE a NFS-e no ambiente fiscal configurado. Teste primeiro em homologação.</div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
               <button onClick={() => setComissaoAberta(false)} disabled={comissaoBusy} style={{ padding: '8px 14px', border: `1px solid ${C.border}`, borderRadius: 8, background: C.white, color: C.esp, fontWeight: 600, cursor: comissaoBusy ? 'wait' : 'pointer' }}>Cancelar</button>
               <button onClick={() => void emitirComissao()} disabled={comissaoBusy} style={{ padding: '8px 14px', border: 'none', borderRadius: 8, background: comissaoBusy ? C.espL : C.gold, color: C.white, fontWeight: 700, cursor: comissaoBusy ? 'wait' : 'pointer' }}>{comissaoBusy ? 'Emitindo…' : 'Emitir NFS-e de comissão'}</button>
@@ -907,22 +909,22 @@ function Inner() {
           rota do GE (/api/fiscal/nfse/cancelar) cancela no Focus e grava atômico. RD-98 (incluir/editar/EXCLUIR). */}
       {cancelNota && (
         <Modal titulo={`Cancelar NFS-e${cancelNota.numero ? ` nº ${cancelNota.numero}` : ''}`} onClose={() => { if (!cancelBusy) setCancelNota(null) }} fecharFora={false}>
-          <div style={{ fontSize: 13, display: 'grid', gap: 12 }}>
+          <div style={{ fontSize: 'var(--ps-fs-sm)', display: 'grid', gap: 12 }}>
             <div style={{ color: C.espM, lineHeight: 1.5 }}>
               O cancelamento depende do prazo da prefeitura. Se o prazo já venceu, ela pode recusar — o motivo aparece aqui.
               Isso é definitivo para esta nota{cancelNota.valor_servicos != null ? <> ({brl(cancelNota.valor_servicos)})</> : null}.
             </div>
             <label style={{ display: 'grid', gap: 4 }}>
-              <span style={{ fontSize: 12, color: C.espM, display: 'inline-flex', alignItems: 'center' }}>
+              <span style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, display: 'inline-flex', alignItems: 'center' }}>
                 Justificativa (mínimo 15 caracteres)
                 <AjudaCampo chave="revenda.veiculo.nfse_cancelar_justificativa" rota="/dashboard/revenda/veiculo" />
               </span>
               <textarea value={cancelJust} onChange={(e) => { setCancelJust(e.target.value); if (cancelErro) setCancelErro(null) }} rows={3}
                 placeholder="Ex.: nota emitida em duplicidade para o mesmo serviço"
                 style={{ ...inp, width: '100%', resize: 'vertical' }} />
-              <span style={{ fontSize: 11, color: cancelJust.trim().length < 15 ? C.red : C.green }}>{cancelJust.trim().length}/15</span>
+              <span style={{ fontSize: 'var(--ps-fs-xs)', color: cancelJust.trim().length < 15 ? C.red : C.green }}>{cancelJust.trim().length}/15</span>
             </label>
-            {cancelErro && <div style={{ background: C.redBg, color: C.red, padding: '7px 11px', borderRadius: 7, fontSize: 12.5 }}>{cancelErro}</div>}
+            {cancelErro && <div style={{ background: C.redBg, color: C.red, padding: '7px 11px', borderRadius: 7, fontSize: 'var(--ps-fs-xs)' }}>{cancelErro}</div>}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
               <button onClick={() => setCancelNota(null)} disabled={cancelBusy} style={{ padding: '8px 14px', border: `1px solid ${C.border}`, borderRadius: 8, background: C.white, color: C.esp, fontWeight: 600, cursor: cancelBusy ? 'wait' : 'pointer' }}>Voltar</button>
               <button onClick={() => void cancelarNfseRevenda()} disabled={cancelBusy || cancelJust.trim().length < 15} style={{ padding: '8px 14px', border: 'none', borderRadius: 8, background: (cancelBusy || cancelJust.trim().length < 15) ? C.espL : C.red, color: C.white, fontWeight: 700, cursor: (cancelBusy || cancelJust.trim().length < 15) ? 'not-allowed' : 'pointer' }}>{cancelBusy ? 'Cancelando…' : 'Confirmar cancelamento'}</button>
@@ -941,7 +943,7 @@ function Modal({ titulo, children, onClose, fecharFora = true }: { titulo: strin
   return (
     <div onClick={fecharFora ? onClose : undefined} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 80, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, overflowY: 'auto' }}>
       <div onClick={(e) => e.stopPropagation()} style={{ background: C.white, borderRadius: 12, padding: 18, width: 'min(560px,100%)', maxHeight: '92vh', overflowY: 'auto' }}>
-        <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 12 }}>{titulo}</div>
+        <div style={{ fontSize: 'var(--ps-fs-base)', fontWeight: 700, marginBottom: 12 }}>{titulo}</div>
         {children}
       </div>
     </div>
@@ -978,15 +980,15 @@ function ReservaModal({ companyId, veiculoId, onClose, onSaved, onErro }: { comp
   }
   return (
     <Modal titulo="Reservar veículo" onClose={onClose}>
-      {erro && <div style={{ background: C.redBg, color: C.red, padding: '8px 12px', borderRadius: 8, fontSize: 12.5, marginBottom: 10 }}>{erro}</div>}
+      {erro && <div style={{ background: C.redBg, color: C.red, padding: '8px 12px', borderRadius: 8, fontSize: 'var(--ps-fs-xs)', marginBottom: 10 }}>{erro}</div>}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
         <input value={f.cliente_nome} onChange={(e) => setF({ ...f, cliente_nome: e.target.value })} placeholder="cliente *" style={{ ...inp, gridColumn: '1 / -1', ...estiloBordaInput(campo === 'cliente_nome' ? 'x' : null) }} />
         <input value={f.valor_sinal} onChange={(e) => setF({ ...f, valor_sinal: e.target.value })} placeholder="valor do sinal" inputMode="decimal" style={{ ...inp, ...estiloBordaInput(campo === 'valor_sinal' ? 'x' : null) }} />
         <select value={f.forma_sinal} onChange={(e) => setF({ ...f, forma_sinal: e.target.value })} style={inp}>
           <option value="pix">pix</option><option value="dinheiro">dinheiro</option><option value="cartao">cartão</option><option value="transferencia">transferência</option>
         </select>
-        <label style={{ fontSize: 12, color: C.espM }}>reservado até<input type="date" value={f.reservado_ate} onChange={(e) => setF({ ...f, reservado_ate: e.target.value })} style={{ ...inp, marginLeft: 4 }} /></label>
-        <label style={{ fontSize: 12, color: C.espM, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+        <label style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>reservado até <AjudaCampo chave="revenda.veiculo.reserva.reservado_ate" rota="/dashboard/revenda/veiculo" /><input type="date" value={f.reservado_ate} onChange={(e) => setF({ ...f, reservado_ate: e.target.value })} style={{ ...inp, marginLeft: 4 }} /></label>
+        <label style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
           <input type="checkbox" checked={f.gerar} onChange={(e) => setF({ ...f, gerar: e.target.checked })} /> lançar sinal em contas a receber
         </label>
       </div>
@@ -1028,9 +1030,9 @@ function ClienteVendaBusca({ companyId, nome, onNome, onEscolher, invalido }: { 
       {aberto && lista.length > 0 && (
         <div style={{ position: 'absolute', left: 0, right: 0, zIndex: 5, background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, maxHeight: 220, overflowY: 'auto', boxShadow: '0 6px 18px rgba(0,0,0,0.15)' }}>
           {lista.map((c) => (
-            <button key={c.id} type="button" data-testid="venda-cliente-opcao" onClick={() => { onEscolher(c); onNome(nomeErp(c)); setAberto(false) }} style={{ display: 'block', width: '100%', textAlign: 'left', padding: '8px 10px', border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 13 }}>
+            <button key={c.id} type="button" data-testid="venda-cliente-opcao" onClick={() => { onEscolher(c); onNome(nomeErp(c)); setAberto(false) }} style={{ display: 'block', width: '100%', textAlign: 'left', padding: '8px 10px', border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 'var(--ps-fs-sm)' }}>
               <b>{nomeErp(c)}</b>
-              <span style={{ display: 'block', fontSize: 11.5, color: C.espL }}>{[c.cpf_cnpj || c.cnpj_cpf, c.cidade].filter(Boolean).join(' · ')}</span>
+              <span style={{ display: 'block', fontSize: 'var(--ps-fs-xs)', color: C.espL }}>{[c.cpf_cnpj || c.cnpj_cpf, c.cidade].filter(Boolean).join(' · ')}</span>
             </button>
           ))}
         </div>
@@ -1063,16 +1065,16 @@ function RecebimentosTabela({ companyId, linhas, onChange, totalVenda }: { compa
     const base = Math.floor((totalVenda / q) * 100) / 100
     onChange(Array.from({ length: q }, (_, k) => nova({ valor: fmt(k === q - 1 ? Math.round((totalVenda - base * (q - 1)) * 100) / 100 : base), data: maisDias(hojeIso(), iv * (k + 1)) })))
   }
-  const btn: React.CSSProperties = { padding: '6px 10px', border: `1px solid ${C.border}`, borderRadius: 8, background: C.white, color: C.espM, cursor: 'pointer', fontSize: 12 }
+  const btn: React.CSSProperties = { padding: '6px 10px', border: `1px solid ${C.border}`, borderRadius: 8, background: C.white, color: C.espM, cursor: 'pointer', fontSize: 'var(--ps-fs-xs)' }
   return (
     <div data-testid="venda-recebimentos">
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 6 }}>
         <button type="button" style={btn} data-testid="rec-avista" onClick={aVista} disabled={totalVenda <= 0}>À vista</button>
         <button type="button" style={btn} onClick={gerar} disabled={totalVenda <= 0}>Gerar parcelas iguais</button>
         <input value={nParc} onChange={(e) => setNParc(e.target.value.replace(/\D/g, ''))} inputMode="numeric" style={{ ...inp, width: 52, padding: '5px 8px' }} aria-label="número de parcelas" />
-        <span style={{ fontSize: 11.5, color: C.espL }}>parcelas a cada</span>
+        <span style={{ fontSize: 'var(--ps-fs-xs)', color: C.espL }}>parcelas a cada</span>
         <input value={intervalo} onChange={(e) => setIntervalo(e.target.value.replace(/\D/g, ''))} inputMode="numeric" style={{ ...inp, width: 52, padding: '5px 8px' }} aria-label="intervalo em dias" />
-        <span style={{ fontSize: 11.5, color: C.espL }}>dias</span>
+        <span style={{ fontSize: 'var(--ps-fs-xs)', color: C.espL }}>dias</span>
         <AjudaCampo chave="revenda.venda.recebimentos" rota="/dashboard/revenda/veiculo" />
       </div>
       {linhas.map((l, i) => (
@@ -1088,7 +1090,7 @@ function RecebimentosTabela({ companyId, linhas, onChange, totalVenda }: { compa
       ))}
       <button type="button" style={btn} data-testid="rec-add" onClick={() => onChange([...linhas, nova()])}>+ Adicionar linha</button>
       {linhas.length > 0 && (
-        <div style={{ fontSize: 12, marginTop: 6, color: Math.abs(dif) < 0.01 ? C.green : C.amber }}>
+        <div style={{ fontSize: 'var(--ps-fs-xs)', marginTop: 6, color: Math.abs(dif) < 0.01 ? C.green : C.amber }}>
           Soma dos recebimentos {brl(soma)} de {brl(totalVenda)}{Math.abs(dif) < 0.01 ? ' — confere.' : dif > 0 ? ` — faltam ${brl(dif)}.` : ` — passa ${brl(-dif)}.`}
         </div>
       )}
@@ -1186,16 +1188,16 @@ function VendaModal({ companyId, veiculoId, custoTotal, margemAlvo, onClose, onS
   }
   return (
     <Modal titulo="Registrar venda" onClose={onClose} fecharFora={false}>
-      {erro && <div style={{ background: C.redBg, color: C.red, padding: '8px 12px', borderRadius: 8, fontSize: 12.5, marginBottom: 10 }}>{erro}</div>}
+      {erro && <div style={{ background: C.redBg, color: C.red, padding: '8px 12px', borderRadius: 8, fontSize: 'var(--ps-fs-xs)', marginBottom: 10 }}>{erro}</div>}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
         <ClienteVendaBusca companyId={companyId} nome={f.cliente_nome} onNome={(v) => setF((x) => ({ ...x, cliente_nome: v }))} onEscolher={setClienteSel} invalido={campo === 'cliente_nome'} />
         <input value={f.vendedor_nome} onChange={(e) => setF({ ...f, vendedor_nome: e.target.value })} placeholder="vendedor" style={inp} />
         <InputMoeda value={f.valor_venda} onChange={(v) => setF({ ...f, valor_venda: v })} placeholder="valor da venda *" ajuda="revenda.venda.valor_venda" style={{ ...inp, gridColumn: '1 / -1', ...estiloBordaInput(campo === 'valor_venda' ? 'x' : null) }} />
       </div>
 
-      <div style={{ fontSize: 12, fontWeight: 700, color: C.espM, margin: '12px 0 4px' }}>Recebimentos</div>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: C.espM, margin: '12px 0 4px' }}>Recebimentos</div>
       <RecebimentosTabela companyId={companyId} linhas={recs} onChange={setRecs} totalVenda={Math.max(0, vendaN - (troca.on ? n(troca.valor_troca) : 0))} />
-      <div style={{ fontSize: 12, fontWeight: 700, color: C.espM, margin: '12px 0 4px' }}>Ou resumo rápido (sem tabela)</div>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: C.espM, margin: '12px 0 4px' }}>Ou resumo rápido (sem tabela)</div>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
         <InputMoeda value={f.valor_entrada} onChange={(v) => setF({ ...f, valor_entrada: v })} placeholder="entrada (cliente)" ajuda="revenda.venda.entrada" style={inp} />
         <InputMoeda value={f.valor_financiado} onChange={(v) => setF({ ...f, valor_financiado: v })} placeholder="financiado (banco)" ajuda="revenda.venda.financiado" style={inp} />
@@ -1214,19 +1216,19 @@ function VendaModal({ companyId, veiculoId, custoTotal, margemAlvo, onClose, onS
         <InputMoeda value={f.retorno_banco} onChange={(v) => setF({ ...f, retorno_banco: v })} placeholder="retorno do banco (receita)" ajuda="revenda.venda.retorno_banco" style={inp} />
       </div>
       {parceiroSel && parceiroSel.retorno_pct != null && (
-        <div style={{ marginTop: 6, fontSize: 12, color: C.espM, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <div style={{ marginTop: 6, fontSize: 'var(--ps-fs-xs)', color: C.espM, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <span>Retorno previsto ({parceiroSel.retorno_pct}% × financiado): <b style={{ color: C.esp }}>{retornoPrevisto == null ? 'informe o financiado' : brl(retornoPrevisto)}</b>. Valor editável acima.</span>
           {retornoPrevisto != null && (moedaNum(f.retorno_banco) ?? 0) !== retornoPrevisto && (
             <button type="button" onClick={() => setF((s) => ({ ...s, retorno_banco: moedaMascara(String(Math.round(retornoPrevisto * 100))) }))}
-              style={{ border: `1px solid ${C.gold}`, background: C.white, color: C.gold, borderRadius: 6, padding: '3px 10px', cursor: 'pointer', fontSize: 11.5, fontWeight: 700 }}>
+              style={{ border: `1px solid ${C.gold}`, background: C.white, color: C.gold, borderRadius: 6, padding: '3px 10px', cursor: 'pointer', fontSize: 'var(--ps-fs-xs)', fontWeight: 700 }}>
               aplicar retorno previsto
             </button>
           )}
         </div>
       )}
-      <div style={{ fontSize: 11, color: C.espL, marginTop: 4 }}>O financiado é cobrado do banco; a entrada, do cliente. Cada um vira um título em contas a receber com o devedor certo. Se a tabela acima tiver linhas, ela vale no lugar do resumo.</div>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espL, marginTop: 4 }}>O financiado é cobrado do banco; a entrada, do cliente. Cada um vira um título em contas a receber com o devedor certo. Se a tabela acima tiver linhas, ela vale no lugar do resumo.</div>
 
-      <label style={{ fontSize: 13, color: C.esp, display: 'inline-flex', alignItems: 'center', gap: 6, margin: '12px 0 4px', fontWeight: 700 }}>
+      <label style={{ fontSize: 'var(--ps-fs-sm)', color: C.esp, display: 'inline-flex', alignItems: 'center', gap: 6, margin: '12px 0 4px', fontWeight: 700 }}>
         <input type="checkbox" checked={troca.on} onChange={(e) => setTroca({ ...troca, on: e.target.checked })} /> Tem veículo na troca
       </label>
       {troca.on && (
@@ -1237,7 +1239,7 @@ function VendaModal({ companyId, veiculoId, custoTotal, margemAlvo, onClose, onS
             <InputMoeda value={troca.valor_troca} onChange={(x) => setTroca({ ...troca, valor_troca: x })} placeholder="valor dado na troca" ajuda="revenda.venda.valor_troca" style={inp} />
             <InputMoeda value={troca.valor_avaliacao} onChange={(x) => setTroca({ ...troca, valor_avaliacao: x })} placeholder="valor de avaliação (quanto vale)" ajuda="revenda.venda.valor_avaliacao" style={inp} />
           </div>
-          <div style={{ fontSize: 11.5, color: descontoEmbutido > 0 ? C.amber : C.espL, marginTop: 6 }}>
+          <div style={{ fontSize: 'var(--ps-fs-xs)', color: descontoEmbutido > 0 ? C.amber : C.espL, marginTop: 6 }}>
             {descontoEmbutido > 0
               ? `Desconto embutido na venda: ${brl(descontoEmbutido)}. O usado entra no estoque pelo valor de avaliação (${brl(n(troca.valor_avaliacao))}), não pelo valor dado — assim as duas margens ficam certas.`
               : 'O usado entra no estoque pelo valor de avaliação. Se o valor dado for maior, a diferença vira desconto embutido na venda.'}
@@ -1247,28 +1249,28 @@ function VendaModal({ companyId, veiculoId, custoTotal, margemAlvo, onClose, onS
 
       {/* §3.2 · simulador ao vivo — as duas margens antes de fechar */}
       {trocaSemAval && (
-        <div style={{ background: C.amberBg, border: `1px solid ${C.amber}55`, borderLeft: `4px solid ${C.amber}`, borderRadius: 8, padding: '8px 11px', marginTop: 12, fontSize: 12, color: '#8A4B08' }}>
+        <div style={{ background: C.amberBg, border: `1px solid ${C.amber}55`, borderLeft: `4px solid ${C.amber}`, borderRadius: 8, padding: '8px 11px', marginTop: 12, fontSize: 'var(--ps-fs-xs)', color: '#8A4B08' }}>
           ⚠️ Sem a avaliação do usado não é possível saber a margem real deste negócio.
         </div>
       )}
       {vendaN > 0 && (
         <div style={{ background: C.cream, borderRadius: 10, padding: 12, marginTop: 12 }}>
-          <div style={{ fontSize: 11, fontWeight: 700, color: C.espM, textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 6 }}>Margem antes de fechar</div>
+          <div style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: C.espM, textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 6 }}>Margem antes de fechar</div>
           {custoTotal > 0 ? (
             <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'baseline' }}>
               <div>
-                <div style={{ fontSize: 10, color: C.espM }}>aparente</div>
-                <div style={{ fontSize: 16, fontWeight: 700, color: C.espM }}>{pct(margemAparente)}% <span style={{ fontSize: 11, fontWeight: 400 }}>{brl(margemAparente)}</span></div>
+                <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>aparente</div>
+                <div style={{ fontSize: 'var(--ps-fs-base)', fontWeight: 700, color: C.espM }}>{pct(margemAparente)}% <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 400 }}>{brl(margemAparente)}</span></div>
               </div>
               <div>
-                <div style={{ fontSize: 10, color: C.gold }}>real {sobrepreco == null && troca.on ? '(sem avaliação)' : ''}</div>
-                <div style={{ fontSize: 18, fontWeight: 700, color: abaixoMeta ? C.red : C.green }}>{realPct}% <span style={{ fontSize: 11, fontWeight: 400, color: C.espM }}>{brl(margemReal)}</span></div>
+                <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.gold }}>real {sobrepreco == null && troca.on ? '(sem avaliação)' : ''}</div>
+                <div style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, color: abaixoMeta ? C.red : C.green }}>{realPct}% <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 400, color: C.espM }}>{brl(margemReal)}</span></div>
               </div>
             </div>
           ) : (
-            <div style={{ fontSize: 12, color: C.amber }}>⚠️ Veículo sem custo de aquisição — a margem não é calculável.</div>
+            <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.amber }}>⚠️ Veículo sem custo de aquisição — a margem não é calculável.</div>
           )}
-          {abaixoMeta && <div style={{ fontSize: 11.5, color: C.red, marginTop: 6 }}>Margem real abaixo da meta ({margemAlvo}%) — este negócio precisa de aprovação.</div>}
+          {abaixoMeta && <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.red, marginTop: 6 }}>Margem real abaixo da meta ({margemAlvo}%) — este negócio precisa de aprovação.</div>}
         </div>
       )}
 
@@ -1308,13 +1310,13 @@ function LancarPagarModal({ custo, onClose, onSaved, onErro }: { custo: Custo; o
   }
   return (
     <Modal titulo="Lançar conta a pagar" onClose={onClose}>
-      <div style={{ fontSize: 12.5, color: C.espM, marginBottom: 10, lineHeight: 1.5 }}>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, marginBottom: 10, lineHeight: 1.5 }}>
         Custo <b>{custo.categoria.replace('_', ' ')}</b> de <b>{brl(custo.valor)}</b>{custo.descricao ? ` · ${custo.descricao}` : ''}. Vira um título em <b>Contas a Pagar</b> da GE.
       </div>
-      {erro && <div style={{ background: C.redBg, color: C.red, padding: '8px 12px', borderRadius: 8, fontSize: 12.5, marginBottom: 10 }}>{erro}</div>}
+      {erro && <div style={{ background: C.redBg, color: C.red, padding: '8px 12px', borderRadius: 8, fontSize: 'var(--ps-fs-xs)', marginBottom: 10 }}>{erro}</div>}
       <div style={{ display: 'grid', gap: 8 }}>
         <input value={f.fornecedor_nome} onChange={(e) => setF({ ...f, fornecedor_nome: e.target.value })} placeholder="fornecedor" style={inp} />
-        <label style={{ fontSize: 12, color: C.espM }}>vencimento *<input type="date" value={f.vencimento} onChange={(e) => setF({ ...f, vencimento: e.target.value })} style={{ ...inp, marginLeft: 6, ...estiloBordaInput(erro && !f.vencimento ? 'x' : null) }} /></label>
+        <label style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>vencimento * <AjudaCampo chave="revenda.veiculo.custo.vencimento" rota="/dashboard/revenda/veiculo" /><input type="date" value={f.vencimento} onChange={(e) => setF({ ...f, vencimento: e.target.value })} style={{ ...inp, marginLeft: 6, ...estiloBordaInput(erro && !f.vencimento ? 'x' : null) }} /></label>
       </div>
       <div style={{ display: 'flex', gap: 8, marginTop: 14, justifyContent: 'flex-end' }}>
         <button onClick={onClose} style={{ padding: '8px 14px', border: `1px solid ${C.border}`, borderRadius: 8, background: C.white, color: C.espM, cursor: 'pointer' }}>Cancelar</button>
@@ -1365,14 +1367,14 @@ function NovoCusto({ veiculoId, onSaved, onErro }: { veiculoId: string; onSaved:
         <input value={f.descricao} onChange={(e) => setF({ ...f, descricao: e.target.value })} placeholder="descrição *" style={{ ...inp, width: 170, ...estiloBordaInput(campo === 'descricao' ? 'x' : null) }} />
         <input value={f.fornecedor_nome} onChange={(e) => setF({ ...f, fornecedor_nome: e.target.value })} placeholder="fornecedor" style={{ ...inp, width: 130 }} />
         <input type="date" value={f.data_custo} onChange={(e) => setF({ ...f, data_custo: e.target.value })} style={inp} />
-        <label style={{ fontSize: 12, color: C.espM, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+        <label style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
           <input type="checkbox" checked={f.gerar} onChange={(e) => setF({ ...f, gerar: e.target.checked })} /> gerar título em contas a pagar
         </label>
-        {f.gerar && <label style={{ fontSize: 11, color: C.espM }}>venc.<input type="date" value={f.vencimento} onChange={(e) => setF({ ...f, vencimento: e.target.value })} style={{ ...inp, marginLeft: 4, ...estiloBordaInput(campo === 'vencimento' ? 'x' : null) }} /></label>}
+        {f.gerar && <label style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>venc. <AjudaCampo chave="revenda.veiculo.custo.vencimento" rota="/dashboard/revenda/veiculo" /><input type="date" value={f.vencimento} onChange={(e) => setF({ ...f, vencimento: e.target.value })} style={{ ...inp, marginLeft: 4, ...estiloBordaInput(campo === 'vencimento' ? 'x' : null) }} /></label>}
         <button disabled={!podeEnviar} onClick={() => void salvar()} style={{ padding: '8px 14px', border: 'none', borderRadius: 8, background: podeEnviar ? C.gold : C.espL, color: C.white, fontWeight: 700, cursor: podeEnviar ? 'pointer' : 'not-allowed' }}>{busy ? 'Salvando…' : '+ Custo'}</button>
       </div>
-      {erro && <div style={{ background: C.redBg, color: C.red, padding: '6px 10px', borderRadius: 7, fontSize: 12, marginTop: 6, display: 'inline-block' }}>{erro}</div>}
-      <div style={{ fontSize: 10.5, color: C.espL, marginTop: 4 }}>* valor, categoria e descrição são obrigatórios.</div>
+      {erro && <div style={{ background: C.redBg, color: C.red, padding: '6px 10px', borderRadius: 7, fontSize: 'var(--ps-fs-xs)', marginTop: 6, display: 'inline-block' }}>{erro}</div>}
+      <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espL, marginTop: 4 }}>* valor, categoria e descrição são obrigatórios.</div>
     </div>
   )
 }
@@ -1400,11 +1402,11 @@ function ContaDoCarroFaixa({ veiculoId, situacao, refreshKey, consignado }: { ve
   }, [veiculoId, refreshKey])
   if (!c) return null
 
-  const cfgLink = <a href="/dashboard/revenda/config" style={{ color: C.gold, fontSize: 11, textDecoration: 'underline' }}>configurar</a>
+  const cfgLink = <a href="/dashboard/revenda/config" style={{ color: C.gold, fontSize: 'var(--ps-fs-xs)', textDecoration: 'underline' }}>configurar</a>
   const compTxt = (x: Comp3) => x.status === 'ok' ? brl(x.valor ?? 0)
-    : x.status === 'travado_d7' ? <span style={{ color: C.amber, fontSize: 11.5 }}>FIPE em breve (D7)</span>
-    : x.status === 'nao_calcular' ? <span style={{ color: C.espL, fontSize: 11.5 }}>não calcula</span>
-    : <span style={{ color: C.amber, fontSize: 11.5 }}>não configurado · {cfgLink}</span>
+    : x.status === 'travado_d7' ? <span style={{ color: C.amber, fontSize: 'var(--ps-fs-xs)' }}>FIPE em breve (D7)</span>
+    : x.status === 'nao_calcular' ? <span style={{ color: C.espL, fontSize: 'var(--ps-fs-xs)' }}>não calcula</span>
+    : <span style={{ color: C.amber, fontSize: 'var(--ps-fs-xs)' }}>não configurado · {cfgLink}</span>
 
   // #115: no consignado o valor de venda não é lucro da loja — sem lucro/ROI/vira-prejuízo (o banco já manda
   // null após a migration 20260926240000; a tela não depende disso para não mostrar a conta errada)
@@ -1417,22 +1419,22 @@ function ContaDoCarroFaixa({ veiculoId, situacao, refreshKey, consignado }: { ve
 
   return (
     <div style={{ background: C.esp, color: '#fff', borderRadius: 14, padding: '16px 18px', margin: '16px 0 0' }}>
-      <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.8, color: '#E9C77A', fontWeight: 700, marginBottom: 10 }}>A conta deste carro</div>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.8, color: '#E9C77A', fontWeight: 700, marginBottom: 10 }}>A conta deste carro</div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '10px 18px' }}>
         {/* #115: consignado não foi comprado — sem "comprei por" nem "posso vender no mínimo" */}
-        <Item l="Comprei por" v={consignado ? <span style={{ color: '#C9B79F', fontSize: 12 }}>consignado</span> : c.comprei != null ? brl(c.comprei) : '—'} />
+        <Item l="Comprei por" v={consignado ? <span style={{ color: '#C9B79F', fontSize: 'var(--ps-fs-xs)' }}>consignado</span> : c.comprei != null ? brl(c.comprei) : '—'} />
         <Item l="Gastei (custos)" v={brl(c.custos_lancados ?? 0)} />
         <Item l="Previsão da vistoria" v={c.previsao_vistoria != null ? brl(c.previsao_vistoria) : '—'} />
-        <Item l={`Carrego (${c.dias_parado ?? '—'} dias parado)`} v={c.carrego.total_status === 'ok' ? brl(c.carrego.total ?? 0) : <span>{brl(c.carrego.total ?? 0)} <span style={{ color: C.amber, fontSize: 10.5 }}>parcial</span></span>} />
+        <Item l={`Carrego (${c.dias_parado ?? '—'} dias parado)`} v={c.carrego.total_status === 'ok' ? brl(c.carrego.total ?? 0) : <span>{brl(c.carrego.total ?? 0)} <span style={{ color: C.amber, fontSize: 'var(--ps-fs-xs)' }}>parcial</span></span>} />
         <Item l="Custo real" v={c.custo_real_total != null ? brl(c.custo_real_total) : '—'} forte />
-        {!consignado && <Item l="Posso vender no mínimo" v={c.preco_minimo != null ? brl(c.preco_minimo) : <span style={{ color: C.amber, fontSize: 12 }}>informe a aquisição</span>} />}
-        <Item l="Anunciei por" v={c.anunciado != null ? brl(c.anunciado) : <span style={{ color: '#C9B79F', fontSize: 12 }}>sem preço</span>} />
+        {!consignado && <Item l="Posso vender no mínimo" v={c.preco_minimo != null ? brl(c.preco_minimo) : <span style={{ color: C.amber, fontSize: 'var(--ps-fs-xs)' }}>informe a aquisição</span>} />}
+        <Item l="Anunciei por" v={c.anunciado != null ? brl(c.anunciado) : <span style={{ color: '#C9B79F', fontSize: 'var(--ps-fs-xs)' }}>sem preço</span>} />
         <Item l={vendido ? 'Lucro real' : 'Lucro real hoje'} v={lucro != null ? <span style={{ color: lucro >= 0 ? '#7ED4A0' : '#F0A0A0', fontWeight: 800 }}>{brl(lucro)}</span> : '—'} forte />
         <Item l="ROI anualizado" v={roi != null ? `${roi}%` : '—'} />
       </div>
 
       {/* carrego aberto em 3 componentes (RD-51: badge honesto quando faltar) */}
-      <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginTop: 12, paddingTop: 10, borderTop: '1px solid #5A4636', fontSize: 12.5 }}>
+      <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginTop: 12, paddingTop: 10, borderTop: '1px solid #5A4636', fontSize: 'var(--ps-fs-xs)' }}>
         <span style={{ color: '#C9B79F' }}>Ocupação: <b style={{ color: '#fff' }}>{compTxt(c.carrego.ocupacao)}</b></span>
         <span style={{ color: '#C9B79F' }}>Capital: <b style={{ color: '#fff' }}>{compTxt(c.carrego.capital)}</b></span>
         <span style={{ color: '#C9B79F' }}>Depreciação: <b style={{ color: '#fff' }}>{compTxt(c.carrego.depreciacao)}</b></span>
@@ -1441,12 +1443,12 @@ function ContaDoCarroFaixa({ veiculoId, situacao, refreshKey, consignado }: { ve
 
       {/* vira prejuízo (semáforo real: vermelho só quando ≤ 15 dias) */}
       {!vendido && vira && (
-        <div style={{ marginTop: 10, fontSize: 12.5, color: viraUrgente ? '#F0A0A0' : '#E9C77A' }}>
+        <div style={{ marginTop: 10, fontSize: 'var(--ps-fs-xs)', color: viraUrgente ? '#F0A0A0' : '#E9C77A' }}>
           {viraUrgente ? '🔴 ' : '🟡 '}Vira prejuízo em <b>{brDate(c.data_vira_prejuizo!)}</b>{diasAteVira != null ? ` (${diasAteVira} dias)` : ''} — mantendo o preço anunciado.
         </div>
       )}
       {!vendido && !vira && lucro != null && lucro <= 0 && (
-        <div style={{ marginTop: 10, fontSize: 12.5, color: '#F0A0A0' }}>🔴 Já está no prejuízo com o preço anunciado.</div>
+        <div style={{ marginTop: 10, fontSize: 'var(--ps-fs-xs)', color: '#F0A0A0' }}>🔴 Já está no prejuízo com o preço anunciado.</div>
       )}
     </div>
   )
@@ -1454,7 +1456,7 @@ function ContaDoCarroFaixa({ veiculoId, situacao, refreshKey, consignado }: { ve
 function Item({ l, v, forte }: { l: string; v: React.ReactNode; forte?: boolean }) {
   return (
     <div>
-      <div style={{ fontSize: 10.5, textTransform: 'uppercase', letterSpacing: 0.4, color: '#C9B79F' }}>{l}</div>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.4, color: '#C9B79F' }}>{l}</div>
       <div style={{ fontSize: forte ? 17 : 14, fontWeight: forte ? 800 : 600, marginTop: 2 }}>{v}</div>
     </div>
   )
@@ -1486,35 +1488,35 @@ function TrilhaEstado({ situacao, temReserva, venda, temCusto, temPreco }: { sit
     : `próximo passo: ${passos[atualIdx].l.toLowerCase()}`
   return (
     <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 12, padding: 14, margin: '14px 0' }}>
-      <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 8 }}>Trilha do veículo</div>
+      <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, marginBottom: 8 }}>Trilha do veículo</div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
         {passos.map((p, i) => (
           <span key={p.k} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <span style={{ fontSize: 11.5, padding: '3px 9px', borderRadius: 999, fontWeight: 700,
+            <span style={{ fontSize: 'var(--ps-fs-xs)', padding: '3px 9px', borderRadius: 999, fontWeight: 700,
               background: p.ok ? C.greenBg : i === atualIdx ? C.amberBg : C.cream,
               color: p.ok ? C.green : i === atualIdx ? C.amber : C.espL }}>
               {p.ok ? '✓ ' : i === atualIdx ? '➤ ' : ''}{p.l}
             </span>
-            {i < passos.length - 1 && <span style={{ color: C.espL, fontSize: 11 }}>→</span>}
+            {i < passos.length - 1 && <span style={{ color: C.espL, fontSize: 'var(--ps-fs-xs)' }}>→</span>}
           </span>
         ))}
       </div>
-      {motivo && <div style={{ marginTop: 8, fontSize: 12, color: C.amber }}>{motivo}</div>}
+      {motivo && <div style={{ marginTop: 8, fontSize: 'var(--ps-fs-xs)', color: C.amber }}>{motivo}</div>}
     </div>
   )
 }
 
 function Bloco({ titulo, children }: { titulo: string; children: React.ReactNode }) {
-  return <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 12, padding: 14, marginBottom: 14 }}><div style={{ fontSize: 14, fontWeight: 700, marginBottom: 6 }}>{titulo}</div>{children}</div>
+  return <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 12, padding: 14, marginBottom: 14 }}><div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, marginBottom: 6 }}>{titulo}</div>{children}</div>
 }
 function Card({ l, v, sub, destaque }: { l: string; v: string; sub?: string; destaque?: boolean }) {
   return (
     <div style={{ background: destaque ? '#FDF7E8' : C.white, border: `1px solid ${C.border}`, borderRadius: 10, padding: 12 }}>
       {/* sem textTransform uppercase: o CSS mudava o texto que a tela expõe ("PREÇO MÍNIMO (MARGEM 25%)") —
           a ficha passa a dizer o preço mínimo com as mesmas palavras da precificação (jornada precificacao) */}
-      <div style={{ fontSize: 10.5, letterSpacing: 0.4, color: C.espM }}>{l}</div>
-      <div style={{ fontSize: 18, fontWeight: 700, color: destaque ? C.gold : C.esp, marginTop: 2 }}>{v}</div>
-      {sub && <div style={{ fontSize: 10.5, color: C.amber, marginTop: 2 }}>{sub}</div>}
+      <div style={{ fontSize: 'var(--ps-fs-xs)', letterSpacing: 0.4, color: C.espM }}>{l}</div>
+      <div style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, color: destaque ? C.gold : C.esp, marginTop: 2 }}>{v}</div>
+      {sub && <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.amber, marginTop: 2 }}>{sub}</div>}
     </div>
   )
 }
@@ -1568,22 +1570,22 @@ function RenaveBloco({ veiculoId, onMsg, onErro }: { veiculoId: string; onMsg: (
 
   if (loading) return null
   const b = RENAVE_SIT_BADGE[entrada?.situacao ?? 'pendente'] ?? RENAVE_SIT_BADGE.pendente
-  const lblRow: React.CSSProperties = { fontSize: 12, color: C.espM, display: 'flex', alignItems: 'center', gap: 4, marginBottom: 3 }
+  const lblRow: React.CSSProperties = { fontSize: 'var(--ps-fs-xs)', color: C.espM, display: 'flex', alignItems: 'center', gap: 4, marginBottom: 3 }
   return (
     <Bloco titulo="Registro RENAVE · entrada">
-      <div style={{ fontSize: 12, color: C.espM, lineHeight: 1.5, marginBottom: 10 }}>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, lineHeight: 1.5, marginBottom: 10 }}>
         Escriturar a entrada no RENAVE é obrigatório para todo veículo novo ou usado da revenda (Res. CONTRAN 1.026/2026). Registre aqui a entrada; a saída é lançada na venda.
       </div>
       {entrada
         ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12.5, marginBottom: 12, borderBottom: `1px solid ${C.cream}`, paddingBottom: 10 }}>
-            <span style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 999, background: b.bg, color: b.cor, fontWeight: 700 }}>{b.rotulo}</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 'var(--ps-fs-xs)', marginBottom: 12, borderBottom: `1px solid ${C.cream}`, paddingBottom: 10 }}>
+            <span style={{ fontSize: 'var(--ps-fs-xs)', padding: '2px 8px', borderRadius: 999, background: b.bg, color: b.cor, fontWeight: 700 }}>{b.rotulo}</span>
             <span style={{ color: C.espM }}>{entrada.origem_entrada === 'consignada' ? 'consignação' : 'próprio'}</span>
             {entrada.protocolo && <span style={{ fontFamily: 'monospace' }}>{entrada.protocolo}</span>}
-            {entrada.data_evento && <span style={{ color: C.espL, fontSize: 11 }}>{brDate(entrada.data_evento)}</span>}
+            {entrada.data_evento && <span style={{ color: C.espL, fontSize: 'var(--ps-fs-xs)' }}>{brDate(entrada.data_evento)}</span>}
           </div>
         )
-        : <div style={{ fontSize: 12, color: C.espL, fontStyle: 'italic', marginBottom: 12 }}>Nenhum registro de entrada ainda. Preencha os campos e registre a entrada.</div>}
+        : <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espL, fontStyle: 'italic', marginBottom: 12 }}>Nenhum registro de entrada ainda. Preencha os campos e registre a entrada.</div>}
       <div style={{ display: 'grid', gap: 10, maxWidth: 480 }}>
         <div>
           <div style={lblRow}>Origem da entrada <AjudaCampo chave="revenda.veiculo.renave.origem" rota="/dashboard/revenda/veiculo" /></div>
@@ -1616,8 +1618,233 @@ function RenaveBloco({ veiculoId, onMsg, onErro }: { veiculoId: string; onMsg: (
         </div>
       </div>
       <div style={{ display: 'flex', gap: 8, marginTop: 12, justifyContent: 'flex-end' }}>
-        <button disabled={busy} onClick={() => void salvar()} style={{ background: C.gold, color: '#fff', border: 'none', padding: '9px 16px', borderRadius: 8, fontWeight: 700, cursor: busy ? 'wait' : 'pointer', fontSize: 13 }}>{busy ? 'Salvando…' : (entrada ? 'Atualizar entrada RENAVE' : 'Registrar entrada RENAVE')}</button>
+        <button disabled={busy} onClick={() => void salvar()} style={{ background: C.gold, color: '#fff', border: 'none', padding: '9px 16px', borderRadius: 8, fontWeight: 700, cursor: busy ? 'wait' : 'pointer', fontSize: 'var(--ps-fs-sm)' }}>{busy ? 'Salvando…' : (entrada ? 'Atualizar entrada RENAVE' : 'Registrar entrada RENAVE')}</button>
       </div>
+    </Bloco>
+  )
+}
+
+// RD-107 (Res. CONTRAN 1.026/2026 · fatia d) · Contrato de CONSIGNAÇÃO na ficha do veículo.
+// Partes (consignante), veículo (a própria ficha), condições, valor pretendido, prazo, remuneração da loja
+// e regras de cancelamento. Dado por fn_veic_consignacao_contrato_salvar/_listar/_encerrar (produção, #8318).
+// O consignado fica FORA do patrimônio da loja — o backend espelha a marca de consignação no veículo.
+type ConsignacaoContrato = {
+  id: string; numero: string | null; situacao: string
+  consignante_nome: string | null; consignante_documento: string | null; consignante_contato: string | null; consignante_endereco: unknown
+  valor_pretendido: number | null; condicoes: string | null
+  data_inicio: string | null; prazo_dias: number | null; data_fim: string | null
+  remuneracao_tipo: string | null; remuneracao_valor: number | null
+  regras_cancelamento: string | null; motivo_encerramento: string | null
+}
+const CONSIG_SIT_BADGE: Record<string, { bg: string; cor: string; rotulo: string }> = {
+  ativo: { bg: C.greenBg, cor: C.green, rotulo: 'ativo' },
+  encerrado: { bg: C.cream, cor: C.espM, rotulo: 'encerrado' },
+  cancelado: { bg: C.redBg, cor: C.red, rotulo: 'cancelado' },
+}
+function enderecoConsigTexto(v: unknown): string {
+  if (v == null) return ''
+  if (typeof v === 'string') return v
+  try { const o = v as { texto?: string }; return typeof o?.texto === 'string' ? o.texto : JSON.stringify(v) } catch { return '' }
+}
+function ConsignacaoBloco({ veiculoId, onMsg, onErro }: { veiculoId: string; onMsg: (m: string) => void; onErro: (m: string) => void }) {
+  const vazio = { numero: '', consignante_nome: '', consignante_documento: '', consignante_contato: '', consignante_endereco: '', valor_pretendido: '', condicoes: '', data_inicio: '', prazo_dias: '', data_fim: '', remuneracao_tipo: 'percentual', remuneracao_valor: '', regras_cancelamento: '' }
+  const [contrato, setContrato] = useState<ConsignacaoContrato | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [tick, setTick] = useState(0)
+  const [encerrando, setEncerrando] = useState<null | 'encerrado' | 'cancelado'>(null)
+  const [motivo, setMotivo] = useState('')
+  const [f, setF] = useState(vazio)
+
+  useEffect(() => {
+    let vivo = true
+    void (async () => {
+      setLoading(true)
+      const { data } = await supabase.rpc('fn_veic_consignacao_contrato_listar', { p_veiculo_id: veiculoId })
+      if (!vivo) return
+      const r = data as { ok?: boolean; contratos?: ConsignacaoContrato[] } | null
+      const ativo = (r?.contratos ?? []).find((c) => c.situacao === 'ativo') ?? null
+      setContrato(ativo)
+      if (ativo) setF({
+        numero: ativo.numero ?? '', consignante_nome: ativo.consignante_nome ?? '', consignante_documento: ativo.consignante_documento ?? '',
+        consignante_contato: ativo.consignante_contato ?? '', consignante_endereco: enderecoConsigTexto(ativo.consignante_endereco),
+        valor_pretendido: ativo.valor_pretendido != null ? String(ativo.valor_pretendido) : '', condicoes: ativo.condicoes ?? '',
+        data_inicio: ativo.data_inicio ? String(ativo.data_inicio).slice(0, 10) : '', prazo_dias: ativo.prazo_dias != null ? String(ativo.prazo_dias) : '',
+        data_fim: ativo.data_fim ? String(ativo.data_fim).slice(0, 10) : '', remuneracao_tipo: ativo.remuneracao_tipo ?? 'percentual',
+        remuneracao_valor: ativo.remuneracao_valor != null ? String(ativo.remuneracao_valor) : '', regras_cancelamento: ativo.regras_cancelamento ?? '',
+      })
+      else setF(vazio)
+      setLoading(false)
+    })()
+    return () => { vivo = false }
+  }, [veiculoId, tick])
+
+  async function salvar() {
+    if (!f.consignante_nome.trim()) { onErro('Informe o nome do consignante (dono do veículo).'); return }
+    setBusy(true)
+    const { data: { session } } = await supabase.auth.getSession()
+    const { data, error } = await supabase.rpc('fn_veic_consignacao_contrato_salvar', {
+      p_veiculo_id: veiculoId,
+      p_dados: {
+        id: contrato?.id ?? null,
+        numero: f.numero.trim() || null,
+        consignante_nome: f.consignante_nome.trim(),
+        consignante_documento: f.consignante_documento.trim() || null,
+        consignante_contato: f.consignante_contato.trim() || null,
+        consignante_endereco: f.consignante_endereco.trim() || null,
+        valor_pretendido: f.valor_pretendido.trim() || null,
+        condicoes: f.condicoes.trim() || null,
+        data_inicio: f.data_inicio || null,
+        prazo_dias: f.prazo_dias.trim() || null,
+        data_fim: f.data_fim || null,
+        remuneracao_tipo: f.remuneracao_tipo,
+        remuneracao_valor: f.remuneracao_valor.trim() || null,
+        regras_cancelamento: f.regras_cancelamento.trim() || null,
+      },
+      p_user: session?.user?.id ?? null,
+    })
+    setBusy(false)
+    const r = data as { ok?: boolean; erro?: string } | null
+    if (error || !r?.ok) { onErro(erroAmigavel(error, codigoAmigavel(r?.erro, 'Falha ao salvar o contrato de consignação.'))); return }
+    onMsg(contrato ? 'Contrato de consignação atualizado.' : 'Contrato de consignação salvo.')
+    setTick((t) => t + 1)
+  }
+
+  async function encerrar(situacao: 'encerrado' | 'cancelado') {
+    if (!contrato) return
+    setBusy(true)
+    const { data: { session } } = await supabase.auth.getSession()
+    const { data, error } = await supabase.rpc('fn_veic_consignacao_contrato_encerrar', {
+      p_contrato_id: contrato.id, p_situacao: situacao, p_motivo: motivo.trim() || null, p_user: session?.user?.id ?? null,
+    })
+    setBusy(false)
+    const r = data as { ok?: boolean; erro?: string } | null
+    if (error || !r?.ok) { onErro(erroAmigavel(error, codigoAmigavel(r?.erro, 'Falha ao encerrar o contrato de consignação.'))); return }
+    onMsg(situacao === 'cancelado' ? 'Contrato de consignação cancelado.' : 'Contrato de consignação encerrado.')
+    setEncerrando(null); setMotivo(''); setTick((t) => t + 1)
+  }
+
+  if (loading) return null
+  const b = CONSIG_SIT_BADGE[contrato?.situacao ?? 'ativo'] ?? CONSIG_SIT_BADGE.ativo
+  const lbl: React.CSSProperties = { fontSize: 'var(--ps-fs-xs)', color: C.espM, marginRight: 4 }
+  const campo: React.CSSProperties = { display: 'flex', flexDirection: 'column' }
+  const encerrado = contrato ? contrato.situacao !== 'ativo' : false
+  return (
+    <Bloco titulo="Contrato de consignação">
+      <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, lineHeight: 1.5, marginBottom: 10 }}>
+        Veículo em consignação é do cliente; a loja apenas intermedia a venda e o consignado fica fora do patrimônio da loja. Registre o contrato com as partes, o valor pretendido, o prazo, a remuneração da loja e as regras de cancelamento (Res. CONTRAN 1.026/2026).
+      </div>
+      {contrato && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 'var(--ps-fs-xs)', marginBottom: 12, borderBottom: `1px solid ${C.cream}`, paddingBottom: 10 }}>
+          <span style={{ fontSize: 'var(--ps-fs-xs)', padding: '2px 8px', borderRadius: 999, background: b.bg, color: b.cor, fontWeight: 700 }}>{b.rotulo}</span>
+          {contrato.numero && <span style={{ fontFamily: 'monospace' }}>{contrato.numero}</span>}
+          {contrato.valor_pretendido != null && <span style={{ color: C.espM }}>pretendido {brl(Number(contrato.valor_pretendido))}</span>}
+          {contrato.data_fim && <span style={{ color: C.espL, fontSize: 'var(--ps-fs-xs)' }}>até {brDate(contrato.data_fim)}</span>}
+          {encerrado && contrato.motivo_encerramento && <span style={{ color: C.espL, fontSize: 'var(--ps-fs-xs)' }}>· {contrato.motivo_encerramento}</span>}
+        </div>
+      )}
+      {!contrato && <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espL, fontStyle: 'italic', marginBottom: 12 }}>Nenhum contrato de consignação ainda. Preencha os campos e salve o contrato.</div>}
+      <div style={{ display: 'grid', gap: 10, maxWidth: 560 }}>
+        <div style={campo}>
+          <span style={lbl}>Nome do consignante</span>
+          <AjudaCampo chave="revenda.veiculo.consignacao.consignante_nome" rota="/dashboard/revenda/veiculo" />
+          <input value={f.consignante_nome} onChange={(e) => setF({ ...f, consignante_nome: e.target.value })} disabled={encerrado} placeholder="dono do veículo (pessoa ou empresa)" style={{ ...inp, width: '100%', marginTop: 3 }} />
+        </div>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <div style={{ ...campo, flex: '1 1 200px' }}>
+            <span style={lbl}>CPF ou CNPJ do consignante</span>
+            <AjudaCampo chave="revenda.veiculo.consignacao.consignante_documento" rota="/dashboard/revenda/veiculo" />
+            <input value={f.consignante_documento} onChange={(e) => setF({ ...f, consignante_documento: e.target.value })} disabled={encerrado} placeholder="CPF ou CNPJ" style={{ ...inp, width: '100%', marginTop: 3 }} />
+          </div>
+          <div style={{ ...campo, flex: '1 1 200px' }}>
+            <span style={lbl}>Contato do consignante</span>
+            <AjudaCampo chave="revenda.veiculo.consignacao.consignante_contato" rota="/dashboard/revenda/veiculo" />
+            <input value={f.consignante_contato} onChange={(e) => setF({ ...f, consignante_contato: e.target.value })} disabled={encerrado} placeholder="telefone, WhatsApp ou e-mail" style={{ ...inp, width: '100%', marginTop: 3 }} />
+          </div>
+        </div>
+        <div style={campo}>
+          <span style={lbl}>Endereço do consignante</span>
+          <AjudaCampo chave="revenda.veiculo.consignacao.consignante_endereco" rota="/dashboard/revenda/veiculo" />
+          <input value={f.consignante_endereco} onChange={(e) => setF({ ...f, consignante_endereco: e.target.value })} disabled={encerrado} placeholder="rua, número, cidade/UF (opcional)" style={{ ...inp, width: '100%', marginTop: 3 }} />
+        </div>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <div style={{ ...campo, flex: '1 1 160px' }}>
+            <span style={lbl}>Número do contrato</span>
+            <AjudaCampo chave="revenda.veiculo.consignacao.numero" rota="/dashboard/revenda/veiculo" />
+            <input value={f.numero} onChange={(e) => setF({ ...f, numero: e.target.value })} disabled={encerrado} placeholder="opcional" style={{ ...inp, width: '100%', marginTop: 3 }} />
+          </div>
+          <div style={{ ...campo, flex: '1 1 160px' }}>
+            <span style={lbl}>Valor pretendido (R$)</span>
+            <AjudaCampo chave="revenda.veiculo.consignacao.valor_pretendido" rota="/dashboard/revenda/veiculo" />
+            <input value={f.valor_pretendido} onChange={(e) => setF({ ...f, valor_pretendido: e.target.value })} disabled={encerrado} inputMode="decimal" placeholder="52000" style={{ ...inp, width: '100%', marginTop: 3 }} />
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <div style={{ ...campo, flex: '1 1 150px' }}>
+            <span style={lbl}>Início da consignação</span>
+            <AjudaCampo chave="revenda.veiculo.consignacao.data_inicio" rota="/dashboard/revenda/veiculo" />
+            <input type="date" value={f.data_inicio} onChange={(e) => setF({ ...f, data_inicio: e.target.value })} disabled={encerrado} style={{ ...inp, width: '100%', marginTop: 3 }} />
+          </div>
+          <div style={{ ...campo, flex: '1 1 110px' }}>
+            <span style={lbl}>Prazo (dias)</span>
+            <AjudaCampo chave="revenda.veiculo.consignacao.prazo_dias" rota="/dashboard/revenda/veiculo" />
+            <input value={f.prazo_dias} onChange={(e) => setF({ ...f, prazo_dias: e.target.value })} disabled={encerrado} inputMode="numeric" placeholder="60" style={{ ...inp, width: '100%', marginTop: 3 }} />
+          </div>
+          <div style={{ ...campo, flex: '1 1 150px' }}>
+            <span style={lbl}>Término da consignação</span>
+            <AjudaCampo chave="revenda.veiculo.consignacao.data_fim" rota="/dashboard/revenda/veiculo" />
+            <input type="date" value={f.data_fim} onChange={(e) => setF({ ...f, data_fim: e.target.value })} disabled={encerrado} style={{ ...inp, width: '100%', marginTop: 3 }} />
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <div style={{ ...campo, flex: '1 1 200px' }}>
+            <span style={lbl}>Tipo de remuneração da loja</span>
+            <AjudaCampo chave="revenda.veiculo.consignacao.remuneracao_tipo" rota="/dashboard/revenda/veiculo" />
+            <select value={f.remuneracao_tipo} onChange={(e) => setF({ ...f, remuneracao_tipo: e.target.value })} disabled={encerrado} style={{ ...inp, width: '100%', marginTop: 3 }}>
+              <option value="percentual">percentual sobre a venda (%)</option>
+              <option value="valor_fixo">valor fixo em reais (R$)</option>
+            </select>
+          </div>
+          <div style={{ ...campo, flex: '1 1 160px' }}>
+            <span style={lbl}>Valor da remuneração</span>
+            <AjudaCampo chave="revenda.veiculo.consignacao.remuneracao_valor" rota="/dashboard/revenda/veiculo" />
+            <input value={f.remuneracao_valor} onChange={(e) => setF({ ...f, remuneracao_valor: e.target.value })} disabled={encerrado} inputMode="decimal" placeholder={f.remuneracao_tipo === 'percentual' ? '5 (para 5%)' : '2000'} style={{ ...inp, width: '100%', marginTop: 3 }} />
+          </div>
+        </div>
+        <div style={campo}>
+          <span style={lbl}>Condições da venda</span>
+          <AjudaCampo chave="revenda.veiculo.consignacao.condicoes" rota="/dashboard/revenda/veiculo" />
+          <textarea value={f.condicoes} onChange={(e) => setF({ ...f, condicoes: e.target.value })} disabled={encerrado} rows={2} placeholder="aceita troca? só à vista? preço mínimo? forma de pagamento?" style={{ ...inp, width: '100%', marginTop: 3, resize: 'vertical' }} />
+        </div>
+        <div style={campo}>
+          <span style={lbl}>Regras de cancelamento</span>
+          <AjudaCampo chave="revenda.veiculo.consignacao.regras_cancelamento" rota="/dashboard/revenda/veiculo" />
+          <textarea value={f.regras_cancelamento} onChange={(e) => setF({ ...f, regras_cancelamento: e.target.value })} disabled={encerrado} rows={2} placeholder="aviso prévio, multa, devolução do veículo, quem pode cancelar" style={{ ...inp, width: '100%', marginTop: 3, resize: 'vertical' }} />
+        </div>
+      </div>
+      {!encerrado && (
+        <div style={{ display: 'flex', gap: 8, marginTop: 12, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+          {contrato && <button disabled={busy} onClick={() => setEncerrando('encerrado')} style={{ background: C.white, color: C.espM, border: `1px solid ${C.border}`, padding: '9px 16px', borderRadius: 8, fontWeight: 700, cursor: busy ? 'wait' : 'pointer', fontSize: 'var(--ps-fs-sm)' }}>Encerrar contrato</button>}
+          {contrato && <button disabled={busy} onClick={() => setEncerrando('cancelado')} style={{ background: C.white, color: C.red, border: `1px solid ${C.red}`, padding: '9px 16px', borderRadius: 8, fontWeight: 700, cursor: busy ? 'wait' : 'pointer', fontSize: 'var(--ps-fs-sm)' }}>Cancelar contrato</button>}
+          <button disabled={busy} onClick={() => void salvar()} style={{ background: C.gold, color: C.white, border: 'none', padding: '9px 16px', borderRadius: 8, fontWeight: 700, cursor: busy ? 'wait' : 'pointer', fontSize: 'var(--ps-fs-sm)' }}>{busy ? 'Salvando…' : (contrato ? 'Atualizar contrato' : 'Salvar contrato')}</button>
+        </div>
+      )}
+      {encerrando && (
+        <div style={{ marginTop: 12, padding: 12, border: `1px solid ${C.border}`, borderRadius: 10, background: C.bg }}>
+          <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.esp, marginBottom: 8 }}>
+            {encerrando === 'cancelado' ? 'Cancelar o contrato de consignação deste veículo?' : 'Encerrar o contrato de consignação deste veículo?'}
+          </div>
+          <div style={campo}>
+            <span style={lbl}>Motivo (opcional)</span>
+            <AjudaCampo chave="revenda.veiculo.consignacao.regras_cancelamento" rota="/dashboard/revenda/veiculo" />
+            <input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="por que o contrato está sendo encerrado/cancelado" style={{ ...inp, width: '100%', marginTop: 3 }} />
+          </div>
+          <div style={{ display: 'flex', gap: 8, marginTop: 10, justifyContent: 'flex-end' }}>
+            <button disabled={busy} onClick={() => { setEncerrando(null); setMotivo('') }} style={{ background: C.white, color: C.espM, border: `1px solid ${C.border}`, padding: '8px 14px', borderRadius: 8, fontWeight: 700, cursor: 'pointer', fontSize: 'var(--ps-fs-sm)' }}>Voltar</button>
+            <button disabled={busy} onClick={() => void encerrar(encerrando)} style={{ background: encerrando === 'cancelado' ? C.red : C.gold, color: C.white, border: 'none', padding: '8px 14px', borderRadius: 8, fontWeight: 700, cursor: busy ? 'wait' : 'pointer', fontSize: 'var(--ps-fs-sm)' }}>{busy ? 'Aguarde…' : (encerrando === 'cancelado' ? 'Confirmar cancelamento' : 'Confirmar encerramento')}</button>
+          </div>
+        </div>
+      )}
     </Bloco>
   )
 }
@@ -1654,23 +1881,23 @@ function VistoriaBloco({ veiculoId }: { veiculoId: string }) {
     <Bloco titulo="Vistoria">
       {!st.situacao ? (
         <div>
-          <div style={{ fontSize: 12.5, color: C.espM, lineHeight: 1.5 }}>Este veículo ainda não foi vistoriado. A vistoria é o que faz o custo aparecer.</div>
-          <a href={rota} style={{ display: 'inline-block', marginTop: 10, background: C.gold, color: '#fff', padding: '9px 16px', borderRadius: 8, textDecoration: 'none', fontWeight: 700, fontSize: 13 }}>Iniciar vistoria →</a>
+          <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, lineHeight: 1.5 }}>Este veículo ainda não foi vistoriado. A vistoria é o que faz o custo aparecer.</div>
+          <a href={rota} style={{ display: 'inline-block', marginTop: 10, background: C.gold, color: '#fff', padding: '9px 16px', borderRadius: 8, textDecoration: 'none', fontWeight: 700, fontSize: 'var(--ps-fs-sm)' }}>Iniciar vistoria →</a>
         </div>
       ) : st.situacao === 'concluida' ? (
         <div>
           <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'baseline' }}>
-            <div><div style={{ fontSize: 10.5, textTransform: 'uppercase', color: C.espM }}>Previsão de gastos</div><div style={{ fontSize: 20, fontWeight: 700, color: C.gold }}>{brl(st.previsao ?? 0)}</div></div>
-            <div><div style={{ fontSize: 10.5, textTransform: 'uppercase', color: C.espM }}>Cobertura</div><div style={{ fontSize: 16, fontWeight: 700 }}>{st.avaliados} de {st.total} itens{(st.total ?? 0) > (st.avaliados ?? 0) ? <span style={{ color: C.amber, fontSize: 11, fontWeight: 400 }}> · {(st.total ?? 0) - (st.avaliados ?? 0)} não avaliados</span> : null}</div></div>
+            <div><div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', color: C.espM }}>Previsão de gastos</div><div style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, color: C.gold }}>{brl(st.previsao ?? 0)}</div></div>
+            <div><div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', color: C.espM }}>Cobertura</div><div style={{ fontSize: 'var(--ps-fs-base)', fontWeight: 700 }}>{st.avaliados} de {st.total} itens{(st.total ?? 0) > (st.avaliados ?? 0) ? <span style={{ color: C.amber, fontSize: 'var(--ps-fs-xs)', fontWeight: 400 }}> · {(st.total ?? 0) - (st.avaliados ?? 0)} não avaliados</span> : null}</div></div>
           </div>
-          <div style={{ fontSize: 12.5, color: C.espM, marginTop: 8 }}>{st.reparo} em reparo · {st.troca} em troca · fotos {st.fotosOk}/{st.fotosObrig} regiões</div>
-          <div style={{ fontSize: 11.5, color: C.espL, marginTop: 6 }}>A previsão alimenta a precificação. O custo em Contas a Pagar nasce quando o gasto acontece (lançar como custo — Onda 9).</div>
-          <a href={rota} style={{ display: 'inline-block', marginTop: 10, color: C.gold, fontSize: 13, textDecoration: 'none' }}>ver detalhes da vistoria →</a>
+          <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, marginTop: 8 }}>{st.reparo} em reparo · {st.troca} em troca · fotos {st.fotosOk}/{st.fotosObrig} regiões</div>
+          <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espL, marginTop: 6 }}>A previsão alimenta a precificação. O custo em Contas a Pagar nasce quando o gasto acontece (lançar como custo — Onda 9).</div>
+          <a href={rota} style={{ display: 'inline-block', marginTop: 10, color: C.gold, fontSize: 'var(--ps-fs-sm)', textDecoration: 'none' }}>ver detalhes da vistoria →</a>
         </div>
       ) : (
         <div>
-          <div style={{ fontSize: 13, color: C.esp }}>Vistoria <b>em andamento</b> — {st.avaliados ?? 0} de {st.total ?? 80} itens.</div>
-          <a href={rota} style={{ display: 'inline-block', marginTop: 10, background: C.gold, color: '#fff', padding: '9px 16px', borderRadius: 8, textDecoration: 'none', fontWeight: 700, fontSize: 13 }}>Continuar ({st.avaliados ?? 0} de {st.total ?? 80}) →</a>
+          <div style={{ fontSize: 'var(--ps-fs-sm)', color: C.esp }}>Vistoria <b>em andamento</b> — {st.avaliados ?? 0} de {st.total ?? 80} itens.</div>
+          <a href={rota} style={{ display: 'inline-block', marginTop: 10, background: C.gold, color: '#fff', padding: '9px 16px', borderRadius: 8, textDecoration: 'none', fontWeight: 700, fontSize: 'var(--ps-fs-sm)' }}>Continuar ({st.avaliados ?? 0} de {st.total ?? 80}) →</a>
         </div>
       )}
     </Bloco>
@@ -1696,17 +1923,17 @@ function PrecificacaoBloco({ veiculoId, consignado }: { veiculoId: string; consi
     <Bloco titulo="Precificação">
       {st.preco_venda == null ? (
         <div>
-          <div style={{ fontSize: 12.5, color: C.espM, lineHeight: 1.5 }}>Este veículo ainda não foi precificado — ninguém definiu por quanto ele sai.</div>
-          <a href={rota} style={{ display: 'inline-block', marginTop: 10, background: C.gold, color: '#fff', padding: '9px 16px', borderRadius: 8, textDecoration: 'none', fontWeight: 700, fontSize: 13 }}>Precificar →</a>
+          <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, lineHeight: 1.5 }}>Este veículo ainda não foi precificado — ninguém definiu por quanto ele sai.</div>
+          <a href={rota} style={{ display: 'inline-block', marginTop: 10, background: C.gold, color: '#fff', padding: '9px 16px', borderRadius: 8, textDecoration: 'none', fontWeight: 700, fontSize: 'var(--ps-fs-sm)' }}>Precificar →</a>
         </div>
       ) : (
         <div>
           <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'baseline' }}>
-            <div><div style={{ fontSize: 10.5, textTransform: 'uppercase', color: C.espM }}>{consignado ? 'Valor de venda' : 'Preço de venda'}</div><div style={{ fontSize: 20, fontWeight: 700, color: C.gold }}>{brl(st.preco_venda)}</div></div>
+            <div><div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', color: C.espM }}>{consignado ? 'Valor de venda' : 'Preço de venda'}</div><div style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, color: C.gold }}>{brl(st.preco_venda)}</div></div>
             {/* #115: consignado não tem piso (o R$ 0,00 gravado antes da migration não aparece) */}
-            {!consignado && st.preco_minimo != null && <div><div style={{ fontSize: 10.5, textTransform: 'uppercase', color: C.espM }}>Piso</div><div style={{ fontSize: 15, fontWeight: 700 }}>{brl(st.preco_minimo)}</div></div>}
+            {!consignado && st.preco_minimo != null && <div><div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', color: C.espM }}>Piso</div><div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700 }}>{brl(st.preco_minimo)}</div></div>}
           </div>
-          <a href={rota} style={{ display: 'inline-block', marginTop: 10, color: C.gold, fontSize: 13, textDecoration: 'none' }}>ver / reprecificar →</a>
+          <a href={rota} style={{ display: 'inline-block', marginTop: 10, color: C.gold, fontSize: 'var(--ps-fs-sm)', textDecoration: 'none' }}>ver / reprecificar →</a>
         </div>
       )}
     </Bloco>
@@ -1763,7 +1990,7 @@ function PreparacaoBloco({ veiculoId, companyId, onMsg, onErro, onChange }: { ve
 
   return (
     <Bloco titulo="Preparação">
-      <div style={{ display: 'grid', gap: 4, fontSize: 13, maxWidth: 460 }}>
+      <div style={{ display: 'grid', gap: 4, fontSize: 'var(--ps-fs-sm)', maxWidth: 460 }}>
         {temPrev && (
           <Linha l="A vistoria previu" v={brl(conf!.previsto ?? 0)} nota={`${conf!.itens_previstos ?? 0} ${(conf!.itens_previstos ?? 0) === 1 ? 'item' : 'itens'}`} cor={C.esp} />
         )}
@@ -1775,22 +2002,22 @@ function PreparacaoBloco({ veiculoId, companyId, onMsg, onErro, onChange }: { ve
           </div>
         )}
       </div>
-      {semPrev && <div style={{ fontSize: 12, color: C.espL, fontStyle: 'italic', marginTop: 8 }}>Sem vistoria — não há previsão para comparar. A OS não depende da vistoria; a comparação sim.</div>}
-      {prevZero && <div style={{ fontSize: 12, color: C.espL, fontStyle: 'italic', marginTop: 8 }}>A vistoria não previu itens de reparo/troca — nada a comparar.</div>}
+      {semPrev && <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espL, fontStyle: 'italic', marginTop: 8 }}>Sem vistoria — não há previsão para comparar. A OS não depende da vistoria; a comparação sim.</div>}
+      {prevZero && <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espL, fontStyle: 'italic', marginTop: 8 }}>A vistoria não previu itens de reparo/troca — nada a comparar.</div>}
 
-      <button onClick={() => setModal(true)} style={{ marginTop: 12, background: C.gold, color: '#fff', border: 'none', padding: '9px 16px', borderRadius: 8, fontWeight: 700, cursor: 'pointer', fontSize: 13 }}>Abrir OS de preparação</button>
+      <button onClick={() => setModal(true)} style={{ marginTop: 12, background: C.gold, color: '#fff', border: 'none', padding: '9px 16px', borderRadius: 8, fontWeight: 700, cursor: 'pointer', fontSize: 'var(--ps-fs-sm)' }}>Abrir OS de preparação</button>
 
       {oss.length > 0 && (
         <div style={{ marginTop: 12 }}>
           {oss.map((os) => (
-            <div key={os.os_id} style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12.5, borderTop: `1px solid ${C.cream}`, padding: '8px 0' }}>
+            <div key={os.os_id} style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 'var(--ps-fs-xs)', borderTop: `1px solid ${C.cream}`, padding: '8px 0' }}>
               <b style={{ fontFamily: 'monospace' }}>{os.numero}</b>
-              <span style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 999, background: os.concluida ? C.greenBg : C.amberBg, color: os.concluida ? C.green : C.amber, fontWeight: 700 }}>{os.status.replace('_', ' ')}</span>
+              <span style={{ fontSize: 'var(--ps-fs-xs)', padding: '2px 8px', borderRadius: 999, background: os.concluida ? C.greenBg : C.amberBg, color: os.concluida ? C.green : C.amber, fontWeight: 700 }}>{os.status.replace('_', ' ')}</span>
               <span style={{ color: C.espM }}>{brl(os.total)}</span>
-              {os.dias_corridos != null && <span style={{ color: C.espL, fontSize: 11 }}>{os.dias_corridos} dia(s)</span>}
+              {os.dias_corridos != null && <span style={{ color: C.espL, fontSize: 'var(--ps-fs-xs)' }}>{os.dias_corridos} dia(s)</span>}
               {os.custo_id
-                ? <span style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 999, background: C.cream, color: C.gold }}>custo lançado</span>
-                : <button disabled={busy === os.os_id} onClick={() => void concluir(os)} style={{ marginLeft: 'auto', border: `1px solid ${C.green}`, background: C.white, color: C.green, borderRadius: 7, padding: '4px 10px', fontSize: 11.5, fontWeight: 700, cursor: busy === os.os_id ? 'wait' : 'pointer' }}>{busy === os.os_id ? '…' : 'concluir → vira custo'}</button>}
+                ? <span style={{ fontSize: 'var(--ps-fs-xs)', padding: '2px 8px', borderRadius: 999, background: C.cream, color: C.gold }}>custo lançado</span>
+                : <button disabled={busy === os.os_id} onClick={() => void concluir(os)} style={{ marginLeft: 'auto', border: `1px solid ${C.green}`, background: C.white, color: C.green, borderRadius: 7, padding: '4px 10px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, cursor: busy === os.os_id ? 'wait' : 'pointer' }}>{busy === os.os_id ? '…' : 'concluir → vira custo'}</button>}
             </div>
           ))}
         </div>
@@ -1806,7 +2033,7 @@ function Linha({ l, v, nota, cor, bold }: { l: string; v: string; nota?: string;
     <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
       <span style={{ color: C.espM, minWidth: 150 }}>{l}</span>
       <span style={{ fontWeight: bold ? 700 : 600, color: cor ?? C.esp, fontSize: bold ? 15 : 13 }}>{v}</span>
-      {nota && <span style={{ color: C.espL, fontSize: 11 }}>{nota}</span>}
+      {nota && <span style={{ color: C.espL, fontSize: 'var(--ps-fs-xs)' }}>{nota}</span>}
     </div>
   )
 }
@@ -1829,15 +2056,15 @@ function PreparacaoModal({ veiculoId, onClose, onSaved, onErro }: { veiculoId: s
   }
   return (
     <Modal titulo="Abrir OS de preparação" onClose={onClose}>
-      <div style={{ fontSize: 12, color: C.espM, marginBottom: 10, lineHeight: 1.5 }}>Placa, marca, modelo, ano, KM e chassi já vêm do veículo. Se houver vistoria concluída, os itens em reparo/troca entram como sugestão na descrição.</div>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, marginBottom: 10, lineHeight: 1.5 }}>Placa, marca, modelo, ano, KM e chassi já vêm do veículo. Se houver vistoria concluída, os itens em reparo/troca entram como sugestão na descrição.</div>
       <textarea value={f.descricao_servico} onChange={(e) => setF({ ...f, descricao_servico: e.target.value })} placeholder="descrição do serviço (opcional — se vazio, usa os itens da vistoria)" rows={3} style={{ ...inp, width: '100%', resize: 'vertical' }} />
       <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
-        <label style={{ fontSize: 12, color: C.espM }}>prioridade&nbsp;
+        <label style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>prioridade&nbsp;
           <select value={f.prioridade} onChange={(e) => setF({ ...f, prioridade: e.target.value })} style={inp}>
             <option value="baixa">baixa</option><option value="normal">normal</option><option value="alta">alta</option><option value="urgente">urgente</option>
           </select>
         </label>
-        <label style={{ fontSize: 12, color: C.espM }}>prazo&nbsp;<input type="date" value={f.data_prevista} onChange={(e) => setF({ ...f, data_prevista: e.target.value })} style={inp} /></label>
+        <label style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>prazo&nbsp;<AjudaCampo chave="revenda.veiculo.os.prazo" rota="/dashboard/revenda/veiculo" /><input type="date" value={f.data_prevista} onChange={(e) => setF({ ...f, data_prevista: e.target.value })} style={inp} /></label>
       </div>
       <div style={{ display: 'flex', gap: 8, marginTop: 14, justifyContent: 'flex-end' }}>
         <button onClick={onClose} style={{ padding: '8px 14px', border: `1px solid ${C.border}`, borderRadius: 8, background: C.white, color: C.espM, cursor: 'pointer' }}>Cancelar</button>
@@ -1876,25 +2103,25 @@ function InteressadosBloco({ veiculoId, companyId, veiculoLabel, onMsg, onErro }
   return (
     <Bloco titulo={`Interessados${st.total ? ` · ${st.total}` : ''}`}>
       {st.lista.length === 0 ? (
-        <div style={{ fontSize: 12.5, color: C.espL, fontStyle: 'italic' }}>Ninguém demonstrou interesse ainda.</div>
+        <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espL, fontStyle: 'italic' }}>Ninguém demonstrou interesse ainda.</div>
       ) : (
         <div>
           {st.lista.map((i) => (
             <div key={i.oportunidade_id} style={{ borderTop: `1px solid ${C.cream}`, padding: '9px 0', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
               <div style={{ minWidth: 160 }}>
-                <div style={{ fontWeight: 700, fontSize: 13 }}>{i.cliente}</div>
-                <div style={{ fontSize: 11.5, color: C.espM }}>
+                <div style={{ fontWeight: 700, fontSize: 'var(--ps-fs-sm)' }}>{i.cliente}</div>
+                <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>
                   <span style={{ fontWeight: 700, color: C.gold }}>{ETAPA_LABEL[i.etapa] ?? i.etapa.replace('_', ' ')}</span>
                   {' · '}{i.dias_na_etapa} {i.dias_na_etapa === 1 ? 'dia' : 'dias'} na etapa
                 </div>
               </div>
-              {i.contato && <span style={{ fontSize: 12, color: C.espM, fontFamily: 'monospace' }}>{i.contato}</span>}
-              {i.contato && <a href={waLink(i.contato, `Olá! Sobre o ${veiculoLabel || 'veículo'} que você tem interesse…`)} target="_blank" rel="noreferrer" style={{ marginLeft: 'auto', fontSize: 12, fontWeight: 700, color: '#128C7E', textDecoration: 'none', border: '1px solid #128C7E', borderRadius: 7, padding: '4px 10px' }}>WhatsApp</a>}
+              {i.contato && <span style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, fontFamily: 'monospace' }}>{i.contato}</span>}
+              {i.contato && <a href={waLink(i.contato, `Olá! Sobre o ${veiculoLabel || 'veículo'} que você tem interesse…`)} target="_blank" rel="noreferrer" style={{ marginLeft: 'auto', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: '#128C7E', textDecoration: 'none', border: '1px solid #128C7E', borderRadius: 7, padding: '4px 10px' }}>WhatsApp</a>}
             </div>
           ))}
         </div>
       )}
-      <button onClick={() => setModal(true)} style={{ marginTop: 12, background: C.gold, color: '#fff', border: 'none', padding: '9px 16px', borderRadius: 8, fontWeight: 700, cursor: 'pointer', fontSize: 13 }}>+ Registrar interesse</button>
+      <button onClick={() => setModal(true)} style={{ marginTop: 12, background: C.gold, color: '#fff', border: 'none', padding: '9px 16px', borderRadius: 8, fontWeight: 700, cursor: 'pointer', fontSize: 'var(--ps-fs-sm)' }}>+ Registrar interesse</button>
       {modal && <RegistrarInteresseModal veiculoId={veiculoId} companyId={companyId} onClose={() => setModal(false)}
         onSaved={(nome, temProcura) => { setModal(false); onMsg(`CRIOU o interesse de ${nome}${temProcura ? ' · e registrou a procura sem estoque' : ''}.`); setTick((t) => t + 1) }} onErro={onErro} />}
     </Bloco>
@@ -1941,14 +2168,14 @@ function RegistrarInteresseModal({ veiculoId, companyId, onClose, onSaved, onErr
   }
   return (
     <Modal titulo="Registrar interesse" onClose={onClose}>
-      {erro && <div style={{ background: C.redBg, color: C.red, padding: '8px 12px', borderRadius: 8, fontSize: 12.5, marginBottom: 10 }}>{erro}</div>}
+      {erro && <div style={{ background: C.redBg, color: C.red, padding: '8px 12px', borderRadius: 8, fontSize: 'var(--ps-fs-xs)', marginBottom: 10 }}>{erro}</div>}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
         <input value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} placeholder="nome do cliente *" style={{ ...inp, gridColumn: '1 / -1' }} />
         <input value={f.contato} onChange={(e) => setF({ ...f, contato: e.target.value })} placeholder="telefone / WhatsApp" inputMode="tel" style={{ ...inp, gridColumn: '1 / -1' }} />
       </div>
-      <div style={{ fontSize: 11.5, color: C.espM, marginTop: 6 }}>Abre uma oportunidade no funil do CRM com este carro como interesse.</div>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, marginTop: 6 }}>Abre uma oportunidade no funil do CRM com este carro como interesse.</div>
 
-      <label style={{ fontSize: 13, color: C.esp, display: 'inline-flex', alignItems: 'center', gap: 6, margin: '14px 0 4px', fontWeight: 700 }}>
+      <label style={{ fontSize: 'var(--ps-fs-sm)', color: C.esp, display: 'inline-flex', alignItems: 'center', gap: 6, margin: '14px 0 4px', fontWeight: 700 }}>
         <input type="checkbox" checked={proc.on} onChange={(e) => setProc({ ...proc, on: e.target.checked })} /> O cliente procura algo que não está no pátio
       </label>
       {proc.on && (
@@ -1962,7 +2189,7 @@ function RegistrarInteresseModal({ veiculoId, companyId, onClose, onSaved, onErr
             <CampoMoeda value={proc.valor_ate} onChange={(v) => setProc({ ...proc, valor_ate: v })} placeholder="até R$" style={inp} />
             <input value={proc.cambio} onChange={(e) => setProc({ ...proc, cambio: e.target.value })} placeholder="câmbio (opcional)" style={inp} />
           </div>
-          <div style={{ fontSize: 11, color: C.espM, marginTop: 6 }}>Vira demanda em &quot;O que comprar&quot; — a procura que a loja não atendeu.</div>
+          <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, marginTop: 6 }}>Vira demanda em &quot;O que comprar&quot; — a procura que a loja não atendeu.</div>
         </div>
       )}
 
@@ -2003,33 +2230,33 @@ function CompletudeFiscalBloco({ veiculoId, refreshKey }: { veiculoId: string; r
   if (cf.apto_nota) {
     return (
       <div style={{ background: C.greenBg, border: `1px solid ${C.green}55`, borderLeft: `4px solid ${C.green}`, borderRadius: 12, padding: 14, marginBottom: 14 }}>
-        <div style={{ fontSize: 14, fontWeight: 700, color: C.green }}>✅ Pronto para emitir nota</div>
-        <div style={{ fontSize: 12, color: C.espM, marginTop: 2 }}>Os {total} campos fiscais estão preenchidos.</div>
-        {outros.length > 0 && <div style={{ fontSize: 11.5, color: C.espL, marginTop: 6 }}>Fora da nota, mas em branco: {outros.join(' · ')}</div>}
+        <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: C.green }}>✅ Pronto para emitir nota</div>
+        <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, marginTop: 2 }}>Os {total} campos fiscais estão preenchidos.</div>
+        {outros.length > 0 && <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espL, marginTop: 6 }}>Fora da nota, mas em branco: {outros.join(' · ')}</div>}
       </div>
     )
   }
   return (
     <div style={{ background: C.amberBg, border: `1px solid ${C.amber}55`, borderLeft: `4px solid ${C.amber}`, borderRadius: 12, padding: 14, marginBottom: 14 }}>
-      <div style={{ fontSize: 13, fontWeight: 700, color: '#8A4B08', textTransform: 'uppercase', letterSpacing: 0.4 }}>Pronto para emitir nota</div>
+      <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: '#8A4B08', textTransform: 'uppercase', letterSpacing: 0.4 }}>Pronto para emitir nota</div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 8 }}>
         <div style={{ flex: 1, height: 8, background: '#EFDFC5', borderRadius: 999, overflow: 'hidden' }}>
           <div style={{ width: `${total ? (preenchidos / total * 100) : 0}%`, height: '100%', background: C.amber }} />
         </div>
-        <span style={{ fontSize: 12.5, fontWeight: 700, color: '#8A4B08', whiteSpace: 'nowrap' }}>{preenchidos} de {total} campos</span>
+        <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: '#8A4B08', whiteSpace: 'nowrap' }}>{preenchidos} de {total} campos</span>
       </div>
-      <div style={{ marginTop: 10, fontSize: 12.5, color: '#8A4B08' }}>
+      <div style={{ marginTop: 10, fontSize: 'var(--ps-fs-xs)', color: '#8A4B08' }}>
         Faltam:
         <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', marginLeft: 6 }}>
           {(cf.faltantes ?? []).map((f) => (
             <button key={f} onClick={() => irCampo(f)} disabled={!CAMPO_ID_FISCAL[f]}
-              style={{ background: C.white, border: `1px solid ${C.amber}`, color: '#8A4B08', borderRadius: 999, padding: '3px 10px', fontSize: 12, fontWeight: 700, cursor: CAMPO_ID_FISCAL[f] ? 'pointer' : 'default' }}>
+              style={{ background: C.white, border: `1px solid ${C.amber}`, color: '#8A4B08', borderRadius: 999, padding: '3px 10px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, cursor: CAMPO_ID_FISCAL[f] ? 'pointer' : 'default' }}>
               {f}{CAMPO_ID_FISCAL[f] ? ' ↧' : ''}
             </button>
           ))}
         </span>
       </div>
-      {outros.length > 0 && <div style={{ fontSize: 11.5, color: C.espL, marginTop: 8, borderTop: `1px solid ${C.amber}33`, paddingTop: 6 }}>Fora da nota, mas em branco: {outros.join(' · ')}</div>}
+      {outros.length > 0 && <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espL, marginTop: 8, borderTop: `1px solid ${C.amber}33`, paddingTop: 6 }}>Fora da nota, mas em branco: {outros.join(' · ')}</div>}
     </div>
   )
 }
@@ -2039,7 +2266,7 @@ function CompletudeFiscalBloco({ veiculoId, refreshKey }: { veiculoId: string; r
 // abaixo da meta sinaliza aprovação — sinal visual; a alçada formal ainda não existe (fora do escopo).
 function LinhaComp({ label, valor, sinal = '', destaque }: { label: string; valor: number | null; sinal?: '' | '−' | '+'; destaque?: boolean }) {
   return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, padding: '3px 0', color: destaque ? C.esp : C.espM }}>
+    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--ps-fs-sm)', padding: '3px 0', color: destaque ? C.esp : C.espM }}>
       <span>{label}</span>
       <span style={{ fontFamily: 'monospace', fontWeight: destaque ? 700 : 400 }}>{sinal}{brl(valor ?? 0)}</span>
     </div>
@@ -2051,9 +2278,9 @@ function ComposicaoBloco({ comp, margemAlvo }: { comp: Composicao; margemAlvo: n
   const u = comp.usado_recebido
   return (
     <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 12, padding: 14, marginBottom: 14 }}>
-      <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 8 }}>Composição real do negócio</div>
+      <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, marginBottom: 8 }}>Composição real do negócio</div>
       {badge && (
-        <div style={{ background: C.amberBg, border: `1px solid ${C.amber}55`, borderLeft: `4px solid ${C.amber}`, borderRadius: 8, padding: '7px 10px', marginBottom: 10, fontSize: 12, color: '#8A4B08' }}>⚠️ {badge}</div>
+        <div style={{ background: C.amberBg, border: `1px solid ${C.amber}55`, borderLeft: `4px solid ${C.amber}`, borderRadius: 8, padding: '7px 10px', marginBottom: 10, fontSize: 'var(--ps-fs-xs)', color: '#8A4B08' }}>⚠️ {badge}</div>
       )}
       <div style={{ borderBottom: `1px solid ${C.cream}`, paddingBottom: 6, marginBottom: 8 }}>
         <LinhaComp label="Venda" valor={comp.valor_venda} destaque />
@@ -2064,34 +2291,34 @@ function ComposicaoBloco({ comp, margemAlvo }: { comp: Composicao; margemAlvo: n
       </div>
       <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'baseline' }}>
         <div>
-          <div style={{ fontSize: 10.5, textTransform: 'uppercase', letterSpacing: 0.4, color: C.espM }}>Margem aparente</div>
-          <div style={{ fontSize: 17, fontWeight: 700, color: C.espM }}>{comp.margem_aparente_pct != null ? `${comp.margem_aparente_pct}%` : brl(comp.margem_aparente)}</div>
+          <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.4, color: C.espM }}>Margem aparente</div>
+          <div style={{ fontSize: 'var(--ps-fs-base)', fontWeight: 700, color: C.espM }}>{comp.margem_aparente_pct != null ? `${comp.margem_aparente_pct}%` : brl(comp.margem_aparente)}</div>
         </div>
         <div>
-          <div style={{ fontSize: 10.5, textTransform: 'uppercase', letterSpacing: 0.4, color: C.gold }}>Margem real ← a verdadeira</div>
-          <div style={{ fontSize: 20, fontWeight: 700, color: abaixoMeta ? C.red : C.green }}>{comp.margem_real_pct != null ? `${comp.margem_real_pct}%` : brl(comp.margem_real)} <span style={{ fontSize: 12, fontWeight: 400, color: C.espM }}>{brl(comp.margem_real)}</span></div>
+          <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.4, color: C.gold }}>Margem real ← a verdadeira</div>
+          <div style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, color: abaixoMeta ? C.red : C.green }}>{comp.margem_real_pct != null ? `${comp.margem_real_pct}%` : brl(comp.margem_real)} <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 400, color: C.espM }}>{brl(comp.margem_real)}</span></div>
         </div>
       </div>
-      <div style={{ fontSize: 11.5, color: C.espL, marginTop: 8 }}>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espL, marginTop: 8 }}>
         {comp.dias_em_estoque != null && <span>{comp.dias_em_estoque} dia(s) em estoque</span>}
         {!comp.tem_nota && <span style={{ color: C.amber }}> · ⚠️ sem nota fiscal</span>}
       </div>
       {u && (
         <div style={{ background: '#FBF7EF', border: `1px solid ${C.border}`, borderRadius: 10, padding: 10, marginTop: 10 }}>
-          <div style={{ fontSize: 12, fontWeight: 700, color: C.esp }}>Usado recebido{u.placa ? ` — ${u.placa}` : ''}{u.modelo ? ` · ${u.marca ?? ''} ${u.modelo}` : ''}</div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginTop: 4 }}>
+          <div style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: C.esp }}>Usado recebido{u.placa ? ` — ${u.placa}` : ''}{u.modelo ? ` · ${u.marca ?? ''} ${u.modelo}` : ''}</div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--ps-fs-sm)', marginTop: 4 }}>
             <span style={{ color: C.espM }}>Entrou no estoque por</span>
             <span style={{ fontFamily: 'monospace', fontWeight: 700 }}>{u.entrou_no_estoque_por != null ? brl(u.entrou_no_estoque_por) : 'avaliação não informada'}</span>
           </div>
           {comp.sobrepreco_troca != null && comp.sobrepreco_troca > 0 && (
-            <div style={{ fontSize: 11.5, color: '#8A4B08', marginTop: 6, lineHeight: 1.5 }}>
+            <div style={{ fontSize: 'var(--ps-fs-xs)', color: '#8A4B08', marginTop: 6, lineHeight: 1.5 }}>
               Você deu {brl(comp.sobrepreco_troca)} a mais no usado para fechar. Isso é desconto, não avaliação. O usado entra no estoque pelo valor de avaliação — o que ele realmente vale.
             </div>
           )}
         </div>
       )}
       {abaixoMeta && (
-        <div style={{ background: C.redBg, border: `1px solid ${C.red}44`, borderRadius: 8, padding: '7px 10px', marginTop: 10, fontSize: 12, color: C.red }}>
+        <div style={{ background: C.redBg, border: `1px solid ${C.red}44`, borderRadius: 8, padding: '7px 10px', marginTop: 10, fontSize: 'var(--ps-fs-xs)', color: C.red }}>
           Margem real ({comp.margem_real_pct}%) abaixo da meta ({margemAlvo}%). Este negócio precisa de aprovação.
         </div>
       )}
@@ -2108,7 +2335,7 @@ const simNao = (b: boolean | null | undefined) => (b == null ? '' : b ? 'sim' : 
 const pareceAno = (m: string) => /^(19|20)\d{2}$/.test(m.trim())
 function SimNao({ id, rotulo, valor, onC, ajuda }: { id: string; rotulo: string; valor: string; onC: (v: string) => void; ajuda: string }) {
   return (
-    <label htmlFor={id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, color: C.espM }}>
+    <label htmlFor={id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs)', color: C.espM }}>
       {rotulo}
       <select id={id} value={valor} onChange={(e) => onC(e.target.value)} style={{ ...inp, width: 72 }}>
         <option value="">—</option><option value="sim">sim</option><option value="nao">não</option>
@@ -2121,13 +2348,13 @@ function SimNao({ id, rotulo, valor, onC, ajuda }: { id: string; rotulo: string;
 function CampoRot({ id, rotulo, dica, aviso, ajuda, children }: { id: string; rotulo: string; dica?: string; aviso?: string | null; ajuda: string; children: React.ReactNode }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 3, maxWidth: 230 }}>
-      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5, fontWeight: 700, color: C.espM }}>
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: C.espM }}>
         <label htmlFor={id}>{rotulo}</label>
         <AjudaCampo chave={ajuda} rota="/dashboard/revenda/veiculo" />
       </span>
       {children}
-      {dica && <span style={{ fontSize: 11, color: C.espL }}>{dica}</span>}
-      {aviso && <span style={{ fontSize: 11.5, color: '#8A4B08', background: C.amberBg, borderRadius: 6, padding: '3px 7px' }}>Atenção: {aviso}</span>}
+      {dica && <span style={{ fontSize: 'var(--ps-fs-xs)', color: C.espL }}>{dica}</span>}
+      {aviso && <span style={{ fontSize: 'var(--ps-fs-xs)', color: '#8A4B08', background: C.amberBg, borderRadius: 6, padding: '3px 7px' }}>Atenção: {aviso}</span>}
     </div>
   )
 }
@@ -2320,15 +2547,15 @@ function DadosVeiculo({ v, faltantes, sugestaoAno, onSaved, onErro }: { v: Veic;
   return (
     <div>
       {(faltantes?.length ?? 0) > 0 && (
-        <div style={{ background: C.cream, border: `1px solid ${C.gold}44`, borderLeft: `4px solid ${C.gold}`, borderRadius: 10, padding: '10px 12px', marginBottom: 12, fontSize: 12.5, color: C.esp, lineHeight: 1.5 }}>
+        <div style={{ background: C.cream, border: `1px solid ${C.gold}44`, borderLeft: `4px solid ${C.gold}`, borderRadius: 10, padding: '10px 12px', marginBottom: 12, fontSize: 'var(--ps-fs-xs)', color: C.esp, lineHeight: 1.5 }}>
           🚙 <b>Faltam dados do veículo:</b> {faltantes!.join(', ')}. <span style={{ color: C.espM }}>Necessário para veículo novo; para usado, a confirmar com o contador (item 6.1). Preencha abaixo.</span>
         </div>
       )}
       {anoSugerido && (
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, background: C.amberBg, borderRadius: 8, padding: '5px 10px', marginBottom: 10, fontSize: 12, color: '#8A4B08' }}>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, background: C.amberBg, borderRadius: 8, padding: '5px 10px', marginBottom: 10, fontSize: 'var(--ps-fs-xs)', color: '#8A4B08' }}>
           💡 sugestão pelo chassi: ano <b>{sugestaoAno}</b>
           <button onClick={() => setF({ ...f, ano_modelo: f.ano_modelo || String(sugestaoAno), ano_fabricacao: f.ano_fabricacao || String(sugestaoAno) })}
-            style={{ border: `1px solid ${C.amber}`, background: C.white, color: C.amber, borderRadius: 6, padding: '2px 8px', cursor: 'pointer', fontSize: 11, fontWeight: 700 }}>usar</button>
+            style={{ border: `1px solid ${C.amber}`, background: C.white, color: C.amber, borderRadius: 6, padding: '2px 8px', cursor: 'pointer', fontSize: 'var(--ps-fs-xs)', fontWeight: 700 }}>usar</button>
           <span style={{ color: C.espL }}>(você confirma — não grava sozinho)</span>
         </div>
       )}
@@ -2358,7 +2585,7 @@ function DadosVeiculo({ v, faltantes, sugestaoAno, onSaved, onErro }: { v: Veic;
         </CampoRot>
       </div>
       {pareceAno(f.modelo) && (
-        <div style={{ background: C.amberBg, color: '#8A4B08', padding: '6px 10px', borderRadius: 7, fontSize: 12, marginTop: 6, display: 'inline-block' }}>
+        <div style={{ background: C.amberBg, color: '#8A4B08', padding: '6px 10px', borderRadius: 7, fontSize: 'var(--ps-fs-xs)', marginTop: 6, display: 'inline-block' }}>
           O modelo está como <b>{f.modelo}</b>, que parece o ano. Escreva o nome do modelo (ex.: Onix, L200, CB 500) e o ano nos campos de ano.
         </div>
       )}
@@ -2367,7 +2594,7 @@ function DadosVeiculo({ v, faltantes, sugestaoAno, onSaved, onErro }: { v: Veic;
         style={{ ...inp, width: '100%', marginTop: 8, resize: 'vertical', fontFamily: 'inherit', boxSizing: 'border-box' }} />
       {/* item 2c-c: Fiscal do veículo — FIPE (comissão/frescor) e NCM (nota; 8 dígitos) */}
       <div style={{ borderTop: `1px solid ${C.cream}`, marginTop: 10, paddingTop: 10 }}>
-        <div style={{ fontSize: 12, fontWeight: 700, color: C.esp, marginBottom: 6 }}>Fiscal do veículo <span style={{ fontWeight: 400, color: C.espL }}>· FIPE, NCM, potência e cilindradas (dados da nota)</span></div>
+        <div style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: C.esp, marginBottom: 6 }}>Fiscal do veículo <span style={{ fontWeight: 400, color: C.espL }}>· FIPE, NCM, potência e cilindradas (dados da nota)</span></div>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
           {F('potencia_cv', 'potência (cv)', 110)}{F('cilindradas', f.tipo === 'moto' ? 'cilindradas (moto: define o NCM)' : 'cilindradas', f.tipo === 'moto' ? 210 : 110, { dica: 'Em cc, ex.: 1800. Define o NCM sugerido', aviso: avisoCil })}
           <CampoRot id="campo-valor_fipe" ajuda="revenda.veiculo.valor_fipe" rotulo="Valor FIPE (R$)" dica="Tabela FIPE, ex.: 72.956,00">
@@ -2377,11 +2604,11 @@ function DadosVeiculo({ v, faltantes, sugestaoAno, onSaved, onErro }: { v: Veic;
             <input id="campo-ncm" value={f.ncm} onChange={(e) => setF({ ...f, ncm: e.target.value })} inputMode="numeric" placeholder="NCM (8 dígitos)" style={{ ...inp, width: 130, fontFamily: 'monospace', ...estiloBordaInput(campo === 'ncm' ? 'x' : null) }} />
           </CampoRot>
           {F('lugares', 'lugares', 80)}
-          <button type="button" onClick={() => void sugerirNcm()} title={f.tipo ? `sugere pelo tipo: ${f.tipo}` : 'defina o tipo acima para uma sugestão melhor'} style={{ border: `1px solid ${C.gold}`, background: C.white, color: C.gold, borderRadius: 8, padding: '7px 12px', cursor: 'pointer', fontSize: 12.5, fontWeight: 700 }}>sugerir NCM</button>
+          <button type="button" onClick={() => void sugerirNcm()} title={f.tipo ? `sugere pelo tipo: ${f.tipo}` : 'defina o tipo acima para uma sugestão melhor'} style={{ border: `1px solid ${C.gold}`, background: C.white, color: C.gold, borderRadius: 8, padding: '7px 12px', cursor: 'pointer', fontSize: 'var(--ps-fs-xs)', fontWeight: 700 }}>sugerir NCM</button>
         </div>
-        {ncmMsg && <div style={{ fontSize: 11.5, color: C.espM, marginTop: 6 }}>{ncmMsg}</div>}
+        {ncmMsg && <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, marginTop: 6 }}>{ncmMsg}</div>}
         {ncmPend && (
-          <div style={{ marginTop: 6, background: C.amberBg, color: '#8A4B08', borderRadius: 8, padding: '8px 10px', fontSize: 12.5 }}>
+          <div style={{ marginTop: 6, background: C.amberBg, color: '#8A4B08', borderRadius: 8, padding: '8px 10px', fontSize: 'var(--ps-fs-xs)' }}>
             Já existe NCM preenchido (<b>{f.ncm}</b>). Deseja substituir por <b>{ncmPend}</b>?{' '}
             <button type="button" onClick={() => { setF((p) => ({ ...p, ncm: ncmPend })); setNcmPend(null); setNcmMsg(`NCM substituído por ${ncmPend} — falta salvar.`) }} style={{ border: `1px solid ${C.gold}`, background: C.white, color: C.gold, borderRadius: 6, padding: '2px 10px', cursor: 'pointer', fontWeight: 700 }}>Substituir</button>{' '}
             <button type="button" onClick={() => { setNcmPend(null); setNcmMsg('NCM mantido.') }} style={{ border: `1px solid ${C.espL}`, background: C.white, color: C.espM, borderRadius: 6, padding: '2px 10px', cursor: 'pointer' }}>Manter o atual</button>
@@ -2392,7 +2619,7 @@ function DadosVeiculo({ v, faltantes, sugestaoAno, onSaved, onErro }: { v: Veic;
           cobre o grupo (RD-95, via o <label> que contém o AjudaCampo). Não aparece em consignação (seção própria). */}
       {ORIGENS_ENTRADA_REM.has(vc.origem ?? '') && (
       <div style={{ borderTop: `1px solid ${C.cream}`, marginTop: 10, paddingTop: 10 }}>
-        <div style={{ fontSize: 12, fontWeight: 700, color: C.esp, marginBottom: 6 }}>
+        <div style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: C.esp, marginBottom: 6 }}>
           {vc.origem === 'compra_pj' ? 'Fornecedor (pessoa jurídica)' : vc.origem === 'troca' ? 'Quem entregou o veículo na troca' : 'Vendedor (pessoa física)'}
           <span style={{ fontWeight: 400, color: C.espL }}> · remetente da NF-e de entrada</span>
         </div>
@@ -2405,14 +2632,14 @@ function DadosVeiculo({ v, faltantes, sugestaoAno, onSaved, onErro }: { v: Veic;
         <div style={{ marginTop: 8 }}>
           <button type="button" disabled={remBusy} onClick={() => void salvarRemetente()} style={{ padding: '8px 16px', border: 'none', borderRadius: 8, background: remBusy ? C.espL : C.gold, color: C.white, fontWeight: 700, cursor: remBusy ? 'not-allowed' : 'pointer' }}>{remBusy ? 'Salvando…' : 'Salvar remetente'}</button>
         </div>
-        {remMsg && <div style={{ fontSize: 12, marginTop: 6, color: remMsg.ok ? C.espM : C.red }}>{remMsg.t}</div>}
+        {remMsg && <div style={{ fontSize: 'var(--ps-fs-xs)', marginTop: 6, color: remMsg.ok ? C.espM : C.red }}>{remMsg.t}</div>}
       </div>
       )}
       {/* Chamado #34: consignação — dono do veículo e valor combinado (sempre visível: o checkbox marca o flag) */}
       <div style={{ borderTop: `1px solid ${C.cream}`, marginTop: 10, paddingTop: 10 }}>
-        <div style={{ fontSize: 12, fontWeight: 700, color: C.esp, marginBottom: 6 }}>Consignação <span style={{ fontWeight: 400, color: C.espL }}>· veículo de terceiro deixado para venda</span></div>
+        <div style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: C.esp, marginBottom: 6 }}>Consignação <span style={{ fontWeight: 400, color: C.espL }}>· veículo de terceiro deixado para venda</span></div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: C.esp }}>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 'var(--ps-fs-sm)', color: C.esp }}>
             <input id="campo-consignado" type="checkbox" checked={cons.consignado} onChange={(e) => setCons({ ...cons, consignado: e.target.checked })} />
             Veículo consignado <AjudaCampo chave="revenda.veiculo.consignado" rota="/dashboard/revenda/veiculo" />
           </label>
@@ -2433,15 +2660,15 @@ function DadosVeiculo({ v, faltantes, sugestaoAno, onSaved, onErro }: { v: Veic;
           </>)}
           <button type="button" disabled={consBusy} onClick={() => void salvarConsignacao()} style={{ padding: '8px 16px', border: 'none', borderRadius: 8, background: consBusy ? C.espL : C.gold, color: C.white, fontWeight: 700, cursor: consBusy ? 'not-allowed' : 'pointer' }}>{consBusy ? 'Salvando…' : 'Salvar consignação'}</button>
         </div>
-        {consMsg && <div style={{ fontSize: 12, marginTop: 6, color: consMsg.ok ? C.espM : C.red }}>{consMsg.t}</div>}
+        {consMsg && <div style={{ fontSize: 'var(--ps-fs-xs)', marginTop: 6, color: consMsg.ok ? C.espM : C.red }}>{consMsg.t}</div>}
       </div>
       {/* #5662: um único Salvar no fim do card — grava dados do veículo e campos fiscais */}
       <div style={{ borderTop: `1px solid ${C.cream}`, marginTop: 10, paddingTop: 10, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
         <button disabled={busy} onClick={() => void salvar()} style={{ padding: '8px 16px', border: 'none', borderRadius: 8, background: busy ? C.espL : C.gold, color: C.white, fontWeight: 700, cursor: busy ? 'wait' : 'pointer' }}>{busy ? 'Salvando…' : 'Salvar dados do veículo'}</button>
-        {sujo && <span style={{ fontSize: 12, color: '#8A4B08' }}>Há alterações não salvas.</span>}
-        {erroLocal && <div style={{ background: C.redBg, color: C.red, padding: '6px 10px', borderRadius: 7, fontSize: 12 }}>{erroLocal}</div>}
+        {sujo && <span style={{ fontSize: 'var(--ps-fs-xs)', color: '#8A4B08' }}>Há alterações não salvas.</span>}
+        {erroLocal && <div style={{ background: C.redBg, color: C.red, padding: '6px 10px', borderRadius: 7, fontSize: 'var(--ps-fs-xs)' }}>{erroLocal}</div>}
       </div>
-      <div style={{ fontSize: 11, color: C.espL, marginTop: 6 }}>Campos vazios não apagam o que já existe — só completam. Manual e chave reserva: &ldquo;—&rdquo; é não informado. Combustível, potência, cilindradas e ano podem vir do catálogo de modelos (tela Completar). O NCM sugerido vem da tabela TIPI por faixa (item 2c) — confirme com o seu contador.</div>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espL, marginTop: 6 }}>Campos vazios não apagam o que já existe — só completam. Manual e chave reserva: &ldquo;—&rdquo; é não informado. Combustível, potência, cilindradas e ano podem vir do catálogo de modelos (tela Completar). O NCM sugerido vem da tabela TIPI por faixa (item 2c) — confirme com o seu contador.</div>
     </div>
   )
 }
@@ -2599,28 +2826,28 @@ function FotosVeiculo({ veiculoId, companyId, onErro, onMsg }: { veiculoId: stri
 
   return (
     <div>
-      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '9px 14px', border: `1px dashed ${C.gold}`, borderRadius: 8, background: C.white, color: C.gold, fontWeight: 700, cursor: busy ? 'wait' : 'pointer', fontSize: 13 }}>
+      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '9px 14px', border: `1px dashed ${C.gold}`, borderRadius: 8, background: C.white, color: C.gold, fontWeight: 700, cursor: busy ? 'wait' : 'pointer', fontSize: 'var(--ps-fs-sm)' }}>
         {busy ? 'Enviando…' : '📷 Adicionar fotos'}
         <input type="file" accept="image/*" capture="environment" multiple disabled={busy} onChange={(e) => { const arr = Array.from(e.target.files ?? []); e.currentTarget.value = ''; void subir(arr) }} style={{ display: 'none' }} />
       </label>
-      <div style={{ fontSize: 11, color: C.espM, marginTop: 6 }}>Tire pelo celular no pátio. Arraste (⠿) para ordenar — a 1ª some no anúncio; a ⭐ principal aparece no cartão do Pátio.{marcaAtiva ? ' A marca d’água da loja aparece na prévia.' : ''}</div>
-      {aviso && <div style={{ background: aviso.ok ? C.greenBg : C.redBg, color: aviso.ok ? C.green : C.red, padding: '6px 10px', borderRadius: 7, fontSize: 12, marginTop: 6, display: 'inline-block' }}>{aviso.texto}</div>}
+      <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, marginTop: 6 }}>Tire pelo celular no pátio. Arraste (⠿) para ordenar — a 1ª some no anúncio; a ⭐ principal aparece no cartão do Pátio.{marcaAtiva ? ' A marca d’água da loja aparece na prévia.' : ''}</div>
+      {aviso && <div style={{ background: aviso.ok ? C.greenBg : C.redBg, color: aviso.ok ? C.green : C.red, padding: '6px 10px', borderRadius: 7, fontSize: 'var(--ps-fs-xs)', marginTop: 6, display: 'inline-block' }}>{aviso.texto}</div>}
       {fotos.length === 0 ? (
         fotosVist.length > 0 ? (
           <div style={{ marginTop: 12 }}>
-            <div style={{ fontSize: 11.5, color: C.espM, marginBottom: 6 }}>Ainda não há fotos na galeria. Mostrando as <b>{fotosVist.length} foto(s) da vistoria</b> deste veículo — clique para abrir/baixar. Para usá-las no anúncio ou no cartão do Pátio, reenvie em “Adicionar fotos”.</div>
+            <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, marginBottom: 6 }}>Ainda não há fotos na galeria. Mostrando as <b>{fotosVist.length} foto(s) da vistoria</b> deste veículo — clique para abrir/baixar. Para usá-las no anúncio ou no cartão do Pátio, reenvie em “Adicionar fotos”.</div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 10 }}>
               {fotosVist.map((fv) => (
                 <a key={fv.path} href={fv.url} target="_blank" rel="noreferrer" download onClick={(e) => { e.preventDefault(); void baixarFoto(fv.url, fv.path) }} style={{ display: 'block', border: `1px solid ${C.border}`, borderRadius: 10, overflow: 'hidden', background: C.cream, textDecoration: 'none' }}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={fv.url} alt={fv.legenda ?? 'Foto da vistoria'} style={{ width: '100%', height: 120, objectFit: 'cover', display: 'block' }} />
-                  {fv.legenda ? <div style={{ fontSize: 10.5, color: C.espM, padding: '4px 6px' }}>{fv.legenda}</div> : null}
+                  {fv.legenda ? <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, padding: '4px 6px' }}>{fv.legenda}</div> : null}
                 </a>
               ))}
             </div>
           </div>
         ) : (
-          <div style={{ fontSize: 12, color: C.espL, fontStyle: 'italic', marginTop: 10 }}>Sem fotos ainda. Frente, lateral, interior, motor.</div>
+          <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espL, fontStyle: 'italic', marginTop: 10 }}>Sem fotos ainda. Frente, lateral, interior, motor.</div>
         )
       ) : (
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={aoArrastar}>
@@ -2650,17 +2877,17 @@ function FotoCard({ f, url, logoUrl, onPrincipal, onRemover }: { f: Foto; url: s
     <div ref={sortable.setNodeRef} style={style}>
       <div style={{ height: 110, display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        {url ? <img src={url} alt="foto do veículo" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <span style={{ fontSize: 11, color: C.espL }}>carregando…</span>}
+        {url ? <img src={url} alt="foto do veículo" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <span style={{ fontSize: 'var(--ps-fs-xs)', color: C.espL }}>carregando…</span>}
         {url && logoUrl && (
           /* eslint-disable-next-line @next/next/no-img-element */
           <img src={logoUrl} alt="marca d'água" style={{ position: 'absolute', right: 6, bottom: 6, maxWidth: '42%', maxHeight: 34, opacity: 0.72, pointerEvents: 'none', filter: 'drop-shadow(0 1px 2px rgba(0,0,0,.5))' }} />
         )}
       </div>
-      {f.principal && <span style={{ position: 'absolute', top: 6, left: 6, fontSize: 10, fontWeight: 700, padding: '2px 6px', borderRadius: 6, background: C.gold, color: C.white }}>⭐ principal</span>}
+      {f.principal && <span style={{ position: 'absolute', top: 6, left: 6, fontSize: 'var(--ps-fs-xs)', fontWeight: 700, padding: '2px 6px', borderRadius: 6, background: C.gold, color: C.white }}>⭐ principal</span>}
       <div style={{ display: 'flex', alignItems: 'center', gap: 4, padding: 6, background: C.white }}>
-        <span {...sortable.attributes} {...sortable.listeners} title="arrastar para ordenar" style={{ cursor: 'grab', color: C.espL, fontSize: 15, touchAction: 'none', userSelect: 'none' }}>⠿</span>
-        {!f.principal && <button onClick={onPrincipal} title="tornar principal" style={{ border: 'none', background: 'none', cursor: 'pointer', fontSize: 14 }}>☆</button>}
-        <button onClick={onRemover} title="remover" style={{ marginLeft: 'auto', border: 'none', background: 'none', cursor: 'pointer', color: C.red, fontSize: 13 }}>🗑</button>
+        <span {...sortable.attributes} {...sortable.listeners} title="arrastar para ordenar" style={{ cursor: 'grab', color: C.espL, fontSize: 'var(--ps-fs-sm)', touchAction: 'none', userSelect: 'none' }}>⠿</span>
+        {!f.principal && <button onClick={onPrincipal} title="tornar principal" style={{ border: 'none', background: 'none', cursor: 'pointer', fontSize: 'var(--ps-fs-sm)' }}>☆</button>}
+        <button onClick={onRemover} title="remover" style={{ marginLeft: 'auto', border: 'none', background: 'none', cursor: 'pointer', color: C.red, fontSize: 'var(--ps-fs-sm)' }}>🗑</button>
       </div>
     </div>
   )
@@ -2723,25 +2950,25 @@ function AnuncioVeiculo({ v, onErro, onMsg, onSaved }: { v: Veic; onErro: (m: st
   return (
     <div>
       {prepAberta && (
-        <div style={{ background: C.amberBg, border: `1px solid ${C.amber}`, color: '#8A4B08', borderRadius: 8, padding: '8px 12px', fontSize: 12.5, marginBottom: 10, fontWeight: 600, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <div style={{ background: C.amberBg, border: `1px solid ${C.amber}`, color: '#8A4B08', borderRadius: 8, padding: '8px 12px', fontSize: 'var(--ps-fs-xs)', marginBottom: 10, fontWeight: 600, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <span>🔒 OS de preparação <b>aberta</b> trava o anúncio — conclua a preparação para poder salvar/publicar.</span>
           <a href="/dashboard/revenda/preparacao" style={{ color: C.gold, textDecoration: 'none', fontWeight: 700 }}>ver preparação →</a>
         </div>
       )}
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 }}>
-        <button onClick={gerar} disabled={busy} style={{ border: `1px solid ${C.gold}`, background: C.white, color: C.gold, borderRadius: 8, padding: '7px 13px', fontWeight: 700, cursor: busy ? 'wait' : 'pointer', fontSize: 12.5 }}>✨ Gerar texto da ficha</button>
-        <span style={{ fontSize: 12.5, color: C.espM }}>Preço anunciado: <b style={{ color: C.esp }}>{v.preco_venda != null ? brl(Number(v.preco_venda)) : 'não precificado'}</b></span>
+        <button onClick={gerar} disabled={busy} style={{ border: `1px solid ${C.gold}`, background: C.white, color: C.gold, borderRadius: 8, padding: '7px 13px', fontWeight: 700, cursor: busy ? 'wait' : 'pointer', fontSize: 'var(--ps-fs-xs)' }}>✨ Gerar texto da ficha</button>
+        <span style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>Preço anunciado: <b style={{ color: C.esp }}>{v.preco_venda != null ? brl(Number(v.preco_venda)) : 'não precificado'}</b></span>
       </div>
       <textarea value={texto} onChange={(e) => setTexto(e.target.value)} rows={7} placeholder="Gere a partir da ficha e edite o texto do anúncio…"
-        style={{ width: '100%', boxSizing: 'border-box', padding: 10, fontSize: 13.5, border: `1px solid ${C.border}`, borderRadius: 8, color: C.esp, background: C.white, resize: 'vertical' }} />
+        style={{ width: '100%', boxSizing: 'border-box', padding: 10, fontSize: 'var(--ps-fs-sm)', border: `1px solid ${C.border}`, borderRadius: 8, color: C.esp, background: C.white, resize: 'vertical' }} />
       <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
         <button onClick={() => void salvar()} disabled={busy || prepAberta} title={prepAberta ? 'Conclua a preparação antes de publicar' : undefined}
-          style={{ border: 'none', borderRadius: 10, background: (busy || prepAberta) ? C.espL : C.gold, color: C.white, padding: '9px 18px', fontWeight: 700, cursor: (busy || prepAberta) ? 'not-allowed' : 'pointer', fontSize: 14 }}>
+          style={{ border: 'none', borderRadius: 10, background: (busy || prepAberta) ? C.espL : C.gold, color: C.white, padding: '9px 18px', fontWeight: 700, cursor: (busy || prepAberta) ? 'not-allowed' : 'pointer', fontSize: 'var(--ps-fs-sm)' }}>
           {busy ? '…' : 'Salvar anúncio'}
         </button>
-        <button onClick={() => void baixarFeed()} disabled={busy} style={{ border: `1px solid ${C.border}`, background: C.white, color: C.esp, borderRadius: 10, padding: '9px 16px', fontWeight: 700, cursor: busy ? 'wait' : 'pointer', fontSize: 13 }}>⬇ Baixar feed (CSV) dos disponíveis</button>
+        <button onClick={() => void baixarFeed()} disabled={busy} style={{ border: `1px solid ${C.border}`, background: C.white, color: C.esp, borderRadius: 10, padding: '9px 16px', fontWeight: 700, cursor: busy ? 'wait' : 'pointer', fontSize: 'var(--ps-fs-sm)' }}>⬇ Baixar feed (CSV) dos disponíveis</button>
       </div>
-      <div style={{ fontSize: 11, color: C.espL, marginTop: 6 }}>O feed traz os veículos <b>disponíveis</b> da loja (modelo, ano, km, preço, texto e fotos) para subir no portal. Integração direta com portal específico só com sua decisão.</div>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espL, marginTop: 6 }}>O feed traz os veículos <b>disponíveis</b> da loja (modelo, ano, km, preço, texto e fotos) para subir no portal. Integração direta com portal específico só com sua decisão.</div>
     </div>
   )
 }
@@ -2806,18 +3033,18 @@ function CrlvVeiculo({ veiculoId, companyId, crlvPath, onErro, onMsg, onChange }
   return (
     <div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '9px 14px', border: `1px dashed ${C.gold}`, borderRadius: 8, background: C.white, color: C.gold, fontWeight: 700, cursor: busy ? 'wait' : 'pointer', fontSize: 13 }}>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '9px 14px', border: `1px dashed ${C.gold}`, borderRadius: 8, background: C.white, color: C.gold, fontWeight: 700, cursor: busy ? 'wait' : 'pointer', fontSize: 'var(--ps-fs-sm)' }}>
           {busy ? 'Enviando…' : (crlvPath ? '📄 Trocar CRLV' : '📄 Anexar CRLV')}
           <input type="file" accept="application/pdf,image/*" disabled={busy} onChange={(e) => { const arr = Array.from(e.target.files ?? []); e.currentTarget.value = ''; void enviar(arr) }} style={{ display: 'none' }} />
         </label>
-        {crlvPath && url && <a href={url} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12.5, color: C.gold, fontWeight: 700, textDecoration: 'underline' }}>abrir em nova aba</a>}
-        {crlvPath && <button onClick={() => void remover()} disabled={busy} style={{ border: 'none', background: 'none', color: C.red, cursor: busy ? 'wait' : 'pointer', fontSize: 12.5 }}>remover</button>}
+        {crlvPath && url && <a href={url} target="_blank" rel="noopener noreferrer" style={{ fontSize: 'var(--ps-fs-xs)', color: C.gold, fontWeight: 700, textDecoration: 'underline' }}>abrir em nova aba</a>}
+        {crlvPath && <button onClick={() => void remover()} disabled={busy} style={{ border: 'none', background: 'none', color: C.red, cursor: busy ? 'wait' : 'pointer', fontSize: 'var(--ps-fs-xs)' }}>remover</button>}
       </div>
-      <div style={{ fontSize: 11, color: C.espM, marginTop: 6 }}>PDF ou foto do documento. Fica no armazenamento privado da empresa — só quem tem acesso ao veículo consegue abrir.</div>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, marginTop: 6 }}>PDF ou foto do documento. Fica no armazenamento privado da empresa — só quem tem acesso ao veículo consegue abrir.</div>
       {!crlvPath ? (
-        <div style={{ fontSize: 12, color: C.espL, fontStyle: 'italic', marginTop: 10 }}>Sem CRLV anexado ainda.</div>
+        <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espL, fontStyle: 'italic', marginTop: 10 }}>Sem CRLV anexado ainda.</div>
       ) : !url ? (
-        <div style={{ fontSize: 12, color: C.espL, marginTop: 10 }}>carregando documento…</div>
+        <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espL, marginTop: 10 }}>carregando documento…</div>
       ) : ehPdf ? (
         <iframe title="CRLV do veículo" src={url} style={{ width: '100%', height: 460, border: `1px solid ${C.border}`, borderRadius: 10, marginTop: 12, background: C.cream }} />
       ) : (

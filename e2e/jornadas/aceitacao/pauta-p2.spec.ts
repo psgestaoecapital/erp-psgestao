@@ -95,6 +95,11 @@ test.describe('Pauta P2 — lista, abas, ações em massa com desfazer, lixeira,
     await aguardarConteudo(page)
     await expect(page.getByTestId('pauta-page')).toBeVisible({ timeout: 20000 })
     await expect(page.getByTestId('pauta-agrupar')).toHaveValue('cliente', { timeout: 15000 })
+    // Espera a 1ª carga da lista TERMINAR antes de conferir o atalho marcado (aguardar o ESTADO, não o tempo):
+    // o agrupamento ('cliente') já aparece no mesmo render da preferência, mas a lista ainda está carregando; no
+    // [celular] (lento) a marcação do atalho era lida antes do estado do filtro salvo assentar. O grupo só existe
+    // depois que fn_pauta_listar responde — então o estado do filtro (inclusive o atalho) já está estável.
+    await expect(page.getByTestId('pauta-grupo').first()).toBeVisible({ timeout: 15000 })
     await expect(page.getByTestId('pauta-atalho-atrasados')).toHaveClass(/font-medium/)
     // limpa a preferência pela tela: tira o atalho e volta ao agrupamento por prazo
     await page.getByTestId('pauta-atalho-atrasados').click()

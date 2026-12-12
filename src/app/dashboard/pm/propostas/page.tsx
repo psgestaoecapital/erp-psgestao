@@ -20,10 +20,12 @@ import { CampoDecimal } from '@/components/comum/CampoDecimal'
 import { rotuloTempoPadrao, type TempoPadrao } from '@/lib/pm/painel'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
+import { EstadoVazio } from '@/components/comum/EstadosTela'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { parseNumBR } from '@/lib/num'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
-import { Receipt, Clock, ArrowRight, ArrowLeft, Check, X, Link2 } from 'lucide-react'
+import { Receipt, Clock, ArrowRight, ArrowLeft, Check, X, Link2, FileDown } from 'lucide-react'
+import { exportarPDF, type Coluna } from '@/lib/export/relatorioLista'
 
 // RD-106 (CEO 28/11): paleta do chrome vinda do Padrão de Tela PS no banco (tokens --ps-*, publicados pelo
 // ThemeApplier a partir de fn_ui_padrao_vigente). Fundo branco é o padrão; semáforo (verde/vermelho) é FIXO.
@@ -109,6 +111,7 @@ type Proposta = {
   titulo: string; descricao: string | null; itens: Item[] | null; valor_total: number | null
   desconto: number | null; valor_final: number | null; condicao_pagamento: string | null; status: string
   data_envio: string | null; data_aprovacao: string | null; contrato_id: string | null; created_at: string
+  validade_proposta: string | null   // tela 4 · req b12a82b1 · usado no PDF da proposta (select '*' já traz)
   erp_cliente_id: string | null; observacoes: string | null   // PM-QW #15 · usados na edição (select '*' já traz)
   lead_id: string | null   // PM-2 · proposta criada a partir do lead (CRM)
   // Tela 4 · aceite formal do cliente por link (#7286; select '*' já traz). Quem/quando/IP têm valor legal.
@@ -124,8 +127,9 @@ const itemVazio = (): Item => ({ tipo_servico: '', descricao: '', quantidade: 1,
 
 export default function PropostasPage() {
   const router = useRouter()
-  const { selInfo, companyIds } = useCompanyIds()
+  const { selInfo, companyIds, companies } = useCompanyIds()
   const empresa = selInfo.tipo === 'empresa' && companyIds.length === 1 ? companyIds[0] : (companyIds[0] ?? null)
+  const [gerandoPdf, setGerandoPdf] = useState(false)
 
   const [propostas, setPropostas] = useState<Proposta[]>([])
   const [clientes, setClientes] = useState<ClienteOpt[]>([])
@@ -694,6 +698,45 @@ export default function PropostasPage() {
     catch { setToast('Link de aceite gerado — copie abaixo e envie ao cliente.') }
   }
 
+  // Tela 4 · req b12a82b1 (enviar ao cliente: PDF): gera o PDF da proposta (itens + condição/validade) para enviar
+  // ou arquivar — arquivo pdf-lib (reusa exportarPDF), nunca window.print (que trava a aba). Só leitura: busca os
+  // itens na fonte (agency_proposta_itens, guarda por empresa) e não grava nada.
+  async function baixarPdfProposta(p: Proposta) {
+    if (gerandoPdf || !empresa) return
+    setGerandoPdf(true)
+    try {
+      const { data, error } = await supabase.from('agency_proposta_itens')
+        .select('descricao, tipo_servico, unidade, quantidade, valor_unitario, valor_total')
+        .eq('proposta_id', p.id).eq('company_id', empresa).order('ordem', { ascending: true })
+      if (error) { setToast(erroAmigavel(error, 'Não foi possível gerar o PDF agora. Tente de novo.')); return }
+      const itens = (data as Item[] | null) ?? (p.itens ?? [])
+      const emp = (companies as { id: string; nome_fantasia?: string | null; razao_social?: string | null; nome?: string | null }[]).find((x) => x.id === empresa)
+      const cols: Coluna<Item>[] = [
+        { header: 'Serviço / descrição', get: (i) => i.descricao || i.tipo_servico || '—' },
+        { header: 'Qtd.', get: (i) => num(i.quantidade), tipo: 'numero', align: 'right' },
+        { header: 'Unid.', get: (i) => i.unidade || '—' },
+        { header: 'Valor unit.', get: (i) => num(i.valor_unitario), tipo: 'moeda', align: 'right' },
+        { header: 'Valor total', get: (i) => num(i.valor_total), tipo: 'moeda', align: 'right' },
+      ]
+      const val = (d: string | null) => { const s = (d ?? '').slice(0, 10); return s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` : '—' }
+      const resumo = [
+        `Cliente: ${nomeCliente(p.cliente_id)}`,
+        `Valor: ${brl(num(p.valor_total))}`,
+        p.desconto ? `Desconto: ${brl(num(p.desconto))}` : null,
+        `Total: ${brl(num(p.valor_final ?? p.valor_total))}`,
+        p.condicao_pagamento ? `Condição: ${p.condicao_pagamento}` : null,
+        `Validade: ${val(p.validade_proposta)}`,
+      ].filter(Boolean).join(' · ')
+      await exportarPDF({
+        titulo: `Proposta ${p.numero || ''} — ${p.titulo}`.trim(),
+        empresa: emp?.nome_fantasia || emp?.razao_social || emp?.nome || 'Empresa',
+        filtros: resumo,
+        emitidoEmISO: new Date().toISOString(),
+      }, cols, itens)
+    } catch { setToast('Não foi possível gerar o PDF agora. Tente de novo.') }
+    finally { setGerandoPdf(false) }
+  }
+
   function abrirAprovar(p: Proposta) {
     setAprForm({ fee: numeroParaMoeda(p.valor_final ?? p.valor_total), dia: '10', periodicidade: 'mensal', comPct: comPadrao, comBase: 'fee', comTipo: 'unica', nParcelas: '', dataFim: '', primeiroVenc: proximoVenc(10), clienteEmail: '', clienteTelefone: '', clienteCnpj: '' })
     setApr(p)
@@ -769,11 +812,35 @@ export default function PropostasPage() {
           ]}
         />
 
+        {/* tela 101 · req 0a84bf80 — a proposta não mistura produção e faturamento: aqui é o orçamento
+            de produção da P&M; o que vira dinheiro (contrato, faturamento, comissão e repasse) dispara
+            evento para a GE na aprovação. Só texto — nenhuma regra nova, nenhum movimento de dinheiro. */}
+        <div style={{ margin: '0 0 12px', border: `1px solid ${BORDA}`, borderLeft: `3px solid ${DOURADO}`, borderRadius: 10, background: GOLD_PANEL, padding: '8px 12px' }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: ESPRESSO }}>
+            A proposta é o orçamento de produção<AjudaCampo chave="pm.propostas.fronteira_ge" />
+          </div>
+          <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>
+            Monte aqui o <strong>orçamento dos jobs</strong> (produção da P&M). Na <strong>aprovação</strong>, o que vira dinheiro segue para a GE: <strong>contrato, faturamento, comissão e repasse</strong> ficam lá.
+          </div>
+        </div>
+
         {loading ? <div style={{ padding: 40, textAlign: 'center', color: TEXTM }}>Carregando…</div>
           : propostas.length === 0 ? (
-            <div style={{ padding: 40, textAlign: 'center', color: TEXTM, background: 'var(--ps-superficie)', border: `1px dashed ${BORDA}`, borderRadius: 12 }}>
-              Crie a primeira proposta a partir de um lead.
-            </div>
+            // req 4968ba7f (tela 4 · auditoria 09/12) — estado vazio do kit (RD-106/RD-95 d):
+            // diz o que fazer E traz o botão para fazer, em vez do texto sem ação.
+            <EstadoVazio
+              icone={<Receipt size={28} strokeWidth={1.5} aria-hidden />}
+              titulo="Nenhuma proposta ainda"
+              descricao="A proposta é o orçamento de produção do job. Monte a primeira agora — ou gere a partir de um lead ganho no funil comercial."
+              acao={
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
+                  <button onClick={() => abrirNovo()} style={btnPri}>+ Criar primeira proposta</button>
+                  <a href="/dashboard/pm/leads" style={{ ...btnSec, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <ArrowRight size={14} strokeWidth={1.75} aria-hidden />Ir para o funil
+                  </a>
+                </span>
+              }
+            />
           ) : (
             <div style={{ display: 'grid', gap: 8 }}>
               <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, display: 'flex', alignItems: 'center', gap: 4, padding: '0 2px' }}>
@@ -853,6 +920,10 @@ export default function PropostasPage() {
                 <StatusBadgePm status={propEdit.status} />
                 {propEdit.status === 'rascunho' && <button onClick={() => { void mudarStatus(propEdit, 'enviada'); setNovo(false) }} style={btnSec}>Enviar</button>}
                 {['rascunho', 'enviada'].includes(propEdit.status) && <button onClick={() => compartilhar(propEdit)} style={btnSec}>WhatsApp</button>}
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                  <button disabled={gerandoPdf} onClick={() => void baixarPdfProposta(propEdit)} style={{ ...btnSec, display: 'inline-flex', alignItems: 'center', gap: 4 }}><FileDown size={14} strokeWidth={1.75} aria-hidden />{gerandoPdf ? 'Gerando…' : 'PDF'}</button>
+                  <AjudaCampo chave="pm.propostas.acao_pdf" />
+                </span>
                 {propEdit.status === 'enviada' && !propEdit.aceite_em && (
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
                     <button disabled={gerandoLink} onClick={() => void gerarLinkAceite(propEdit)} style={{ ...btnSec, display: 'inline-flex', alignItems: 'center', gap: 4 }}><Link2 size={14} strokeWidth={1.75} aria-hidden />{gerandoLink ? 'Gerando…' : 'Link de aceite do cliente'}</button>
@@ -971,8 +1042,10 @@ export default function PropostasPage() {
               </div>
             </div>
             <div style={{ display: 'grid', gap: 8 }}>
+              {/* RD-95: o "?" de "Itens do orçamento" (pm.propostas.itens, acima) cobre os campos do item
+                  (serviço do catálogo, tipo, descrição, unidade); o data-ajuda marca o grupo para a régua. */}
               {itens.map((it, i) => (
-                <div key={i} style={{ border: `1px solid ${BORDA}`, borderRadius: 10, padding: 10, background: GOLD_FAINT }}>
+                <div key={i} data-ajuda="pm.propostas.itens" style={{ border: `1px solid ${BORDA}`, borderRadius: 10, padding: 10, background: GOLD_FAINT }}>
                   {/* PM-1 · origem do item: catálogo (verde) × avulso/digitado à mão (âmbar) */}
                   {(it.servico_id || it.descricao.trim() || it.tipo_servico.trim()) && (
                     <div style={{ marginBottom: 6 }}>
@@ -1119,8 +1192,8 @@ export default function PropostasPage() {
               return (
                 <div onClick={() => setCatOpen(false)} style={{ position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-estrutura) 50%, transparent)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
                   <div onClick={(e) => e.stopPropagation()} style={{ background: 'var(--ps-superficie)', borderRadius: 12, width: '100%', maxWidth: 520, maxHeight: '85vh', display: 'flex', flexDirection: 'column', boxShadow: 'var(--ps-sombra)' }}>
-                    <div style={{ padding: '14px 16px', borderBottom: `1px solid ${BORDA}` }}>
-                      <div style={{ fontWeight: 700, color: ESPRESSO, marginBottom: 8 }}>Adicionar do catálogo</div>
+                    <div data-ajuda="pm.propostas.itens" style={{ padding: '14px 16px', borderBottom: `1px solid ${BORDA}` }}>
+                      <div style={{ fontWeight: 700, color: ESPRESSO, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 4 }}>Adicionar do catálogo<AjudaCampo chave="pm.propostas.itens" /></div>
                       <input autoFocus value={catBusca} onChange={(e) => setCatBusca(e.target.value)} placeholder="Buscar serviço…" style={inp} />
                     </div>
                     <div style={{ overflowY: 'auto', padding: '8px 12px', flex: 1 }}>
@@ -1133,7 +1206,7 @@ export default function PropostasPage() {
                             {its.map((s) => {
                               const ja = jaIds.has(s.id); const sel = catSel.has(s.id)
                               return (
-                                <label key={s.id} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', padding: '6px 4px', opacity: ja ? 0.55 : 1, cursor: ja ? 'default' : 'pointer' }}>
+                                <label key={s.id} data-ajuda="pm.propostas.itens" style={{ display: 'flex', gap: 8, alignItems: 'flex-start', padding: '6px 4px', opacity: ja ? 0.55 : 1, cursor: ja ? 'default' : 'pointer' }}>
                                   <input type="checkbox" disabled={ja} checked={ja || sel} onChange={() => setCatSel((prev) => { const n = new Set(prev); if (n.has(s.id)) n.delete(s.id); else n.add(s.id); return n })} />
                                   <div style={{ minWidth: 0 }}>
                                     <div style={{ fontSize: 'var(--ps-fs-xs)', color: ESPRESSO }}>{s.nome}{ja && <span style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs)' }}> · já adicionado</span>}</div>
@@ -1240,6 +1313,57 @@ export default function PropostasPage() {
                 </select>
               </label>
             </div>
+
+            {/* tela 101 · req c984224f — antes de aprovar, a tela diz o que acontece na GE (título? quando? quanto?).
+                Lido das regras que JÁ existem (fn_agency_proposta_aprovar): nasce um pedido de contrato de
+                receita (status "solicitado"); o financeiro da GE confirma e gera os títulos a receber.
+                Sem fee → nenhum lançamento recorrente. Nenhuma regra nova, nenhum movimento de dinheiro aqui. */}
+            {(() => {
+              const feeNum = moedaParaNumero(aprForm.fee) ?? 0
+              const valorProposta = num(apr.valor_final ?? apr.valor_total)
+              const pctNum = Number(String(aprForm.comPct).replace(',', '.')) || 0
+              const baseComissao = aprForm.comBase === 'fee' ? feeNum : valorProposta
+              const comissaoPrev = Math.round(baseComissao * pctNum) / 100
+              const periodicidadeLabel: Record<string, string> = { mensal: 'mensal', trimestral: 'trimestral', anual: 'anual' }
+              const fmtData = (s: string) => { const [y, m, d] = (s || '').split('-'); return d && m && y ? `${d}/${m}/${y}` : '' }
+              const linha = (k: string, v: string) => (
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '2px 0' }}>
+                  <span style={{ color: TEXTM }}>{k}</span>
+                  <span style={{ fontWeight: 600, color: ESPRESSO, textAlign: 'right' }}>{v}</span>
+                </div>
+              )
+              const venc1 = fmtData(aprForm.primeiroVenc)
+              return (
+                <div style={{ background: GOLD_PANEL, border: `1px solid ${BORDA}`, borderRadius: 8, padding: '10px 12px', marginTop: 14, fontSize: 'var(--ps-fs-xs)', color: ESPRESSO }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontWeight: 700, color: DOURADO, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>
+                    O que acontece ao aprovar<AjudaCampo chave="pm.propostas.previa_ge" />
+                  </div>
+                  {feeNum > 0 ? (
+                    <>
+                      <div style={{ marginBottom: 6 }}>
+                        Nasce na GE um <strong>pedido de contrato de receita</strong> (a receber). O financeiro confirma e gera os títulos a receber.
+                      </div>
+                      {linha('Título', `A receber · fee ${brl(feeNum)} (${periodicidadeLabel[aprForm.periodicidade] ?? aprForm.periodicidade})`)}
+                      {linha('Vencimento', `todo dia ${aprForm.dia || '—'}${venc1 ? ` · 1º em ${venc1}` : ' · defina o 1º vencimento'}`)}
+                      {linha('Parcelas', aprForm.nParcelas ? `${aprForm.nParcelas}x` : '—')}
+                      {linha('Vigência até', fmtData(aprForm.dataFim) || '—')}
+                      {linha('Comissão prevista', comissaoPrev > 0 ? `${brl(comissaoPrev)} (${pctNum}% sobre ${aprForm.comBase === 'fee' ? 'o fee' : 'o valor da proposta'})` : 'nenhuma')}
+                      <div style={{ color: TEXTM, marginTop: 6 }}>A conta e o boleto são definidos pela GE no cadastro do contrato.</div>
+                    </>
+                  ) : (
+                    <>
+                      <div><strong>Nenhum título a receber será gerado na GE</strong> (fee R$ 0 = sem contrato recorrente).</div>
+                      <div style={{ color: TEXTM, marginTop: 6 }}>
+                        {comissaoPrev > 0
+                          ? `Só a comissão prevista de ${brl(comissaoPrev)} é registrada.`
+                          : 'Nenhum lançamento será gerado.'}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )
+            })()}
+
             {(() => {
               const faltando = aprovarObrigatoriosFaltando(aprForm)
               return (

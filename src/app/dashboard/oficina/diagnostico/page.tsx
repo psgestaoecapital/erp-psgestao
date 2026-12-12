@@ -25,8 +25,9 @@ import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 const BUCKET = 'oficina-recepcao'   // RD-26 · mesmo bucket/mecanismo da recepção (#831)
 type FotoDiag = { id: string; foto_path: string; descricao: string | null; criado_por_nome: string | null; diagnostico_item_id?: string | null; anotacao?: unknown; _url?: string | null }
 
-const ESP = '#3D2314'; const BG = '#FAF7F2'; const GOLD = '#C8941A'; const LINE = '#E7DECF'; const ESP60 = 'rgba(61,35,20,0.55)'
-const OK = '#166534'; const RED = '#A32D2D'; const AMBER = '#B45309'; const WHATS = '#1FA855'   // DVI · enviar orçamento pelo WhatsApp
+const ESP = 'var(--ps-estrutura)'; const BG = 'var(--ps-fundo)'; const GOLD = 'var(--ps-destaque)'; const LINE = 'var(--ps-borda)'; const ESP60 = 'var(--ps-texto-suave)'
+// RD-106: cores pelos tokens do kit. OK/RED/AMBER escurecidos (color-mix com o texto) p/ leitura AA; WHATS = verde do kit.
+const OK = 'color-mix(in srgb, var(--ps-verde) 55%, var(--ps-texto))'; const RED = 'color-mix(in srgb, var(--ps-vermelho) 55%, var(--ps-texto))'; const AMBER = 'color-mix(in srgb, var(--ps-destaque) 65%, var(--ps-texto))'; const WHATS = 'color-mix(in srgb, var(--ps-verde) 70%, var(--ps-texto))'   // DVI · enviar orçamento pelo WhatsApp
 const SEVERIDADES = [
   { v: 'critico', l: 'Crítico', c: RED },
   { v: 'recomendado', l: 'Recomendado', c: AMBER },
@@ -111,6 +112,8 @@ export default function DiagnosticoPage() {
   // DVI (Onda 2): a foto pendente pode estar ligada a um ITEM do diagnóstico (a foto do item converte +19%)
   const [fotoZoom, setFotoZoom] = useState<{ url: string; anotacao?: unknown } | null>(null)   // lightbox (com anotação por cima)
   const [anotarFoto, setAnotarFoto] = useState<FotoDiag | null>(null)   // DVI (Onda 2) · editor de anotação da foto
+  const [fotoExcluir, setFotoExcluir] = useState<FotoDiag | null>(null)   // RD-106 · confirmação de exclusão em modal do produto (sem window.confirm)
+  const [excluindoFoto, setExcluindoFoto] = useState(false)
   // DVI (Onda 2) · enviar orçamento ao cliente por link público (WhatsApp, RD-42 · custo zero)
   const [enviandoLink, setEnviandoLink] = useState(false)
   const [linkPub, setLinkPub] = useState<string | null>(null)
@@ -236,19 +239,21 @@ export default function DiagnosticoPage() {
   }
   // exclui a foto (pedido Gean) — RPC com guard de company; a foto some do histórico/impressão, então confirma.
   // A RPC apaga a linha e devolve foto_path; o arquivo do storage é removido no mesmo bucket do upload.
-  const excluirFoto = async (f: FotoDiag) => {
-    if (!companyId || !osSel) return
-    if (!confirm('Excluir esta foto?\n\nEla sai do histórico fotográfico da OS (some também da impressão).')) return
+  const excluirFoto = async () => {
+    const f = fotoExcluir
+    if (!companyId || !osSel || !f) return
+    setExcluindoFoto(true)
     const { data, error } = await supabase.rpc('fn_os_foto_excluir', { p_id: f.id })
     const r = data as { sucesso?: boolean; erro?: string; foto_path?: string } | null
     if (error || !r?.sucesso) {
       const m = r?.erro === 'sem_acesso' ? 'Sem permissão para excluir esta foto.'
         : r?.erro === 'foto_inexistente' ? 'Foto já removida.'
         : erroAmigavel(error, codigoAmigavel(r?.erro, 'Falha ao excluir a foto.'))
-      setMsg('❌ ' + m); return
+      setMsg('❌ ' + m); setExcluindoFoto(false); setFotoExcluir(null); return
     }
     setFotosDiag((prev) => prev.filter((x) => x.id !== f.id)) // some da tela na hora
     if (r.foto_path) { await supabase.storage.from(BUCKET).remove([r.foto_path]) } // remove o arquivo (a RPC só apaga a linha)
+    setExcluindoFoto(false); setFotoExcluir(null)
     setMsg('🗑 Foto excluída')
   }
 
@@ -367,28 +372,28 @@ export default function DiagnosticoPage() {
     <div style={{ background: BG, minHeight: '100vh', color: ESP }}>
       <div style={{ maxWidth: 560, margin: '0 auto', padding: '16px 14px 40px' }}>
         <button onClick={() => router.push('/dashboard/oficina/patio')} style={linkBtn}><ChevronLeft size={16} /> Pátio</button>
-        <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700, marginTop: 6 }}>🔧 Oficina · Diagnóstico</div>
-        <h1 style={{ fontSize: 24, fontWeight: 700, margin: '2px 0 12px', display: 'flex', alignItems: 'center', gap: 8 }}><Stethoscope size={22} /> Qual {ramo.objetoLabelCurto} diagnosticar?<AjudaCampo chave="oficina.diagnostico.selecao" rota="/dashboard/oficina/diagnostico" /></h1>
+        <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700, marginTop: 6 }}>🔧 Oficina · Diagnóstico</div>
+        <h1 style={{ fontSize: 'var(--ps-fs-xl)', fontWeight: 700, margin: '2px 0 12px', display: 'flex', alignItems: 'center', gap: 8 }}><Stethoscope size={22} /> Qual {ramo.objetoLabelCurto} diagnosticar?<AjudaCampo chave="oficina.diagnostico.selecao" rota="/dashboard/oficina/diagnostico" /></h1>
         {lista.length > 0 && (
           <div style={{ marginBottom: 12 }}>
             <label style={{ display: 'block' }}>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600, color: ESP60, marginBottom: 4 }}>Buscar<AjudaCampo chave="oficina.diagnostico.busca" rota="/dashboard/oficina/diagnostico" /></span>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs)', fontWeight: 600, color: ESP60, marginBottom: 4 }}>Buscar<AjudaCampo chave="oficina.diagnostico.busca" rota="/dashboard/oficina/diagnostico" /></span>
               <input data-testid="oficina-busca-os" value={buscaOS} onChange={(e) => setBuscaOS(e.target.value)} placeholder="Buscar por placa, número, cliente ou veículo…" style={inp} />
             </label>
           </div>
         )}
-        {lista.length === 0 && <div style={{ color: ESP60, fontSize: 14, padding: '20px 0' }}>{ramo.automotivo ? 'Nenhum veículo ativo no pátio.' : 'Nada ativo no pátio.'} Faça a recepção primeiro.</div>}
-        {lista.length > 0 && buscaOS.trim() && filtrarOS(lista, buscaOS).length === 0 && <div style={{ color: ESP60, fontSize: 14, padding: '12px 0' }}>Nenhuma OS encontrada para “{buscaOS.trim()}”.</div>}
-        {lista.length > 0 && <div style={{ fontSize: 11, color: ESP60, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 4 }}>Toque num card para abrir o diagnóstico — cada um mostra placa, {ramo.objetoLabelCurto}, cliente e a queixa.<AjudaCampo chave="oficina.diagnostico.lista" rota="/dashboard/oficina/diagnostico" /></div>}
+        {lista.length === 0 && <div style={{ color: ESP60, fontSize: 'var(--ps-fs-sm)', padding: '20px 0' }}>{ramo.automotivo ? 'Nenhum veículo ativo no pátio.' : 'Nada ativo no pátio.'} Faça a recepção primeiro.</div>}
+        {lista.length > 0 && buscaOS.trim() && filtrarOS(lista, buscaOS).length === 0 && <div style={{ color: ESP60, fontSize: 'var(--ps-fs-sm)', padding: '12px 0' }}>Nenhuma OS encontrada para “{buscaOS.trim()}”.</div>}
+        {lista.length > 0 && <div style={{ fontSize: 'var(--ps-fs-xs)', color: ESP60, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 4 }}>Toque num card para abrir o diagnóstico — cada um mostra placa, {ramo.objetoLabelCurto}, cliente e a queixa.<AjudaCampo chave="oficina.diagnostico.lista" rota="/dashboard/oficina/diagnostico" /></div>}
         {filtrarOS(lista, buscaOS).map((os) => (
-          <div key={os.id} onClick={() => void abrirOS(os)} style={{ width: '100%', textAlign: 'left', background: '#fff', border: `1px solid ${LINE}`, borderRadius: 12, padding: 14, marginBottom: 10, cursor: 'pointer' }}>
+          <div key={os.id} onClick={() => void abrirOS(os)} style={{ width: '100%', textAlign: 'left', background: 'var(--ps-superficie)', border: `1px solid ${LINE}`, borderRadius: 12, padding: 14, marginBottom: 10, cursor: 'pointer' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
               <PlacaInline companyId={companyId} osId={os.id} placa={os.placa} onSaved={(p) => setPlacaLocal(os.id, p)} />
-              <span style={{ fontSize: 11, color: ESP60 }}>{os.numero}</span>
+              <span style={{ fontSize: 'var(--ps-fs-xs)', color: ESP60 }}>{os.numero}</span>
             </div>
-            <div style={{ fontSize: 13, color: ESP, marginTop: 3 }}>{[os.marca, os.modelo].filter(Boolean).join(' ') || ramo.objetoLabel}{os.cliente_nome ? ` · ${os.cliente_nome}` : ''}</div>
-            {os.defeito_relatado && <div style={{ fontSize: 12, color: ESP60, marginTop: 4 }}>“{os.defeito_relatado}”</div>}
-            {os.tem_laudo && <div style={{ fontSize: 11, fontWeight: 700, color: OK, marginTop: 6, display: 'inline-flex', alignItems: 'center', gap: 4 }}><Check size={13} /> já tem laudo — toque p/ editar<AjudaCampo chave="oficina.diagnostico.selo_laudo" rota="/dashboard/oficina/diagnostico" /></div>}
+            <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESP, marginTop: 3 }}>{[os.marca, os.modelo].filter(Boolean).join(' ') || ramo.objetoLabel}{os.cliente_nome ? ` · ${os.cliente_nome}` : ''}</div>
+            {os.defeito_relatado && <div style={{ fontSize: 'var(--ps-fs-xs)', color: ESP60, marginTop: 4 }}>“{os.defeito_relatado}”</div>}
+            {os.tem_laudo && <div style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: OK, marginTop: 6, display: 'inline-flex', alignItems: 'center', gap: 4 }}><Check size={13} /> já tem laudo — toque p/ editar<AjudaCampo chave="oficina.diagnostico.selo_laudo" rota="/dashboard/oficina/diagnostico" /></div>}
           </div>
         ))}
       </div>
@@ -401,9 +406,9 @@ export default function DiagnosticoPage() {
     <div style={{ background: BG, minHeight: '100vh', color: ESP }}>
       <div style={{ maxWidth: 560, margin: '0 auto', padding: '16px 14px 96px' }}>
         <button onClick={() => setOsSel(null)} style={linkBtn}><ChevronLeft size={16} /> Trocar {ramo.objetoLabelCurto}</button>
-        <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700, marginTop: 6 }}>🔧 Oficina · Diagnóstico · {osSel.numero}</div>
-        <h1 style={{ fontSize: 22, fontWeight: 700, margin: '2px 0 4px' }}>{osSel.placa} · {osSel.marca} {osSel.modelo}</h1>
-        {osSel.defeito_relatado && <div style={{ fontSize: 13, color: ESP60, marginBottom: 12 }}>Queixa do cliente: “{osSel.defeito_relatado}”</div>}
+        <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700, marginTop: 6 }}>🔧 Oficina · Diagnóstico · {osSel.numero}</div>
+        <h1 style={{ fontSize: 'var(--ps-fs-xl)', fontWeight: 700, margin: '2px 0 4px' }}>{osSel.placa} · {osSel.marca} {osSel.modelo}</h1>
+        {osSel.defeito_relatado && <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESP60, marginBottom: 12 }}>Queixa do cliente: “{osSel.defeito_relatado}”</div>}
 
         <Sec ajuda="oficina.diagnostico.causa" titulo={ramo.automotivo ? 'Causa provável (o que o carro tem)' : 'Causa provável (o que foi constatado)'}>
           <textarea value={diagnostico} onChange={(e) => setDiagnostico(e.target.value)} rows={3} placeholder="Ex.: barulho ao frear — pastilha dianteira gasta e disco com sulco." style={{ ...inp, resize: 'vertical' }} />
@@ -417,8 +422,8 @@ export default function DiagnosticoPage() {
               <button key={m} onClick={() => setModoItem(m)}
                 style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 44,
                   borderRadius: 10, border: `1px solid ${modoItem === m ? (m === 'peca' ? GOLD : ESP) : LINE}`,
-                  background: modoItem === m ? (m === 'peca' ? GOLD : ESP) : '#fff',
-                  color: modoItem === m ? '#fff' : ESP60, fontWeight: 700, fontSize: 14, cursor: 'pointer' }}>
+                  background: modoItem === m ? (m === 'peca' ? GOLD : ESP) : 'var(--ps-superficie)',
+                  color: modoItem === m ? 'var(--ps-superficie)' : ESP60, fontWeight: 700, fontSize: 'var(--ps-fs-sm)', cursor: 'pointer' }}>
                 <Icon size={16} /> {l}
               </button>
             ))}
@@ -427,16 +432,16 @@ export default function DiagnosticoPage() {
           {/* SERVIÇO · busca no tempário + cadastrar na hora */}
           {modoItem === 'servico' && (
           <div style={{ position: 'relative', marginBottom: 10 }}>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', border: `1px solid ${LINE}`, borderRadius: 10, padding: '0 10px', background: '#fff' }}>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', border: `1px solid ${LINE}`, borderRadius: 10, padding: '0 10px', background: 'var(--ps-superficie)' }}>
               <Search size={16} color={ESP60} />
               <input value={buscaServ} onChange={(e) => setBuscaServ(e.target.value)} placeholder="Buscar serviço no tempário…" style={{ ...inp, border: 'none', padding: '10px 0' }} />
             </div>
             {sugestoes.length > 0 && (
-              <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 20, background: '#fff', border: `1px solid ${LINE}`, borderRadius: 10, marginTop: 4, boxShadow: '0 6px 18px rgba(0,0,0,0.08)' }}>
+              <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 20, background: 'var(--ps-superficie)', border: `1px solid ${LINE}`, borderRadius: 10, marginTop: 4, boxShadow: 'var(--ps-sombra)' }}>
                 {sugestoes.map((s) => (
                   <button key={s.id} onClick={() => addServicoTempario(s)} style={{ width: '100%', textAlign: 'left', padding: '10px 12px', background: 'none', border: 'none', borderBottom: `1px solid ${LINE}`, cursor: 'pointer', display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                    <span style={{ fontSize: 14 }}>{s.nome}</span>
-                    {s.tempo_padrao_h != null && <span style={{ fontSize: 12, color: GOLD, fontWeight: 700 }}>{s.tempo_padrao_h}h</span>}
+                    <span style={{ fontSize: 'var(--ps-fs-sm)' }}>{s.nome}</span>
+                    {s.tempo_padrao_h != null && <span style={{ fontSize: 'var(--ps-fs-xs)', color: GOLD, fontWeight: 700 }}>{s.tempo_padrao_h}h</span>}
                   </button>
                 ))}
               </div>
@@ -445,7 +450,7 @@ export default function DiagnosticoPage() {
             {buscaServ.trim().length >= 2 && !sugestoes.some((s) => normNome(s.nome) === normNome(buscaServ)) && (
               <button onClick={cadastrarServicoNaHora} disabled={criandoServ}
                 style={{ marginTop: 6, width: '100%', minHeight: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6,
-                  borderRadius: 10, border: `1px dashed ${ESP}`, background: 'rgba(61,35,20,0.04)', color: ESP, fontWeight: 700, fontSize: 13, cursor: criandoServ ? 'wait' : 'pointer' }}>
+                  borderRadius: 10, border: `1px dashed ${ESP}`, background: 'color-mix(in srgb, var(--ps-texto) 6%, var(--ps-superficie))', color: ESP, fontWeight: 700, fontSize: 'var(--ps-fs-sm)', cursor: criandoServ ? 'wait' : 'pointer' }}>
                 <Plus size={15} /> {criandoServ ? 'Cadastrando…' : `Cadastrar “${buscaServ.trim()}” no catálogo`}
               </button>
             )}
@@ -455,19 +460,19 @@ export default function DiagnosticoPage() {
           {/* PEÇA · busca no catálogo/estoque (GE) + solicitar ao dono */}
           {modoItem === 'peca' && (<>
           <div style={{ position: 'relative', marginBottom: 10 }}>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', border: `1px solid ${LINE}`, borderRadius: 10, padding: '0 10px', background: '#fff' }}>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', border: `1px solid ${LINE}`, borderRadius: 10, padding: '0 10px', background: 'var(--ps-superficie)' }}>
               <Package size={16} color={ESP60} />
               <input value={buscaPeca} onChange={(e) => setBuscaPeca(e.target.value)} placeholder="Buscar peça no estoque (código/nome)…" style={{ ...inp, border: 'none', padding: '10px 0' }} />
             </div>
             {sugestoesPeca.length > 0 && (
-              <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 20, background: '#fff', border: `1px solid ${LINE}`, borderRadius: 10, marginTop: 4, boxShadow: '0 6px 18px rgba(0,0,0,0.08)', maxHeight: 260, overflowY: 'auto' }}>
+              <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 20, background: 'var(--ps-superficie)', border: `1px solid ${LINE}`, borderRadius: 10, marginTop: 4, boxShadow: 'var(--ps-sombra)', maxHeight: 260, overflowY: 'auto' }}>
                 {sugestoesPeca.map((p) => (
                   <button key={p.id} onClick={() => addPecaCatalogo(p)} style={{ width: '100%', textAlign: 'left', padding: '10px 12px', background: 'none', border: 'none', borderBottom: `1px solid ${LINE}`, cursor: 'pointer' }}>
                     {/* 🚫 SEM preço na tela do mecânico (R4) — R$ fica só na Aprovação/Orçamento. Aqui: nome + estoque. */}
                     <div style={{ display: 'flex', gap: 8 }}>
-                      <span style={{ fontSize: 14 }}>{p.nome}</span>
+                      <span style={{ fontSize: 'var(--ps-fs-sm)' }}>{p.nome}</span>
                     </div>
-                    <div style={{ fontSize: 11, color: ESP60, marginTop: 2 }}>
+                    <div style={{ fontSize: 'var(--ps-fs-xs)', color: ESP60, marginTop: 2 }}>
                       {p.codigo ? `${p.codigo} · ` : ''}{p.estoque_atual != null ? `estoque ${Number(p.estoque_atual)} ${p.unidade ?? ''}` : 'estoque não informado'}
                       {p.status_estoque && p.status_estoque !== 'ok' ? ` · ${p.status_estoque}` : ''}
                     </div>
@@ -479,18 +484,18 @@ export default function DiagnosticoPage() {
 
           {/* R5 · mecânico solicita peça ao dono (foto + qtd, sem preço) → alerta pro dono decidir */}
           <button onClick={() => setSolicitarAberto(true)}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '10px 14px', borderRadius: 10, border: `1px dashed ${GOLD}`, background: 'rgba(200,148,26,0.06)', color: ESP, cursor: 'pointer', fontSize: 13, fontWeight: 600, marginBottom: 12 }}>
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '10px 14px', borderRadius: 10, border: `1px dashed ${GOLD}`, background: 'color-mix(in srgb, var(--ps-destaque) 8%, var(--ps-superficie))', color: ESP, cursor: 'pointer', fontSize: 'var(--ps-fs-sm)', fontWeight: 600, marginBottom: 12 }}>
             <Package size={16} color={GOLD} /> Solicitar peça ao dono
           </button>
           </>)}
 
           {itens.map((it, i) => (
-            <div key={i} style={{ border: `1px solid ${LINE}`, borderRadius: 12, padding: 12, marginBottom: 10, background: '#fff' }}>
+            <div key={i} style={{ border: `1px solid ${LINE}`, borderRadius: 12, padding: 12, marginBottom: 10, background: 'var(--ps-superficie)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                <span style={{ fontSize: 12, fontWeight: 700, color: it.tipo === 'peca' ? GOLD : ESP, display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: it.tipo === 'peca' ? GOLD : ESP, display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
                   {it.tipo === 'peca' ? <><Package size={14} /> Peça</> : <><Wrench size={14} /> Serviço</>}
                   {it.tipo === 'peca' && it.produto_id && (
-                    <span style={{ fontSize: 10, fontWeight: 700, color: OK, background: 'rgba(22,101,52,0.08)', borderRadius: 6, padding: '2px 6px' }}>
+                    <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: OK, background: 'color-mix(in srgb, var(--ps-verde) 10%, var(--ps-superficie))', borderRadius: 6, padding: '2px 6px' }}>
                       catálogo{it._estoque != null ? ` · estoque ${Number(it._estoque)}` : ''}
                     </span>
                   )}
@@ -498,16 +503,16 @@ export default function DiagnosticoPage() {
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                   {/* RD-41 · valor SEMPRE à vista pós-aprovação. recusado = sem valor (só indicação). */}
                   {it.status_item === 'recusado' ? (
-                    <span style={{ fontSize: 11, fontWeight: 700, color: ESP60 }}>recusado</span>
+                    <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: ESP60 }}>recusado</span>
                   ) : it.preco != null ? (
-                    <span style={{ fontSize: 13, fontWeight: 800, color: it.status_item === 'aprovado' ? OK : GOLD, whiteSpace: 'nowrap' }}>
+                    <span style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 800, color: it.status_item === 'aprovado' ? OK : GOLD, whiteSpace: 'nowrap' }}>
                       {brl(subCalc(it) ?? it.subtotal ?? it.preco)}{it.status_item === 'aprovado' ? ' ✓' : it.status_item === 'pendente' ? ' · aguardando' : ''}
                     </span>
                   ) : null}
                   <button onClick={() => delItem(i)} style={{ background: 'none', border: 'none', color: RED, cursor: 'pointer', padding: 4 }}><Trash2 size={16} /></button>
                 </div>
               </div>
-              <input value={it.descricao} onChange={(e) => setItem(i, { descricao: e.target.value })} placeholder={it.tipo === 'peca' ? 'Qual peça?' : 'Qual serviço?'} style={{ ...inp, marginBottom: 8 }} />
+              <Campo l={it.tipo === 'peca' ? 'Qual peça?' : 'Qual serviço?'} ajuda="oficina.diagnostico.item_descricao"><input value={it.descricao} onChange={(e) => setItem(i, { descricao: e.target.value })} placeholder={it.tipo === 'peca' ? 'Qual peça?' : 'Qual serviço?'} style={{ ...inp, marginBottom: 8 }} /></Campo>
               <div style={{ display: 'grid', gridTemplateColumns: it.tipo === 'peca' ? '1fr' : '1fr 1fr', gap: 8, marginBottom: 8 }}>
                 {it.tipo === 'peca'
                   ? <Campo l="Qtd" ajuda="oficina.diagnostico.quantidade"><input value={it.quantidade} onChange={(e) => setItem(i, { quantidade: e.target.value.replace(/[^\d.,]/g, '') })} inputMode="decimal" data-testid="diag-item-qtd" style={inp} /></Campo>
@@ -523,22 +528,22 @@ export default function DiagnosticoPage() {
                   </Campo>
                 </div>
               )}
-              <div style={{ fontSize: 11, color: ESP60, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 4 }}>Severidade <AjudaCampo chave="oficina.diagnostico.severidade" /></div>
+              <div style={{ fontSize: 'var(--ps-fs-xs)', color: ESP60, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 4 }}>Severidade <AjudaCampo chave="oficina.diagnostico.severidade" /></div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 {SEVERIDADES.map((s) => (
-                  <button key={s.v} onClick={() => setItem(i, { severidade: s.v })} style={{ ...chip, borderColor: it.severidade === s.v ? s.c : LINE, background: it.severidade === s.v ? s.c : '#fff', color: it.severidade === s.v ? '#fff' : s.c }}>{s.l}</button>
+                  <button key={s.v} onClick={() => setItem(i, { severidade: s.v })} style={{ ...chip, borderColor: it.severidade === s.v ? s.c : LINE, background: it.severidade === s.v ? s.c : 'var(--ps-superficie)', color: it.severidade === s.v ? 'var(--ps-superficie)' : s.c }}>{s.l}</button>
                 ))}
               </div>
               {/* DVI · foto DO item (a que converte). Só em item salvo (a foto liga pelo id). */}
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
                 {(() => { const nf = it.id ? fotosDiag.filter((f) => f.diagnostico_item_id === it.id).length : 0
-                  return <span style={{ fontSize: 12, fontWeight: 700, color: nf > 0 ? ESP : ESP60 }}>📷 {nf} foto(s) deste item</span> })()}
+                  return <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: nf > 0 ? ESP : ESP60 }}>📷 {nf} foto(s) deste item</span> })()}
                 {it.id ? (
                   <FotosMultiplas compacto companyId={companyId} pasta={`diagnostico/${osSel?.id ?? 'sem-os'}`} rotulo="Foto do item"
                     chaveAjuda="oficina.diagnostico.fotos_enviar" testId="diag-item-fotos"
                     aoSubir={ligarFotoDiag(it.id ?? null)} aoTerminar={fimFotosDiag} />
                 ) : (
-                  <span style={{ fontSize: 11, color: ESP60 }}>salve o laudo p/ anexar foto a este item</span>
+                  <span style={{ fontSize: 'var(--ps-fs-xs)', color: ESP60 }}>salve o laudo p/ anexar foto a este item</span>
                 )}
               </div>
             </div>
@@ -547,7 +552,7 @@ export default function DiagnosticoPage() {
           {/* A2 · o catálogo (busca/toggle acima) é o caminho padrão. Digitar livre continua possível,
               mas é a exceção — não liga a estoque/tempário/custo — por isso fica secundário (RD-58). */}
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 11, color: ESP60 }}>Não achou no catálogo?</span>
+            <span style={{ fontSize: 'var(--ps-fs-xs)', color: ESP60 }}>Não achou no catálogo?</span>
             <button onClick={() => addLinha(modoItem)} style={{ ...btnLineGhost, flex: 1 }}>
               <Plus size={13} /> Digitar {modoItem === 'peca' ? 'peça' : 'serviço'} livre
             </button>
@@ -555,9 +560,9 @@ export default function DiagnosticoPage() {
 
           {/* RD-51 · avisar, não bloquear: item livre não puxa custo/estoque nem tempo padrão do catálogo */}
           {itens.some((i) => i.descricao.trim() && !i.produto_id && !i.servico_id) && (
-            <div style={{ marginTop: 10, display: 'flex', gap: 8, alignItems: 'flex-start', padding: '8px 10px', borderRadius: 10, border: `1px solid ${AMBER}`, background: 'rgba(180,83,9,0.06)' }}>
-              <span style={{ fontSize: 14, lineHeight: '18px' }}>⚠️</span>
-              <span style={{ fontSize: 12, color: AMBER, fontWeight: 600 }}>
+            <div style={{ marginTop: 10, display: 'flex', gap: 8, alignItems: 'flex-start', padding: '8px 10px', borderRadius: 10, border: `1px solid ${AMBER}`, background: 'color-mix(in srgb, var(--ps-destaque) 8%, var(--ps-superficie))' }}>
+              <span style={{ fontSize: 'var(--ps-fs-sm)', lineHeight: '18px' }}>⚠️</span>
+              <span style={{ fontSize: 'var(--ps-fs-xs)', color: AMBER, fontWeight: 600 }}>
                 Há item digitado à mão. Item livre não puxa custo/estoque (peça) nem tempo padrão (serviço) — quando existir no catálogo, prefira buscar acima.
               </span>
             </div>
@@ -566,10 +571,10 @@ export default function DiagnosticoPage() {
           {/* RD-41 · total do orçamento (operacional; faturamento continua [→GE]) */}
           {resumo && (resumo.qtd_aprovados > 0 || resumo.qtd_pendentes > 0 || resumo.qtd_recusados > 0) && (
             <div style={{ marginTop: 14, paddingTop: 12, borderTop: `1px solid ${LINE}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <span style={{ fontSize: 12, color: ESP60 }}>
+              <span style={{ fontSize: 'var(--ps-fs-xs)', color: ESP60 }}>
                 {resumo.qtd_aprovados} aprovado(s){resumo.qtd_pendentes ? ` · ${resumo.qtd_pendentes} aguardando` : ''}{resumo.qtd_recusados ? ` · ${resumo.qtd_recusados} recusado(s)` : ''}
               </span>
-              <span style={{ fontSize: 16, fontWeight: 800, color: OK }}>Total aprovado {brl(resumo.total_aprovado)}</span>
+              <span style={{ fontSize: 'var(--ps-fs-base)', fontWeight: 800, color: OK }}>Total aprovado {brl(resumo.total_aprovado)}</span>
             </div>
           )}
         </Sec>
@@ -578,9 +583,9 @@ export default function DiagnosticoPage() {
         <Sec titulo={ramo.automotivo ? 'Fotos do diagnóstico' : `Fotos da ${ramo.objetoLabelCurto}`}>
           <FotosMultiplas companyId={companyId} pasta={`diagnostico/${osSel?.id ?? 'sem-os'}`} rotulo="Fotos"
             chaveAjuda="oficina.diagnostico.fotos_enviar" testId="diag-fotos" aoSubir={ligarFotoDiag(null)} aoTerminar={fimFotosDiag} />
-          <div style={{ fontSize: 11, color: ESP60, marginTop: 6 }}>Ex.: peça com defeito, vazamento, desgaste. Aparecem na impressão da OS (histórico fotográfico).</div>
+          <div style={{ fontSize: 'var(--ps-fs-xs)', color: ESP60, marginTop: 6 }}>Ex.: peça com defeito, vazamento, desgaste. Aparecem na impressão da OS (histórico fotográfico).</div>
           {/* DVI · contador + referência do setor (sem chantagem, só o número) */}
-          <div style={{ fontSize: 12, color: fotosDiag.length >= 20 ? OK : GOLD, fontWeight: 700, marginTop: 8 }}>
+          <div style={{ fontSize: 'var(--ps-fs-xs)', color: fotosDiag.length >= 20 ? OK : GOLD, fontWeight: 700, marginTop: 8 }}>
             📷 {fotosDiag.length} foto(s) nesta OS
             <span style={{ fontWeight: 400, color: ESP60 }}> · inspeções com 20+ fotos aprovam ~30% mais</span>
           </div>
@@ -588,27 +593,27 @@ export default function DiagnosticoPage() {
           {fotosDiag.length > 0 && (
             <div data-ajuda="oficina.diagnostico.foto_legenda" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(96px, 1fr))', gap: 10, marginTop: 12 }}>
               {fotosDiag.map((f) => (
-                <div key={f.id} style={{ position: 'relative', border: `1px solid ${LINE}`, borderRadius: 10, overflow: 'hidden', background: '#fff' }}>
+                <div key={f.id} style={{ position: 'relative', border: `1px solid ${LINE}`, borderRadius: 10, overflow: 'hidden', background: 'var(--ps-superficie)' }}>
                   <button
-                    onClick={() => void excluirFoto(f)}
+                    onClick={() => setFotoExcluir(f)}
                     title="Excluir foto" aria-label="Excluir foto"
-                    style={{ position: 'absolute', top: 4, right: 4, zIndex: 2, width: 22, height: 22, borderRadius: 999, border: 'none', background: 'rgba(61,35,20,0.62)', color: '#fff', fontSize: 13, lineHeight: 1, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0 }}
+                    style={{ position: 'absolute', top: 4, right: 4, zIndex: 2, width: 22, height: 22, borderRadius: 999, border: 'none', background: 'color-mix(in srgb, var(--ps-texto) 62%, transparent)', color: 'var(--ps-superficie)', fontSize: 'var(--ps-fs-sm)', lineHeight: 1, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0 }}
                   >
                     <X size={13} />
                   </button>
                   {/* DVI · marca de foto anotada (o cliente vê a anotação no orçamento) */}
                   {temAnotacao(f.anotacao) && (
-                    <span title="Foto anotada" style={{ position: 'absolute', top: 4, left: 4, zIndex: 2, background: 'rgba(226,59,59,0.92)', color: '#fff', borderRadius: 999, fontSize: 10, fontWeight: 800, padding: '2px 6px', display: 'inline-flex', alignItems: 'center', gap: 3 }}><Pencil size={10} /> anotada</span>
+                    <span title="Foto anotada" style={{ position: 'absolute', top: 4, left: 4, zIndex: 2, background: 'color-mix(in srgb, var(--ps-vermelho) 85%, var(--ps-texto))', color: 'var(--ps-superficie)', borderRadius: 999, fontSize: 'var(--ps-fs-xs)', fontWeight: 800, padding: '2px 6px', display: 'inline-flex', alignItems: 'center', gap: 3 }}><Pencil size={10} /> anotada</span>
                   )}
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   {f._url ? <img src={f._url} alt={f.descricao ?? 'foto'} onClick={() => f._url && setFotoZoom({ url: f._url, anotacao: f.anotacao })} title="Clique para ampliar" style={{ width: '100%', height: 72, objectFit: 'cover', display: 'block', cursor: 'zoom-in' }} />
-                    : <div style={{ width: '100%', height: 72, background: '#F0EADE' }} />}
+                    : <div style={{ width: '100%', height: 72, background: 'color-mix(in srgb, var(--ps-borda) 45%, var(--ps-superficie))' }} />}
                   <input value={legDiag[f.id] ?? ''} onChange={(e) => setLegDiag((p) => ({ ...p, [f.id]: e.target.value }))} onBlur={() => void salvarLegendaDiag(f)}
                     placeholder="Legenda (opcional)" aria-label="Legenda da foto" maxLength={200} title={f.criado_por_nome ? `por ${f.criado_por_nome}` : undefined}
-                    style={{ width: '100%', boxSizing: 'border-box', border: 'none', borderTop: `1px solid ${LINE}`, padding: '5px 7px', fontSize: 10.5, color: ESP, background: '#fff' }} />
+                    style={{ width: '100%', boxSizing: 'border-box', border: 'none', borderTop: `1px solid ${LINE}`, padding: '5px 7px', fontSize: 'var(--ps-fs-xs)', color: ESP, background: 'var(--ps-superficie)' }} />
                   {f._url && (
                     <button onClick={() => setAnotarFoto(f)} title="Anotar na foto"
-                      style={{ width: '100%', borderTop: `1px solid ${LINE}`, background: '#fff', color: ESP, border: 'none', padding: '6px 0', fontSize: 11, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}>
+                      style={{ width: '100%', borderTop: `1px solid ${LINE}`, background: 'var(--ps-superficie)', color: ESP, border: 'none', padding: '6px 0', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}>
                       <Pencil size={12} /> {temAnotacao(f.anotacao) ? 'Editar anotação' : 'Anotar'}
                     </button>
                   )}
@@ -617,7 +622,7 @@ export default function DiagnosticoPage() {
             </div>
           )}
           {fotosDiag.length > 0 && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, color: ESP60, marginTop: 6 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs)', color: ESP60, marginTop: 6 }}>
               Legenda: toque na linha abaixo da foto <AjudaCampo chave="oficina.diagnostico.foto_legenda" />
             </div>
           )}
@@ -626,21 +631,21 @@ export default function DiagnosticoPage() {
         {/* DVI (Onda 2) · Enviar orçamento ao cliente — a foto vira dinheiro. Só com item salvo (o link
             mostra os itens do laudo). O aprovado × orçado desta OS aparece no total acima (resumo). */}
         <Sec titulo="Enviar orçamento ao cliente">
-          <div style={{ fontSize: 12, color: ESP60, marginBottom: 10 }}>
+          <div style={{ fontSize: 'var(--ps-fs-xs)', color: ESP60, marginBottom: 10 }}>
             O cliente abre um link pelo WhatsApp, vê as fotos e o preço de cada item, e aprova o que quiser. A aprovação volta pra cá na hora.
           </div>
           {itens.some((i) => i.id) ? (
             <button onClick={() => void enviarOrcamento()} disabled={enviandoLink}
-              style={{ ...btnGold, background: WHATS, color: '#fff', width: '100%', minHeight: 48, fontSize: 15, gap: 8, cursor: enviandoLink ? 'wait' : 'pointer' }}>
+              style={{ ...btnGold, background: WHATS, color: 'var(--ps-superficie)', width: '100%', minHeight: 48, fontSize: 'var(--ps-fs-sm)', gap: 8, cursor: enviandoLink ? 'wait' : 'pointer' }}>
               <MessageCircle size={18} /> {enviandoLink ? 'Gerando link…' : 'Enviar orçamento pelo WhatsApp'}
             </button>
           ) : (
-            <div style={{ fontSize: 12, color: ESP60 }}>Salve o laudo com ao menos um item para gerar o link do cliente.</div>
+            <div style={{ fontSize: 'var(--ps-fs-xs)', color: ESP60 }}>Salve o laudo com ao menos um item para gerar o link do cliente.</div>
           )}
           {linkPub && (
-            <div style={{ marginTop: 12, border: `1px solid ${LINE}`, borderRadius: 10, padding: 12, background: 'rgba(31,168,85,0.05)' }}>
-              <div style={{ fontSize: 11, color: ESP60, marginBottom: 4 }}>Link do cliente (vale 7 dias) — se o WhatsApp não abriu, copie e envie:</div>
-              <div style={{ fontSize: 12, color: ESP, wordBreak: 'break-all', fontWeight: 600, marginBottom: 8 }}>{linkPub}</div>
+            <div style={{ marginTop: 12, border: `1px solid ${LINE}`, borderRadius: 10, padding: 12, background: 'color-mix(in srgb, var(--ps-verde) 8%, var(--ps-superficie))' }}>
+              <div style={{ fontSize: 'var(--ps-fs-xs)', color: ESP60, marginBottom: 4 }}>Link do cliente (vale 7 dias) — se o WhatsApp não abriu, copie e envie:</div>
+              <div style={{ fontSize: 'var(--ps-fs-xs)', color: ESP, wordBreak: 'break-all', fontWeight: 600, marginBottom: 8 }}>{linkPub}</div>
               <div style={{ display: 'flex', gap: 8 }}>
                 <button onClick={() => void copiarLink()} style={{ ...btnLine, flex: 1 }}><Copy size={14} /> Copiar link</button>
                 <a href={linkPub} target="_blank" rel="noopener noreferrer" style={{ ...btnLine, flex: 1, textDecoration: 'none' }}><ExternalLink size={14} /> Abrir prévia</a>
@@ -650,36 +655,36 @@ export default function DiagnosticoPage() {
         </Sec>
       </div>
 
-      <div style={{ position: 'fixed', bottom: 0, left: 0, right: 0, background: '#fff', borderTop: `1px solid ${LINE}`, padding: '10px 14px', display: 'flex', justifyContent: 'center' }}>
+      <div style={{ position: 'fixed', bottom: 0, left: 0, right: 0, background: 'var(--ps-superficie)', borderTop: `1px solid ${LINE}`, padding: '10px 14px', display: 'flex', justifyContent: 'center' }}>
         <div style={{ display: 'flex', gap: 8, maxWidth: 560, width: '100%' }}>
-          <button onClick={salvar} disabled={salvando} style={{ ...btnGold, flex: 1, fontSize: 15, minHeight: 48 }}>
+          <button onClick={salvar} disabled={salvando} style={{ ...btnGold, flex: 1, fontSize: 'var(--ps-fs-sm)', minHeight: 48 }}>
             {salvando ? 'Salvando…' : 'Salvar laudo'}
           </button>
           <button onClick={abrirCotar} disabled={salvando} title="Gerar cotação de compra das peças (comparar fornecedores)"
-            style={{ ...btnLine, flex: 1, fontSize: 14, minHeight: 48, justifyContent: 'center', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            style={{ ...btnLine, flex: 1, fontSize: 'var(--ps-fs-sm)', minHeight: 48, justifyContent: 'center', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <Package size={16} /> Gerar cotação
           </button>
         </div>
       </div>
       {/* RD-26 · seleção de peças p/ cotação (serviço não entra; estoque vem desmarcado) */}
       {cotarAberto && osSel && (
-        <div onClick={fecharCotar} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 60, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
-          <div onClick={(e) => e.stopPropagation()} style={{ background: '#fff', borderRadius: '16px 16px 0 0', width: '100%', maxWidth: 560, maxHeight: '82vh', overflowY: 'auto', padding: 16 }}>
+        <div onClick={fecharCotar} style={{ position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-texto) 45%, transparent)', zIndex: 60, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
+          <div onClick={(e) => e.stopPropagation()} style={{ background: 'var(--ps-superficie)', borderRadius: '16px 16px 0 0', width: '100%', maxWidth: 560, maxHeight: '82vh', overflowY: 'auto', padding: 16 }}>
             {!cotacaoCriada ? (
               // ── Fase 1 · escolher peças e gerar a cotação ──
               <>
-                <div style={{ fontSize: 16, fontWeight: 800, color: ESP, marginBottom: 4 }}>Gerar cotação de compra</div>
-                <div style={{ fontSize: 12, color: ESP60, marginBottom: 12 }}>Marque as peças que precisam cotar. Serviços não entram; itens em estoque vêm desmarcados.</div>
+                <div style={{ fontSize: 'var(--ps-fs-base)', fontWeight: 800, color: ESP, marginBottom: 4 }}>Gerar cotação de compra</div>
+                <div style={{ fontSize: 'var(--ps-fs-xs)', color: ESP60, marginBottom: 12 }}>Marque as peças que precisam cotar. Serviços não entram; itens em estoque vêm desmarcados.</div>
                 {pecasCotaveis().length === 0 ? (
-                  <div style={{ fontSize: 13, color: ESP60, padding: '16px 0' }}>Nenhuma peça salva para cotar. Salve o laudo primeiro.</div>
+                  <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESP60, padding: '16px 0' }}>Nenhuma peça salva para cotar. Salve o laudo primeiro.</div>
                 ) : pecasCotaveis().map((p) => {
                   const on = cotarSel.has(p.id as string)
                   return (
                     <label key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 4px', borderBottom: `1px solid ${LINE}`, cursor: 'pointer' }}>
                       <input type="checkbox" checked={on} onChange={() => setCotarSel((s) => { const n = new Set(s); if (n.has(p.id as string)) n.delete(p.id as string); else n.add(p.id as string); return n })} style={{ width: 18, height: 18, flexShrink: 0 }} />
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 13, fontWeight: 600, color: ESP, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.descricao || 'Peça'}</div>
-                        <div style={{ fontSize: 11, color: ESP60 }}>Qtd {p.quantidade || '1'}{p.produto_id ? (p._estoque != null ? ` · estoque ${Number(p._estoque)}` : ' · catálogo') : ' · item livre'}</div>
+                        <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 600, color: ESP, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.descricao || 'Peça'}</div>
+                        <div style={{ fontSize: 'var(--ps-fs-xs)', color: ESP60 }}>Qtd {p.quantidade || '1'}{p.produto_id ? (p._estoque != null ? ` · estoque ${Number(p._estoque)}` : ' · catálogo') : ' · item livre'}</div>
                       </div>
                     </label>
                   )
@@ -694,27 +699,27 @@ export default function DiagnosticoPage() {
             ) : (
               // ── Fase 2 · convidar fornecedores para a cotação recém-criada ([→GE]) ──
               <>
-                <div style={{ fontSize: 16, fontWeight: 800, color: ESP, marginBottom: 4 }}>Convidar fornecedores · Cotação {cotacaoCriada.numero}</div>
-                <div style={{ fontSize: 12, color: ESP60, marginBottom: 12 }}>Selecione quem receberá o pedido de cotação. A comparação das propostas é feita em Compras.</div>
+                <div style={{ fontSize: 'var(--ps-fs-base)', fontWeight: 800, color: ESP, marginBottom: 4 }}>Convidar fornecedores · Cotação {cotacaoCriada.numero}</div>
+                <div style={{ fontSize: 'var(--ps-fs-xs)', color: ESP60, marginBottom: 12 }}>Selecione quem receberá o pedido de cotação. A comparação das propostas é feita em Compras.</div>
                 <div style={{ position: 'relative', marginBottom: 10 }}>
                   <Search size={15} style={{ position: 'absolute', left: 10, top: 10, color: ESP60 }} />
                   <input value={buscaFornec} onChange={(e) => setBuscaFornec(e.target.value)} placeholder="Buscar fornecedor…"
-                    style={{ width: '100%', padding: '9px 10px 9px 30px', border: `1px solid ${LINE}`, borderRadius: 8, fontSize: 13, color: ESP, boxSizing: 'border-box' }} />
+                    style={{ width: '100%', padding: '9px 10px 9px 30px', border: `1px solid ${LINE}`, borderRadius: 8, fontSize: 'var(--ps-fs-sm)', color: ESP, boxSizing: 'border-box' }} />
                 </div>
                 <div style={{ maxHeight: '42vh', overflowY: 'auto' }}>
                   {(() => {
                     const t = buscaFornec.trim().toLowerCase()
                     const lista = t ? fornecedores.filter((f) => f.nome.toLowerCase().includes(t) || (f.local ?? '').toLowerCase().includes(t)) : fornecedores
-                    if (fornecedores.length === 0) return <div style={{ fontSize: 13, color: ESP60, padding: '16px 0' }}>Nenhum fornecedor ativo cadastrado.</div>
-                    if (lista.length === 0) return <div style={{ fontSize: 13, color: ESP60, padding: '16px 0' }}>Nenhum fornecedor encontrado.</div>
+                    if (fornecedores.length === 0) return <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESP60, padding: '16px 0' }}>Nenhum fornecedor ativo cadastrado.</div>
+                    if (lista.length === 0) return <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESP60, padding: '16px 0' }}>Nenhum fornecedor encontrado.</div>
                     return lista.map((f) => {
                       const on = convidarSel.has(f.id)
                       return (
                         <label key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 4px', borderBottom: `1px solid ${LINE}`, cursor: 'pointer' }}>
                           <input type="checkbox" checked={on} onChange={() => setConvidarSel((s) => { const n = new Set(s); if (n.has(f.id)) n.delete(f.id); else n.add(f.id); return n })} style={{ width: 18, height: 18, flexShrink: 0 }} />
                           <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ fontSize: 13, fontWeight: 600, color: ESP, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.nome}</div>
-                            {f.local && <div style={{ fontSize: 11, color: ESP60 }}>{f.local}</div>}
+                            <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 600, color: ESP, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.nome}</div>
+                            {f.local && <div style={{ fontSize: 'var(--ps-fs-xs)', color: ESP60 }}>{f.local}</div>}
                           </div>
                         </label>
                       )
@@ -741,7 +746,7 @@ export default function DiagnosticoPage() {
       {/* Lightbox: foto em tamanho grande (clique na miniatura). Toque/clique fora fecha. */}
       {fotoZoom && (
         <div onClick={() => setFotoZoom(null)}
-          style={{ position: 'fixed', inset: 0, zIndex: 60, background: 'rgba(0,0,0,0.85)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+          style={{ position: 'fixed', inset: 0, zIndex: 60, background: 'color-mix(in srgb, var(--ps-texto) 85%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
           {/* wrapper shrink-wrap: a anotação (0..1) casa exatamente com a imagem em contain */}
           <div style={{ position: 'relative', display: 'inline-block', lineHeight: 0, maxWidth: '100%', maxHeight: '100%' }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -749,7 +754,7 @@ export default function DiagnosticoPage() {
             <AnotacaoOverlay anotacao={fotoZoom.anotacao} strokeWidth={3} />
           </div>
           <button type="button" aria-label="Fechar" onClick={() => setFotoZoom(null)}
-            style={{ position: 'fixed', top: 14, right: 14, width: 40, height: 40, borderRadius: 999, border: 'none', background: 'rgba(255,255,255,0.9)', color: '#3D2314', fontSize: 20, fontWeight: 700, cursor: 'pointer' }}>×</button>
+            style={{ position: 'fixed', top: 14, right: 14, width: 40, height: 40, borderRadius: 999, border: 'none', background: 'color-mix(in srgb, var(--ps-superficie) 90%, transparent)', color: 'var(--ps-estrutura)', fontSize: 'var(--ps-fs-lg)', fontWeight: 700, cursor: 'pointer' }}>×</button>
         </div>
       )}
       {/* DVI (Onda 2) · editor de anotação da foto */}
@@ -758,28 +763,44 @@ export default function DiagnosticoPage() {
           onFechar={() => setAnotarFoto(null)}
           onSalvo={() => { setMsg('✏️ Anotação salva'); if (osSel) void carregarFotos(osSel.id) }} />
       )}
+      {/* RD-106 · confirmação de exclusão de foto em modal do produto (substitui window.confirm) */}
+      {fotoExcluir && (
+        <div onClick={() => { if (!excluindoFoto) setFotoExcluir(null) }}
+          style={{ position: 'fixed', inset: 0, zIndex: 65, background: 'color-mix(in srgb, var(--ps-texto) 45%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+          <div onClick={(e) => e.stopPropagation()}
+            style={{ background: 'var(--ps-superficie)', border: `1px solid ${LINE}`, borderRadius: 14, padding: 18, width: '100%', maxWidth: 400 }}>
+            <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: ESP, marginBottom: 6 }}>Excluir esta foto?</div>
+            <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESP60, marginBottom: 16 }}>Ela sai do histórico fotográfico da OS — some também da impressão. Não dá para desfazer.</div>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button type="button" onClick={() => setFotoExcluir(null)} disabled={excluindoFoto} style={btnLine}>Cancelar</button>
+              <button type="button" onClick={() => void excluirFoto()} disabled={excluindoFoto}
+                style={{ ...btnGold, background: RED, color: 'var(--ps-superficie)', opacity: excluindoFoto ? 0.6 : 1 }}>{excluindoFoto ? 'Excluindo…' : 'Excluir foto'}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
 
 function Sec({ titulo, children, ajuda }: { titulo: string; children: React.ReactNode; ajuda?: string }) {
   return (
-    <div style={{ background: '#fff', border: `1px solid ${LINE}`, borderRadius: 14, padding: 14, marginBottom: 12 }}>
-      <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: ESP60, fontWeight: 700, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 4 }}>{titulo}{ajuda && <AjudaCampo chave={ajuda} />}</div>
+    <div style={{ background: 'var(--ps-superficie)', border: `1px solid ${LINE}`, borderRadius: 14, padding: 14, marginBottom: 12 }}>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.5, color: ESP60, fontWeight: 700, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 4 }}>{titulo}{ajuda && <AjudaCampo chave={ajuda} />}</div>
       {children}
     </div>
   )
 }
 function Campo({ l, children, ajuda }: { l: string; children: React.ReactNode; ajuda?: string }) {
-  return <div><div style={{ fontSize: 11, color: ESP60, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 4 }}>{l}{ajuda && <AjudaCampo chave={ajuda} />}</div>{children}</div>
+  return <div><div style={{ fontSize: 'var(--ps-fs-xs)', color: ESP60, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 4 }}>{l}{ajuda && <AjudaCampo chave={ajuda} />}</div>{children}</div>
 }
 function Toast({ children }: { children: React.ReactNode }) {
-  return <div style={{ position: 'fixed', bottom: 74, left: '50%', transform: 'translateX(-50%)', background: ESP, color: '#fff', padding: '10px 16px', borderRadius: 999, fontSize: 13, zIndex: 70, maxWidth: '92%', textAlign: 'center' }}>{children}</div>
+  return <div style={{ position: 'fixed', bottom: 74, left: '50%', transform: 'translateX(-50%)', background: ESP, color: 'var(--ps-superficie)', padding: '10px 16px', borderRadius: 999, fontSize: 'var(--ps-fs-sm)', zIndex: 70, maxWidth: '92%', textAlign: 'center' }}>{children}</div>
 }
-const inp: CSSProperties = { width: '100%', padding: '11px 12px', border: `1px solid ${LINE}`, borderRadius: 10, fontSize: 15, background: '#fff', color: ESP, outline: 'none', fontFamily: 'inherit' }
-const btnGold: CSSProperties = { background: GOLD, color: '#3D2314', border: 'none', borderRadius: 10, padding: '11px 16px', fontSize: 14, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }
-const btnLine: CSSProperties = { background: '#fff', color: ESP, border: `1px solid ${LINE}`, borderRadius: 10, padding: '11px 12px', fontSize: 14, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4 }
+const inp: CSSProperties = { width: '100%', padding: '11px 12px', border: `1px solid ${LINE}`, borderRadius: 10, fontSize: 'var(--ps-fs-sm)', background: 'var(--ps-superficie)', color: ESP, outline: 'none', fontFamily: 'inherit' }
+const btnGold: CSSProperties = { background: GOLD, color: 'var(--ps-estrutura)', border: 'none', borderRadius: 10, padding: '11px 16px', fontSize: 'var(--ps-fs-sm)', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }
+const btnLine: CSSProperties = { background: 'var(--ps-superficie)', color: ESP, border: `1px solid ${LINE}`, borderRadius: 10, padding: '11px 12px', fontSize: 'var(--ps-fs-sm)', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4 }
 // A2 · botão secundário (digitar livre = exceção ao catálogo): menor, sem preenchimento, discreto.
-const btnLineGhost: CSSProperties = { background: 'transparent', color: ESP60, border: `1px dashed ${LINE}`, borderRadius: 10, padding: '8px 10px', fontSize: 12, fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4 }
-const chip: CSSProperties = { border: `1px solid ${LINE}`, borderRadius: 999, padding: '6px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }
-const linkBtn: CSSProperties = { background: 'none', border: 'none', color: ESP60, fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer', padding: 0 }
+const btnLineGhost: CSSProperties = { background: 'transparent', color: ESP60, border: `1px dashed ${LINE}`, borderRadius: 10, padding: '8px 10px', fontSize: 'var(--ps-fs-xs)', fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4 }
+const chip: CSSProperties = { border: `1px solid ${LINE}`, borderRadius: 999, padding: '6px 12px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, cursor: 'pointer' }
+const linkBtn: CSSProperties = { background: 'none', border: 'none', color: ESP60, fontSize: 'var(--ps-fs-sm)', display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer', padding: 0 }

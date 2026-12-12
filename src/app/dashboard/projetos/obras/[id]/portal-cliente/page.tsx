@@ -51,6 +51,34 @@ type Acesso = {
   ativo: boolean; criado_em: string; convidado_por_nome: string | null
   revogado_em: string | null; revogado_motivo: string | null
 }
+type Aprovacao = {
+  id: string; tipo: string; titulo: string; descricao: string | null
+  valor_referencia: number | null; status: 'pendente' | 'aprovado' | 'recusado'
+  criado_por_nome: string | null; criado_em: string
+  decidido_por_nome: string | null; decidido_em: string | null; decisao_comentario: string | null
+}
+const APROV_TIPOS: { v: string; r: string }[] = [
+  { v: 'orcamento', r: 'Orçamento' },
+  { v: 'alteracao', r: 'Alteração de escopo' },
+  { v: 'medicao', r: 'Medição' },
+  { v: 'servico_extra', r: 'Serviço extra' },
+]
+const aprovTipoRotulo = (t: string) => APROV_TIPOS.find((x) => x.v === t)?.r ?? t
+// Pastas = os tipos de documento de erp_obra_arquivos. A equipe escolhe quais o cliente vê (padrão OCULTO).
+type Pasta = { tipo: string; qtd_docs: number; visivel: boolean }
+type DocPortal = { id: string; tipo: string; nome_arquivo: string; mime_type: string | null; tamanho_bytes: number | null; enviado_em: string | null }
+const PASTA_LABEL: Record<string, string> = {
+  termo_entrega: 'Termo de entrega', art_rrt: 'ART / RRT', as_built: 'As built',
+  laudo: 'Laudo', foto: 'Foto', nota: 'Nota / documento', outro: 'Outro',
+}
+const pastaLabel = (v: string) => PASTA_LABEL[v] ?? v
+const fmtBytes = (b: number | null | undefined) => {
+  const n = Number(b ?? 0)
+  if (!n) return ''
+  if (n < 1024) return `${n} B`
+  if (n < 1048576) return `${Math.round(n / 1024)} KB`
+  return `${(n / 1048576).toFixed(1)} MB`
+}
 
 export default function PortalClienteObraPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params)
@@ -66,9 +94,21 @@ export default function PortalClienteObraPage({ params }: { params: Promise<{ id
   const [fotos, setFotos] = useState<FotoDia[]>([])
   const [medicoes, setMedicoes] = useState<MedicaoPrev[]>([])
   const [previaCarregando, setPreviaCarregando] = useState(true)
+  const [aprovacoes, setAprovacoes] = useState<Aprovacao[]>([])
+  const [aprovTipo, setAprovTipo] = useState('medicao')
+  const [aprovTitulo, setAprovTitulo] = useState('')
+  const [aprovDescricao, setAprovDescricao] = useState('')
+  const [aprovValor, setAprovValor] = useState('')
+  const [salvandoAprov, setSalvandoAprov] = useState(false)
+  const [pastas, setPastas] = useState<Pasta[]>([])
+  const [documentos, setDocumentos] = useState<DocPortal[]>([])
+  const [salvandoPasta, setSalvandoPasta] = useState<string | null>(null)
   // RD-106: revogação de acesso em modal do padrão PS (nunca window.prompt do navegador).
   const [confirmar, setConfirmar] = useState<Acesso | null>(null)
   const [motivoRevogar, setMotivoRevogar] = useState('')
+  // RD-106: exclusão de pedido também em modal do padrão PS (nunca window.confirm do navegador).
+  const [confirmarExcluir, setConfirmarExcluir] = useState<Aprovacao | null>(null)
+  const [excluindoAprov, setExcluindoAprov] = useState(false)
 
   const carregar = useCallback(async () => {
     setCarregando(true); setErro('')
@@ -114,6 +154,22 @@ export default function PortalClienteObraPage({ params }: { params: Promise<{ id
 
   useEffect(() => { void carregarPrevia() }, [carregarPrevia])
 
+  // Pastas visíveis + documentos liberados (recarrega após cada mudança de visibilidade).
+  const carregarPastasEDocs = useCallback(async () => {
+    try {
+      const [ps, dc] = await Promise.all([
+        supabase.rpc('fn_obra_portal_pastas_listar', { p_obra_id: id }),
+        supabase.rpc('fn_obra_portal_documentos', { p_obra_id: id }),
+      ])
+      if (!ps.error && Array.isArray(ps.data)) setPastas(ps.data as Pasta[])
+      if (!dc.error && Array.isArray(dc.data)) setDocumentos(dc.data as DocPortal[])
+    } catch {
+      /* complementar: nunca derruba a tela de gestão de acesso */
+    }
+  }, [id])
+
+  useEffect(() => { void carregarPastasEDocs() }, [carregarPastasEDocs])
+
   const convidar = useCallback(async () => {
     const alvo = email.trim()
     if (!alvo) { setErro('Informe o e-mail do cliente.'); return }
@@ -145,6 +201,72 @@ export default function PortalClienteObraPage({ params }: { params: Promise<{ id
       setErro(erroAmigavel(e, 'Não foi possível revogar o acesso.'))
     }
   }, [carregar, confirmar, motivoRevogar])
+
+  // Aprovações do cliente (SLICE 2) — a equipe registra; o cliente decide no portal, com rastro.
+  const carregarAprovacoes = useCallback(async () => {
+    try {
+      const { data, error } = await supabase.rpc('fn_obra_portal_aprovacoes_listar', { p_obra_id: id })
+      if (error) { if (recursoEmLiberacao(error)) setEmLiberacao(true); return }
+      setAprovacoes((data ?? []) as Aprovacao[])
+    } catch {
+      /* complementar: nunca derruba a tela */
+    }
+  }, [id])
+
+  useEffect(() => { void carregarAprovacoes() }, [carregarAprovacoes])
+
+  const registrarAprov = useCallback(async () => {
+    const titulo = aprovTitulo.trim()
+    if (!titulo) { setErro('Dê um título para o pedido de aprovação.'); return }
+    const valorNum = aprovValor.trim() ? Number(aprovValor.replace(/\./g, '').replace(',', '.')) : null
+    if (valorNum != null && !Number.isFinite(valorNum)) { setErro('Valor de referência inválido.'); return }
+    setSalvandoAprov(true); setErro(''); setAviso('')
+    try {
+      const { error } = await supabase.rpc('fn_obra_portal_aprovacao_registrar', {
+        p_obra_id: id, p_tipo: aprovTipo, p_titulo: titulo,
+        p_descricao: aprovDescricao.trim() || null, p_valor: valorNum,
+      })
+      if (error) throw error
+      setAprovTitulo(''); setAprovDescricao(''); setAprovValor('')
+      setAviso('Pedido de aprovação registrado. O cliente já pode responder no portal.')
+      await carregarAprovacoes()
+    } catch (e) {
+      setErro(erroAmigavel(e, 'Não foi possível registrar o pedido de aprovação.'))
+    } finally {
+      setSalvandoAprov(false)
+    }
+  }, [aprovTipo, aprovTitulo, aprovDescricao, aprovValor, id, carregarAprovacoes])
+
+  const excluirAprov = useCallback(async () => {
+    const a = confirmarExcluir
+    if (!a) return
+    setErro(''); setAviso(''); setExcluindoAprov(true)
+    try {
+      const { error } = await supabase.rpc('fn_obra_portal_aprovacao_excluir', { p_aprovacao_id: a.id })
+      if (error) throw error
+      setConfirmarExcluir(null)
+      setAviso('Pedido excluído.')
+      await carregarAprovacoes()
+    } catch (e) {
+      setErro(erroAmigavel(e, 'Não foi possível excluir o pedido.'))
+    } finally {
+      setExcluindoAprov(false)
+    }
+  }, [carregarAprovacoes, confirmarExcluir])
+  const alternarPasta = useCallback(async (p: Pasta, visivel: boolean) => {
+    setSalvandoPasta(p.tipo); setErro(''); setAviso('')
+    setPastas((prev) => prev.map((x) => (x.tipo === p.tipo ? { ...x, visivel } : x))) // otimista
+    try {
+      const { error } = await supabase.rpc('fn_obra_portal_pasta_set', { p_obra_id: id, p_tipo: p.tipo, p_visivel: visivel })
+      if (error) throw error
+      await carregarPastasEDocs()
+    } catch (e) {
+      setPastas((prev) => prev.map((x) => (x.tipo === p.tipo ? { ...x, visivel: !visivel } : x))) // reverte
+      setErro(erroAmigavel(e, 'Não foi possível salvar a visibilidade da pasta.'))
+    } finally {
+      setSalvandoPasta(null)
+    }
+  }, [id, carregarPastasEDocs])
 
   const ativos = useMemo(() => acessos.filter((a) => a.ativo), [acessos])
   const revogados = useMemo(() => acessos.filter((a) => !a.ativo), [acessos])
@@ -257,6 +379,125 @@ export default function PortalClienteObraPage({ params }: { params: Promise<{ id
               </div>
             )}
 
+            {/* Aprovações do cliente (SLICE 2) */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 28 }}>
+              <h2 style={{ fontSize: 16, fontWeight: 800, color: ESP, margin: 0 }}>Aprovações do cliente</h2>
+              <AjudaCampo chave="obra.portal.aprovacoes" rota={ROTA} />
+              <span style={{ fontSize: 12, color: MUT }}>
+                ({aprovacoes.filter((a) => a.status === 'pendente').length} pendente{aprovacoes.filter((a) => a.status === 'pendente').length === 1 ? '' : 's'})
+              </span>
+            </div>
+            <p style={{ fontSize: 12, color: MUT, marginTop: 4, maxWidth: 680 }}>
+              Registre o que o cliente precisa aprovar (orçamento, alteração, medição, serviço extra). Ele responde no portal e fica o rastro de quem aprovou e quando.
+            </p>
+
+            {/* Registrar pedido */}
+            <div style={{ ...card, marginTop: 12 }}>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+                <label style={{ flex: '1 1 160px' }}>
+                  <div style={{ ...lbl, marginBottom: 6 }}>Tipo <AjudaCampo chave="obra.portal.aprovacao_tipo" rota={ROTA} /></div>
+                  <select value={aprovTipo} onChange={(e) => setAprovTipo(e.target.value)} style={inp} data-testid="aprov-tipo">
+                    {APROV_TIPOS.map((t) => <option key={t.v} value={t.v}>{t.r}</option>)}
+                  </select>
+                </label>
+                <label style={{ flex: '2 1 240px' }}>
+                  <div style={{ ...lbl, marginBottom: 6 }}>Título e descrição <AjudaCampo chave="obra.portal.aprovacao_titulo" rota={ROTA} /></div>
+                  <input value={aprovTitulo} onChange={(e) => setAprovTitulo(e.target.value)} placeholder="ex.: Medição nº 3" style={inp} data-testid="aprov-titulo" />
+                </label>
+                <label style={{ flex: '1 1 140px' }}>
+                  <div style={{ ...lbl, marginBottom: 6 }}>Valor (opcional) <AjudaCampo chave="obra.portal.aprovacao_titulo" rota={ROTA} /></div>
+                  <input value={aprovValor} onChange={(e) => setAprovValor(e.target.value)} inputMode="decimal" placeholder="R$" style={inp} data-testid="aprov-valor" />
+                </label>
+              </div>
+              <label style={{ display: 'block', marginTop: 10 }}>
+                <div style={{ ...lbl, marginBottom: 6 }}>Descrição (opcional) <AjudaCampo chave="obra.portal.aprovacao_titulo" rota={ROTA} /></div>
+                <textarea value={aprovDescricao} onChange={(e) => setAprovDescricao(e.target.value)} placeholder="Descrição do que o cliente vai aprovar (opcional)" rows={2} style={{ ...inp, resize: 'vertical' }} data-testid="aprov-descricao" />
+              </label>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 10 }}>
+                <button onClick={() => void registrarAprov()} disabled={salvandoAprov || !aprovTitulo.trim()} style={{ ...btn(GOLD, ESP), opacity: salvandoAprov || !aprovTitulo.trim() ? 0.6 : 1 }} data-testid="aprov-registrar">
+                  {salvandoAprov ? 'Registrando…' : 'Registrar pedido'}
+                </button>
+              </div>
+            </div>
+
+            {/* Lista de pedidos */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 14 }}>
+              <span style={{ ...lbl, fontSize: 13 }}>Pedidos</span>
+              <AjudaCampo chave="obra.portal.aprovacao_status" rota={ROTA} />
+            </div>
+            {aprovacoes.length === 0 ? (
+              <div style={{ ...card, marginTop: 10, color: MUT, fontSize: 13 }} data-testid="aprov-vazio">
+                Nenhum pedido de aprovação ainda. Registre acima o que o cliente precisa aprovar.
+              </div>
+            ) : (
+              <div style={{ display: 'grid', gap: 10, marginTop: 10 }}>
+                {aprovacoes.map((a) => {
+                  const cor = a.status === 'aprovado' ? VERDE : a.status === 'recusado' ? VERM : GOLD
+                  const rot = a.status === 'aprovado' ? 'Aprovado' : a.status === 'recusado' ? 'Recusado' : 'Pendente'
+                  return (
+                    <div key={a.id} style={{ ...card, padding: 14 }} data-testid={`aprov-${a.id}`}>
+                      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: 11, fontWeight: 700, color: GOLD, background: 'rgba(200,148,26,0.1)', padding: '3px 8px', borderRadius: 14 }}>{aprovTipoRotulo(a.tipo)}</span>
+                        <div style={{ flex: '1 1 200px', minWidth: 0, fontWeight: 700, color: ESP, fontSize: 14 }}>{a.titulo}</div>
+                        {a.valor_referencia != null && <span style={{ fontSize: 13, fontWeight: 700, color: ESP }}>{fmtBRL(a.valor_referencia)}</span>}
+                        <span style={{ fontSize: 11, fontWeight: 700, color: cor, background: `${cor}1a`, padding: '4px 10px', borderRadius: 20 }}>{rot}</span>
+                      </div>
+                      {a.descricao && <div style={{ fontSize: 13, color: ESP, marginTop: 6, whiteSpace: 'pre-wrap' }}>{a.descricao}</div>}
+                      <div style={{ fontSize: 11, color: MUT, marginTop: 6 }}>
+                        Registrado em {fmtData(a.criado_em)}{a.criado_por_nome ? ` por ${a.criado_por_nome}` : ''}
+                        {a.status !== 'pendente' && (
+                          <> · {rot} em {fmtData(a.decidido_em)}{a.decidido_por_nome ? ` por ${a.decidido_por_nome}` : ''}{a.decisao_comentario ? ` — “${a.decisao_comentario}”` : ''}</>
+                        )}
+                      </div>
+                      {a.status === 'pendente' && (
+                        <div style={{ marginTop: 8 }}>
+                          <button onClick={() => setConfirmarExcluir(a)} style={{ ...btn('transparent', VERM), border: `1px solid ${VERM}`, padding: '6px 12px', fontSize: 13 }} data-testid={`aprov-excluir-${a.id}`}>
+                            Excluir
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+            {/* Pastas que o cliente vê — visibilidade por pasta, padrão OCULTO */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 28 }}>
+              <h2 style={{ fontSize: 16, fontWeight: 800, color: ESP, margin: 0 }}>Pastas que o cliente vê</h2>
+              <AjudaCampo chave="obra.portal.pastas" rota={ROTA} />
+              <span style={{ flex: 1 }} />
+              <AjudaCampo chave="obra.portal.pasta_visivel" rota={ROTA} alinhar="fim" />
+            </div>
+            <p style={{ fontSize: 12, color: MUT, marginTop: 4, maxWidth: 680 }}>
+              Escolha quais pastas de documentos o cliente acessa no portal desta obra. O padrão é <strong>oculto</strong>: nada aparece até você marcar a pasta como visível.
+            </p>
+            <div style={{ display: 'grid', gap: 10, marginTop: 12 }} data-testid="portal-pastas">
+              {pastas.length === 0 ? (
+                <div style={{ ...card, color: MUT, fontSize: 13 }}>Carregando as pastas…</div>
+              ) : (
+                pastas.map((p) => (
+                  <div key={p.tipo} style={{ ...card, padding: 14, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }} data-testid={`pasta-${p.tipo}`}>
+                    <div style={{ flex: '1 1 200px', minWidth: 0 }}>
+                      <div style={{ fontWeight: 700, color: ESP, fontSize: 14 }}>{pastaLabel(p.tipo)}</div>
+                      <div style={{ fontSize: 12, color: MUT }}>{p.qtd_docs} documento{p.qtd_docs === 1 ? '' : 's'}</div>
+                    </div>
+                    <span style={{ fontSize: 11, fontWeight: 700, color: p.visivel ? VERDE : MUT, background: p.visivel ? 'rgba(46,125,50,0.1)' : 'rgba(61,35,20,0.06)', padding: '4px 10px', borderRadius: 20 }}>
+                      {p.visivel ? 'Visível' : 'Oculto'}
+                    </span>
+                    <button
+                      onClick={() => void alternarPasta(p, !p.visivel)}
+                      disabled={salvandoPasta === p.tipo}
+                      style={{ ...btn(p.visivel ? 'transparent' : GOLD, p.visivel ? VERM : ESP), border: p.visivel ? `1px solid ${VERM}` : 'none', padding: '8px 14px', opacity: salvandoPasta === p.tipo ? 0.6 : 1 }}
+                      data-testid={`pasta-toggle-${p.tipo}`}
+                      aria-pressed={p.visivel}
+                    >
+                      {salvandoPasta === p.tipo ? 'Salvando…' : p.visivel ? 'Ocultar' : 'Mostrar ao cliente'}
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+
             {/* Prévia do portal: exatamente o que o cliente convidado enxerga (só leitura) */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 28 }}>
               <h2 style={{ fontSize: 16, fontWeight: 800, color: ESP, margin: 0 }}>Prévia do que o cliente vê</h2>
@@ -366,6 +607,25 @@ export default function PortalClienteObraPage({ params }: { params: Promise<{ id
                     </div>
                   )}
                 </div>
+
+                {/* Documentos — só das pastas marcadas visíveis */}
+                <div style={card} data-testid="previa-documentos">
+                  <div style={{ ...lbl, marginBottom: 10 }}>Documentos <AjudaCampo chave="obra.portal.documentos" rota={ROTA} /></div>
+                  {documentos.length === 0 ? (
+                    <div style={{ fontSize: 13, color: MUT }}>Nenhum documento visível para o cliente. Marque uma pasta acima como visível para liberar os arquivos dela.</div>
+                  ) : (
+                    <div style={{ display: 'grid', gap: 8 }}>
+                      {documentos.map((d, i) => (
+                        <div key={d.id} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', paddingBottom: 8, borderBottom: i < documentos.length - 1 ? `1px solid ${LINE}` : 'none' }}>
+                          <span style={{ fontSize: 12, fontWeight: 700, color: GOLD, textTransform: 'uppercase', letterSpacing: 0.5, minWidth: 92 }}>{pastaLabel(d.tipo)}</span>
+                          <span style={{ flex: '1 1 160px', fontSize: 13, color: ESP, fontWeight: 600, minWidth: 0, wordBreak: 'break-word' }}>{d.nome_arquivo}</span>
+                          {d.tamanho_bytes ? <span style={{ fontSize: 11, color: MUT }}>{fmtBytes(d.tamanho_bytes)}</span> : null}
+                          <span style={{ fontSize: 11, color: MUT }}>{fmtData(d.enviado_em)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
           </>
@@ -391,7 +651,7 @@ export default function PortalClienteObraPage({ params }: { params: Promise<{ id
               O cliente deixa de ver esta obra no portal. Você pode convidá-lo de novo depois.
             </div>
             <label style={{ display: 'block', marginBottom: 16 }}>
-              <span style={{ display: 'block', fontSize: 11, color: MUT, fontWeight: 700, marginBottom: 4 }}>Motivo (opcional)</span>
+              <span style={{ display: 'block', fontSize: 11, color: MUT, fontWeight: 700, marginBottom: 4 }}>Motivo (opcional)<AjudaCampo chave="obra.portal.revogar_motivo" rota={ROTA} /></span>
               <textarea
                 autoFocus
                 value={motivoRevogar}
@@ -404,6 +664,32 @@ export default function PortalClienteObraPage({ params }: { params: Promise<{ id
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
               <button type="button" onClick={() => setConfirmar(null)} style={{ ...btn('transparent', MUT), border: `1px solid ${LINE}`, padding: '8px 14px' }} data-testid="revogar-voltar">Voltar</button>
               <button type="button" onClick={() => void revogar()} style={{ ...btn(VERM), padding: '8px 14px' }} data-testid="revogar-confirmar">Revogar acesso</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {confirmarExcluir && (
+        <div
+          onClick={() => !excluindoAprov && setConfirmarExcluir(null)}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.45)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+          data-testid="aprov-excluir-modal"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            style={{ background: '#fff', borderRadius: 14, width: '100%', maxWidth: 440, padding: 20, border: `1px solid ${LINE}`, boxShadow: '0 20px 60px rgba(61,35,20,0.28)' }}
+          >
+            <div style={{ fontSize: 16, fontWeight: 700, color: ESP, marginBottom: 8 }}>
+              Excluir o pedido “{confirmarExcluir.titulo}”?
+            </div>
+            <div style={{ fontSize: 13.5, color: MUT, lineHeight: 1.5, marginBottom: 16 }}>
+              O pedido de aprovação sai da lista e o cliente deixa de vê-lo no portal. Você pode registrar um novo pedido depois.
+            </div>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button type="button" onClick={() => setConfirmarExcluir(null)} disabled={excluindoAprov} style={{ ...btn('transparent', MUT), border: `1px solid ${LINE}`, padding: '8px 14px', opacity: excluindoAprov ? 0.6 : 1 }} data-testid="aprov-excluir-voltar">Voltar</button>
+              <button type="button" onClick={() => void excluirAprov()} disabled={excluindoAprov} style={{ ...btn(VERM), padding: '8px 14px', opacity: excluindoAprov ? 0.6 : 1 }} data-testid="aprov-excluir-confirmar">{excluindoAprov ? 'Excluindo…' : 'Excluir pedido'}</button>
             </div>
           </div>
         </div>

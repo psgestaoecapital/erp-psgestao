@@ -1,17 +1,17 @@
 'use client'
-// PR-2 · Publicações: barras empilhadas por Code + linha abertas × publicadas, 24 h · 7 d · 30 d · 90 d (padrão 30 d).
-// Dado: fn_dev_tv_publicacoes (só leitura). Cores das séries: --ps-grafico-N (corSerie), nunca hex.
+// PR-2 · Publicações: barras empilhadas por VERTICAL (CEO 06/12) + linha abertas × publicadas, 24 h · 7 d · 30 d · 90 d (padrão 30 d).
+// Dado: fn_dev_tv_publicacoes (só leitura; classifica cada PR por fn_dev_vertical_da_pr). Cores das séries: --ps-grafico-N (corSerie), nunca hex.
 import { useMemo } from 'react'
 import { Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { CardGrafico } from '@/components/comum/CardGrafico'
 import { corSerie } from '@/theme/grafico-tema'
-import { COR, JANELAS_PUB, empilhar, numero, rotuloEixo, type JanelaPub, type Publicacoes } from '@/lib/dev/centralTv'
+import { COR, JANELAS_PUB, empilharVertical, numero, rotuloEixo, type JanelaPub, type Publicacoes } from '@/lib/dev/centralTv'
 import { DICA, EIXO, GRADE, LEGENDA } from './estiloGrafico'
 
 export function GraficoPublicacoes({
-  dados, janela, onJanela, nomes, carregando,
-}: { dados: Publicacoes | null; janela: JanelaPub; onJanela: (j: JanelaPub) => void; nomes: Record<string, string>; carregando: boolean }) {
-  const emp = useMemo(() => (dados ? empilhar(dados, nomes) : null), [dados, nomes])
+  dados, janela, onJanela, carregando,
+}: { dados: Publicacoes | null; janela: JanelaPub; onJanela: (j: JanelaPub) => void; carregando: boolean }) {
+  const emp = useMemo(() => (dados ? empilharVertical(dados) : null), [dados])
   const seletor = (
     <div role="group" aria-label="Período das publicações" style={{ display: 'flex', gap: 4 }}>
       {JANELAS_PUB.map((j) => (
@@ -39,7 +39,7 @@ export function GraficoPublicacoes({
   return (
     <div data-testid="tv-grafico-publicacoes">
       <CardGrafico
-        titulo="Publicações por Code"
+        titulo="Publicações por vertical"
         subtitulo={sub}
         ajudaChave="dev.tv.publicacoes"
         acaoDireita={seletor}

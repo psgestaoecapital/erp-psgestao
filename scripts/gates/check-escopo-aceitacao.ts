@@ -5,7 +5,8 @@
 //
 // Parte 1: fiação do workflow. Parte 2: a decisão pura (decidirEscopo) nos 4 cenários do CEO.
 import { readFileSync } from 'node:fs'
-import { decidirEscopo, tocaNucleoOuCompartilhado, tokensDeArquivos, migracaoEhAditiva, DIR_ACEITACAO } from '../merge/escopo-aceitacao'
+import { decidirEscopo, tocaNucleoOuCompartilhado, tokensDeArquivos, migracaoEhAditiva, ehNaoProducao, ehCompartilhadoNaoCore, DIR_ACEITACAO } from '../merge/escopo-aceitacao'
+import type { ResolverImportadores } from '../merge/escopo-aceitacao'
 
 let falhas = 0
 const ok = (cond: boolean, msg: string) => { if (!cond) { falhas++; console.error('✗', msg) } else console.log('✓', msg) }
@@ -52,14 +53,43 @@ for (const [arq, rot] of [
   ['supabase/migrations/20261010170030_x.sql', 'migration'],
   ['db/policies/cliente_rls.sql', '.sql/RLS'],
   ['src/app/dashboard/fiscal/nfe/page.tsx', 'fiscal/nfe'],
-  ['src/components/Botao.tsx', 'componente compartilhado'],
-  ['src/lib/supabase.ts', 'lib compartilhada'],
-  ['.github/workflows/x.yml', '.github'],
+  ['src/components/Botao.tsx', 'componente compartilhado (sem grafo → conservador)'],
+  ['src/lib/supabase.ts', 'lib de núcleo (cliente supabase)'],
   ['supabase/functions/sync/index.ts', 'edge function'],
   ['package.json', 'config raiz'],
 ] as [string, string][]) {
   const d = decidirEscopo([arq, 'src/app/dashboard/obras/page.tsx'], SPECS)
   ok(d.full === true, `2) fallback → suíte completa quando toca ${rot} (${arq})`)
+}
+
+// 2c) CEO 09/12 Frente A item 1 — arquivos FORA de produção não forçam a suíte e não entram no escopo
+{
+  const naoProd = ['docs/fiscal/testes/nfe-rtc/README.md', 'scripts/gates/check-x.ts', '.github/workflows/x.yml', 'e2e/jornadas/aceitacao/_helper.ts', 'README.md']
+  for (const f of naoProd) ok(ehNaoProducao(f), `2c) reconhece fora de produção: ${f}`)
+  const vazio = decidirEscopo(naoProd, SPECS)
+  ok(vazio.full === false && vazio.specs.length === 0, '2c) PR só com arquivos fora de produção → escopo VAZIO (0 specs, @pos verde sem rodar)')
+  const misto = decidirEscopo(['.github/workflows/x.yml', 'src/app/dashboard/obras/cronograma/page.tsx'], SPECS)
+  ok(misto.full === false && misto.specs.includes(`${DIR_ACEITACAO}/caminho-obras-cronograma.spec.ts`),
+    '2c) .github + front de obras → escopo por área (fora-de-produção não arrasta a suíte inteira)')
+  ok(decidirEscopo(['scripts/merge/fila-merge.sh', 'src/app/dashboard/obras/page.tsx'], SPECS).full === true
+    && !ehNaoProducao('scripts/merge/fila-merge.sh'),
+    '2c) scripts/ FORA de gates continua forçando a suíte (não é fora-de-produção)')
+}
+
+// 2d) CEO 09/12 Frente A item 2 — compartilhado NÃO-core vai pelo GRAFO DE IMPORT (só as telas que o importam)
+{
+  const fake: ResolverImportadores = (f) =>
+    f.includes('ConfiguracaoRamoView') ? ['src/app/dashboard/obras/cronograma/page.tsx'] : []
+  const d = decidirEscopo(['src/components/producao/montagem/ConfiguracaoRamoView.tsx'], SPECS, new Set(), fake)
+  ok(d.full === false && d.specs.includes(`${DIR_ACEITACAO}/caminho-obras-cronograma.spec.ts`) && !d.specs.includes(`${DIR_ACEITACAO}/pm-copiar-job.spec.ts`),
+    '2d) compartilhado → grafo de import → só as jornadas das telas que o importam (obras, não pm)')
+  ok(ehCompartilhadoNaoCore('src/components/producao/montagem/ConfiguracaoRamoView.tsx') && ehCompartilhadoNaoCore('src/lib/orcamento/propostaPdf.ts') && !ehCompartilhadoNaoCore('src/app/dashboard/obras/page.tsx'),
+    '2d) ehCompartilhadoNaoCore: componente/lib=sim, front de app=não')
+  ok(decidirEscopo(['src/components/x/Orfao.tsx'], SPECS, new Set(), () => []).full === true, '2d) compartilhado que não alcança nenhuma tela → suíte completa')
+  ok(decidirEscopo(['src/components/x/Y.tsx'], SPECS).full === true, '2d) compartilhado sem resolvedor de grafo → suíte completa (conservador)')
+  for (const core of ['src/lib/supabase.ts', 'src/lib/auth/session.ts', 'middleware.ts', 'src/app/layout.tsx']) {
+    ok(decidirEscopo([core], SPECS, new Set(), fake).full === true, `2d) core sempre full (nunca grafo): ${core}`)
+  }
 }
 
 // 2b) tocaNucleoOuCompartilhado isola o motivo

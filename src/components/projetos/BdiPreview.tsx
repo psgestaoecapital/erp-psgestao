@@ -149,10 +149,10 @@ export function BdiPreview({
             </span>
           ) : null}
         </div>
-        <p className="mt-3 break-all rounded-lg bg-[#3D2314]/5 px-3 py-2 font-mono text-[10px] text-[#3D2314]/60">
+        <p className="mt-3 break-all rounded-lg bg-[#3D2314]/5 px-3 py-2 font-mono text-[12px] text-[#3D2314]/60">
           {formula}
         </p>
-        <p className="mt-2 text-[11px] text-[#3D2314]/50">
+        <p className="mt-2 text-[12px] text-[#3D2314]/50">
           Fórmula AEC (TCU/SINAPI). O backend recalcula o BDI total
           automaticamente após cada alteração.
         </p>
@@ -279,7 +279,7 @@ export function BdiPreview({
           />
         </div>
         {totais.indef > 0 && (
-          <p className="mt-2 text-[11px] text-[#3D2314]/50">
+          <p className="mt-2 text-[12px] text-[#3D2314]/50">
             {totais.indef} serviço{totais.indef !== 1 ? "s" : ""} sem margem
             calculada (BOM incompleto).
           </p>
@@ -311,7 +311,7 @@ function StatusChip({
     >
       <Icon size={16} className="mx-auto" />
       <div className="mt-1 text-2xl font-medium">{qtd}</div>
-      <div className="text-[10px] uppercase tracking-wider opacity-70">
+      <div className="text-[12px] uppercase tracking-wider opacity-70">
         {label}
       </div>
     </div>
