@@ -182,6 +182,7 @@ export default function ComplianceDashboardPage() {
           <AtalhoCard href="/dashboard/ehs/empresa" titulo="Documentos da Empresa" desc="Certidões, alvarás, INSS" />
           <AtalhoCard href="/dashboard/ehs/matriz" titulo="Matriz de Conformidade" desc="Grid funcionários × documentos — subir documento" />
           <AtalhoCard href="/dashboard/ehs/calendario" titulo="Calendário Legal" desc="Tarefas legais por risco × multa" />
+          <AtalhoCard href="/dashboard/ehs/marca-prestador" titulo="Marca do prestador" desc="Logo, cor e responsável técnico dos seus documentos" />
         </section>
 
         {/* Alertas urgentes */}
