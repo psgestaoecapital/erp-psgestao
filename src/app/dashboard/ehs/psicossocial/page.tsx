@@ -38,6 +38,18 @@ type GrupoResultado = {
 }
 type Resultado = { minimo_respostas_grupo: number; grupos: GrupoResultado[] }
 
+// Sinais de alerta (req 8f9bff68): horas extras, absenteísmo e rotatividade por grupo/mês.
+type SinalLimite = {
+  he_limite_pct: number | null; abs_limite_pct: number | null; rot_limite_pct: number | null
+  he_a_confirmar: boolean; abs_a_confirmar: boolean; rot_a_confirmar: boolean
+}
+type SinalItem = {
+  id: string; grupo: string; referencia_mes: string
+  horas_extras_pct: number | null; absenteismo_pct: number | null; rotatividade_pct: number | null
+  observacao: string | null; alerta_he: boolean; alerta_abs: boolean; alerta_rot: boolean
+}
+type SinaisResp = { limite: SinalLimite; sinais: SinalItem[] }
+
 const campo: React.CSSProperties = {
   minHeight: 40,
   border: '1px solid var(--ps-borda)',
@@ -106,6 +118,27 @@ export default function PsicossocialPage() {
   const [pOrdem, setPOrdem] = useState(0)
   const [salvandoP, setSalvandoP] = useState(false)
   const [msgP, setMsgP] = useState<string | null>(null)
+
+  // ---- sinais de alerta (req 8f9bff68) ----
+  const [sinais, setSinais] = useState<SinalItem[]>([])
+  const [limite, setLimite] = useState<SinalLimite | null>(null)
+  const [carregandoSinais, setCarregandoSinais] = useState(false)
+  // editor do limite (parâmetro de gestão)
+  const [editLimite, setEditLimite] = useState(false)
+  const [limHe, setLimHe] = useState('')
+  const [limAbs, setLimAbs] = useState('')
+  const [limRot, setLimRot] = useState('')
+  const [salvandoLim, setSalvandoLim] = useState(false)
+  // editor de um sinal
+  const [editSinal, setEditSinal] = useState<SinalItem | 'novo' | null>(null)
+  const [sGrupo, setSGrupo] = useState('')
+  const [sMes, setSMes] = useState('')
+  const [sHe, setSHe] = useState('')
+  const [sAbs, setSAbs] = useState('')
+  const [sRot, setSRot] = useState('')
+  const [sObs, setSObs] = useState('')
+  const [salvandoSinal, setSalvandoSinal] = useState(false)
+  const [msgSinal, setMsgSinal] = useState<string | null>(null)
 
   const carregar = useCallback(async () => {
     if (!empresa) { setLoading(false); setQuestionarios([]); return }
@@ -207,6 +240,87 @@ export default function PsicossocialPage() {
     if (!gerirPerguntasDe) return []
     return questionarios.find((q) => q.id === gerirPerguntasDe.id)?.perguntas ?? gerirPerguntasDe.perguntas
   }, [gerirPerguntasDe, questionarios])
+
+  // ---- sinais de alerta ----
+  const carregarSinais = useCallback(async () => {
+    if (!empresa) { setSinais([]); setLimite(null); return }
+    setCarregandoSinais(true)
+    const { data, error } = await supabase.rpc('fn_ehs_psicossocial_sinal_listar', { p_company_id: empresa })
+    setCarregandoSinais(false)
+    if (error) { setSinais([]); setLimite(null); return }
+    const r = (data ?? null) as SinaisResp | null
+    setSinais(r?.sinais ?? [])
+    setLimite(r?.limite ?? null)
+  }, [empresa])
+
+  useEffect(() => { void carregarSinais() }, [carregarSinais])
+
+  const numeroBR = (v: string): number | null => {
+    const t = v.trim().replace(',', '.')
+    if (t === '') return null
+    const n = Number(t)
+    return Number.isFinite(n) ? n : null
+  }
+
+  const abrirNovoSinal = () => {
+    setEditSinal('novo'); setSGrupo(''); setSMes(''); setSHe(''); setSAbs(''); setSRot(''); setSObs(''); setMsgSinal(null)
+  }
+  const abrirEditarSinal = (s: SinalItem) => {
+    setEditSinal(s); setSGrupo(s.grupo); setSMes((s.referencia_mes ?? '').slice(0, 7))
+    setSHe(s.horas_extras_pct == null ? '' : String(s.horas_extras_pct))
+    setSAbs(s.absenteismo_pct == null ? '' : String(s.absenteismo_pct))
+    setSRot(s.rotatividade_pct == null ? '' : String(s.rotatividade_pct))
+    setSObs(s.observacao ?? ''); setMsgSinal(null)
+  }
+  const salvarSinal = async () => {
+    if (!empresa) return
+    if (sGrupo.trim() === '' || sMes.trim() === '') { setMsgSinal('Informe o grupo e o mês de referência.'); return }
+    setSalvandoSinal(true); setMsgSinal(null)
+    const { error } = await supabase.rpc('fn_ehs_psicossocial_sinal_salvar', {
+      p_company_id: empresa,
+      p_id: editSinal === 'novo' ? null : (editSinal?.id ?? null),
+      p_grupo: sGrupo.trim(),
+      p_referencia_mes: `${sMes}-01`,
+      p_horas_extras_pct: numeroBR(sHe),
+      p_absenteismo_pct: numeroBR(sAbs),
+      p_rotatividade_pct: numeroBR(sRot),
+      p_observacao: sObs.trim() || null,
+    })
+    setSalvandoSinal(false)
+    if (error) { setMsgSinal(error.message || 'Não salvou o sinal. Reveja os campos e tente de novo.'); return }
+    setEditSinal(null)
+    await carregarSinais()
+  }
+  const removerSinal = async (s: SinalItem) => {
+    if (!empresa) return
+    const { error } = await supabase.rpc('fn_ehs_psicossocial_sinal_remover', { p_company_id: empresa, p_id: s.id })
+    if (error) return
+    await carregarSinais()
+  }
+
+  const abrirEditarLimite = () => {
+    setEditLimite(true)
+    setLimHe(limite?.he_limite_pct == null ? '' : String(limite.he_limite_pct))
+    setLimAbs(limite?.abs_limite_pct == null ? '' : String(limite.abs_limite_pct))
+    setLimRot(limite?.rot_limite_pct == null ? '' : String(limite.rot_limite_pct))
+  }
+  const salvarLimite = async () => {
+    if (!empresa) return
+    setSalvandoLim(true)
+    const { error } = await supabase.rpc('fn_ehs_psicossocial_sinal_limite_salvar', {
+      p_company_id: empresa, p_he: numeroBR(limHe), p_abs: numeroBR(limAbs), p_rot: numeroBR(limRot),
+    })
+    setSalvandoLim(false)
+    if (error) return
+    setEditLimite(false)
+    await carregarSinais()
+  }
+
+  const mesRotulo = (iso: string) => {
+    const s = (iso ?? '').slice(0, 7)
+    const [a, m] = s.split('-')
+    return a && m ? `${m}/${a}` : s
+  }
 
   return (
     <PaginaPremium
@@ -335,6 +449,88 @@ export default function PsicossocialPage() {
               )}
             </section>
           )}
+
+          {/* sinais de alerta (horas extras, absenteísmo, rotatividade) — req 8f9bff68 */}
+          <section
+            aria-label="Sinais de alerta"
+            style={{ border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-campo, 10px)', padding: 'var(--ps-space-4, 16px)' }}
+          >
+            <div className="flex flex-wrap items-center" style={{ gap: 'var(--ps-space-3, 12px)', justifyContent: 'space-between', marginBottom: 'var(--ps-space-3, 12px)' }}>
+              <span className="inline-flex items-center" style={{ ...rotuloCampo, fontWeight: 700 }}>
+                Sinais de alerta<AjudaCampo chave="ehs.psicossocial.sinais" />
+              </span>
+              <div className="flex flex-wrap items-center" style={{ gap: 8 }}>
+                <button type="button" onClick={abrirEditarLimite} data-testid="psico-sinal-limite-editar" style={btnSecundario}>Definir limite</button>
+                <button type="button" onClick={abrirNovoSinal} data-testid="psico-sinal-novo" style={btnPrimario}>Novo sinal</button>
+              </div>
+            </div>
+
+            <span style={{ fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-texto)', opacity: 0.8 }}>
+              Horas extras, absenteísmo e rotatividade por grupo (setor/GHE) — sinais indiretos de risco psicossocial (NR-1 cap. 1.5). O alerta acende quando o valor passa do limite definido pela empresa.
+            </span>
+
+            {/* limite de gestão: mostra o que está definido e o que está "a confirmar" */}
+            <div className="flex flex-wrap items-center" style={{ gap: 'var(--ps-space-4, 20px)', margin: 'var(--ps-space-3, 12px) 0' }}>
+              <span className="inline-flex items-center" style={{ fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-texto)', opacity: 0.85 }}>
+                Limite de alerta<AjudaCampo chave="ehs.psicossocial.sinal_limite" />
+              </span>
+              <span style={{ fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-texto)' }}>
+                Horas extras: {limite?.he_limite_pct != null ? `${limite.he_limite_pct}%` : 'a confirmar'}
+              </span>
+              <span style={{ fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-texto)' }}>
+                Absenteísmo: {limite?.abs_limite_pct != null ? `${limite.abs_limite_pct}%` : 'a confirmar'}
+              </span>
+              <span style={{ fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-texto)' }}>
+                Rotatividade: {limite?.rot_limite_pct != null ? `${limite.rot_limite_pct}%` : 'a confirmar'}
+              </span>
+            </div>
+
+            {carregandoSinais ? (
+              <Esqueleto linhas={3} />
+            ) : sinais.length === 0 ? (
+              <EstadoVazio
+                titulo="Nenhum sinal registrado ainda"
+                descricao="Registre horas extras, absenteísmo e rotatividade por grupo e mês. Depois defina o limite de alerta para destacar os grupos que passam do seu parâmetro."
+                acao={<button type="button" onClick={abrirNovoSinal} data-testid="psico-sinal-vazio-novo" style={btnPrimario}>Novo sinal</button>}
+              />
+            ) : (
+              <div className="flex flex-col" style={{ gap: 'var(--ps-space-3, 12px)' }}>
+                {sinais.map((s) => (
+                  <div
+                    key={s.id}
+                    data-testid={`psico-sinal-${s.id}`}
+                    style={{ border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-campo, 10px)', padding: 'var(--ps-space-3, 12px)', background: 'var(--ps-superficie)', display: 'flex', flexDirection: 'column', gap: 6 }}
+                  >
+                    <div className="flex flex-wrap items-center" style={{ gap: 'var(--ps-space-3, 12px)', justifyContent: 'space-between' }}>
+                      <strong style={{ fontSize: 'var(--ps-fs-sm)', color: 'var(--ps-texto)' }}>{s.grupo} · {mesRotulo(s.referencia_mes)}</strong>
+                      <div className="flex items-center" style={{ gap: 8 }}>
+                        <button type="button" onClick={() => abrirEditarSinal(s)} data-testid={`psico-sinal-editar-${s.id}`} style={btnSecundario}>Editar</button>
+                        <button type="button" onClick={() => void removerSinal(s)} data-testid={`psico-sinal-remover-${s.id}`} style={{ ...btnSecundario, color: 'var(--ps-vermelho)' }}>Remover</button>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap" style={{ gap: 'var(--ps-space-4, 20px)' }}>
+                      {([
+                        { rotulo: 'Horas extras', valor: s.horas_extras_pct, alerta: s.alerta_he },
+                        { rotulo: 'Absenteísmo', valor: s.absenteismo_pct, alerta: s.alerta_abs },
+                        { rotulo: 'Rotatividade', valor: s.rotatividade_pct, alerta: s.alerta_rot },
+                      ] as const).map((c) => (
+                        <div key={c.rotulo} className="flex items-baseline" style={{ gap: 6 }}>
+                          <strong style={{ fontSize: 'var(--ps-fs-md)', color: c.alerta ? 'var(--ps-vermelho)' : 'var(--ps-texto)' }}>
+                            {c.valor == null ? '—' : `${c.valor}%`}
+                          </strong>
+                          <span style={{ fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-texto)', opacity: 0.85 }}>{c.rotulo}</span>
+                          {c.alerta && (
+                            <span data-testid={`psico-sinal-alerta-${s.id}`} style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: 'var(--ps-vermelho)' }}>acima do limite</span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                    {s.observacao && <span style={{ fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-texto)', opacity: 0.8 }}>{s.observacao}</span>}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
         </div>
       )}
 
@@ -432,6 +628,83 @@ export default function PsicossocialPage() {
               </div>
             </div>
           )}
+        </div>
+      </FormularioLateral>
+
+      {/* editor de um sinal de alerta */}
+      <FormularioLateral
+        aberto={editSinal !== null}
+        aoFechar={() => setEditSinal(null)}
+        titulo={editSinal === 'novo' ? 'Novo sinal de alerta' : 'Editar sinal de alerta'}
+        subtitulo="Dados do GRUPO (setor/GHE) no mês — nunca de uma pessoa."
+        ajudaChave="ehs.psicossocial.sinais"
+        rodape={
+          <div className="flex items-center" style={{ gap: 'var(--ps-space-3, 12px)' }}>
+            <button type="button" onClick={() => void salvarSinal()} disabled={salvandoSinal} data-testid="psico-sinal-salvar" style={{ ...btnPrimario, opacity: salvandoSinal ? 0.6 : 1 }}>
+              {salvandoSinal ? 'Salvando…' : 'Salvar sinal'}
+            </button>
+            <button type="button" onClick={() => setEditSinal(null)} data-testid="psico-sinal-cancelar" style={btnSecundario}>Cancelar</button>
+            {msgSinal && <span data-testid="psico-sinal-msg" style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 600, color: 'var(--ps-vermelho)' }}>{msgSinal}</span>}
+          </div>
+        }
+      >
+        <div className="flex flex-col" style={{ gap: 'var(--ps-space-4, 20px)' }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span className="inline-flex items-center" style={rotuloCampo}>Grupo (setor/GHE)<AjudaCampo chave="ehs.psicossocial.sinal_grupo" /></span>
+            <input data-testid="psico-sinal-grupo" value={sGrupo} onChange={(e) => setSGrupo(e.target.value)} style={campo} placeholder="Ex.: Produção" />
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span className="inline-flex items-center" style={rotuloCampo}>Mês de referência<AjudaCampo chave="ehs.psicossocial.sinal_mes" /></span>
+            <input data-testid="psico-sinal-mes" type="month" value={sMes} onChange={(e) => setSMes(e.target.value)} style={campo} />
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span className="inline-flex items-center" style={rotuloCampo}>Horas extras (%)<AjudaCampo chave="ehs.psicossocial.sinal_he" /></span>
+            <input data-testid="psico-sinal-he" inputMode="decimal" value={sHe} onChange={(e) => setSHe(e.target.value)} style={campo} placeholder="Ex.: 22" />
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span className="inline-flex items-center" style={rotuloCampo}>Absenteísmo (%)<AjudaCampo chave="ehs.psicossocial.sinal_abs" /></span>
+            <input data-testid="psico-sinal-abs" inputMode="decimal" value={sAbs} onChange={(e) => setSAbs(e.target.value)} style={campo} placeholder="Ex.: 7" />
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span className="inline-flex items-center" style={rotuloCampo}>Rotatividade (%)<AjudaCampo chave="ehs.psicossocial.sinal_rot" /></span>
+            <input data-testid="psico-sinal-rot" inputMode="decimal" value={sRot} onChange={(e) => setSRot(e.target.value)} style={campo} placeholder="Ex.: 4" />
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span className="inline-flex items-center" style={rotuloCampo}>Observação<AjudaCampo chave="ehs.psicossocial.sinal_obs" /></span>
+            <textarea data-testid="psico-sinal-obs" value={sObs} onChange={(e) => setSObs(e.target.value)} rows={2} style={{ ...campo, resize: 'vertical' }} />
+          </label>
+        </div>
+      </FormularioLateral>
+
+      {/* editor do limite de alerta (parâmetro de gestão da empresa) */}
+      <FormularioLateral
+        aberto={editLimite}
+        aoFechar={() => setEditLimite(false)}
+        titulo="Limite de alerta"
+        subtitulo="Parâmetro de gestão da empresa — a NR-1 não fixa número. Em branco = a confirmar (sem alerta)."
+        ajudaChave="ehs.psicossocial.sinal_limite"
+        rodape={
+          <div className="flex items-center" style={{ gap: 'var(--ps-space-3, 12px)' }}>
+            <button type="button" onClick={() => void salvarLimite()} disabled={salvandoLim} data-testid="psico-sinal-limite-salvar" style={{ ...btnPrimario, opacity: salvandoLim ? 0.6 : 1 }}>
+              {salvandoLim ? 'Salvando…' : 'Salvar limite'}
+            </button>
+            <button type="button" onClick={() => setEditLimite(false)} data-testid="psico-sinal-limite-cancelar" style={btnSecundario}>Cancelar</button>
+          </div>
+        }
+      >
+        <div className="flex flex-col" style={{ gap: 'var(--ps-space-4, 20px)' }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span className="inline-flex items-center" style={rotuloCampo}>Limite de horas extras (%)<AjudaCampo chave="ehs.psicossocial.sinal_limite" /></span>
+            <input data-testid="psico-lim-he" inputMode="decimal" value={limHe} onChange={(e) => setLimHe(e.target.value)} style={campo} placeholder="Ex.: 20" />
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span className="inline-flex items-center" style={rotuloCampo}>Limite de absenteísmo (%)<AjudaCampo chave="ehs.psicossocial.sinal_limite" /></span>
+            <input data-testid="psico-lim-abs" inputMode="decimal" value={limAbs} onChange={(e) => setLimAbs(e.target.value)} style={campo} placeholder="Ex.: 5" />
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span className="inline-flex items-center" style={rotuloCampo}>Limite de rotatividade (%)<AjudaCampo chave="ehs.psicossocial.sinal_limite" /></span>
+            <input data-testid="psico-lim-rot" inputMode="decimal" value={limRot} onChange={(e) => setLimRot(e.target.value)} style={campo} placeholder="Ex.: 3" />
+          </label>
         </div>
       </FormularioLateral>
     </PaginaPremium>
