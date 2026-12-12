@@ -202,7 +202,7 @@ function RelatoInner() {
         )}
 
         {multiEmpresa && (
-          <section style={{ backgroundColor: 'white', borderRadius: 12, padding: 16, marginBottom: 16, boxShadow: '0 1px 3px rgba(61, 35, 20, 0.06)' }}>
+          <section data-ajuda="ehs.relato.empresa" style={{ backgroundColor: 'white', borderRadius: 12, padding: 16, marginBottom: 16, boxShadow: '0 1px 3px rgba(61, 35, 20, 0.06)' }}>
             <label style={labelInline}>
               Empresa-alvo para registrar relato
               <AjudaCampo chave="ehs.relato.empresa" rota={ROTA} />
@@ -215,12 +215,12 @@ function RelatoInner() {
         )}
 
         <section style={{ backgroundColor: 'white', borderRadius: 12, padding: 16, boxShadow: '0 1px 3px rgba(61, 35, 20, 0.06)', marginBottom: 16, display: 'flex', gap: 16, flexWrap: 'wrap' }}>
-          <div style={{ flex: '1 1 240px' }}>
+          <div data-ajuda="ehs.relato.busca" style={{ flex: '1 1 240px' }}>
             <label style={labelInline}>Buscar<AjudaCampo chave="ehs.relato.busca" rota={ROTA} /></label>
             <input type="text" placeholder="Buscar por descrição, local ou setor…" value={busca} onChange={(e) => setBusca(e.target.value)}
               style={{ width: '100%', padding: '10px 14px', borderRadius: 8, border: `1px solid ${C.borderLt}`, fontSize: 13, backgroundColor: C.offwhite, marginTop: 6, boxSizing: 'border-box' }} />
           </div>
-          <div style={{ flex: '0 1 200px' }}>
+          <div data-ajuda="ehs.relato.filtro_status" style={{ flex: '0 1 200px' }}>
             <label style={labelInline}>Situação<AjudaCampo chave="ehs.relato.filtro_status" rota={ROTA} /></label>
             <select value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value as any)}
               style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: `1px solid ${C.borderLt}`, fontSize: 13, backgroundColor: 'white', marginTop: 6, boxSizing: 'border-box' }}>
@@ -377,30 +377,30 @@ function RelatoFormModal({ companyId, relato, onClose, onSaved }: { companyId: s
         <h3 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 20, fontWeight: 400, margin: '0 0 12px' }}>{edicao ? 'Relato / tratamento' : 'Novo relato de quase-acidente'}</h3>
         {erro && <div style={{ backgroundColor: C.redBg, color: C.red, padding: '8px 10px', borderRadius: 6, marginBottom: 10, fontSize: 12 }}>{erro}</div>}
 
-        <div style={{ marginBottom: 12 }}>
+        <div data-ajuda="ehs.relato.descricao" style={{ marginBottom: 12 }}>
           <label style={labelStyle}>O que aconteceu *<AjudaCampo chave="ehs.relato.descricao" rota={ROTA} /></label>
           <textarea value={descricao} onChange={(e) => setDescricao(e.target.value)} style={{ ...inputStyle(), minHeight: 70 }} placeholder="Conte o que quase deu errado — onde, como e o risco." autoFocus />
         </div>
 
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
-          <div style={{ flex: '1 1 150px' }}>
+          <div data-ajuda="ehs.relato.data_ocorrencia" style={{ flex: '1 1 150px' }}>
             <label style={labelStyle}>Data da ocorrência *<AjudaCampo chave="ehs.relato.data_ocorrencia" rota={ROTA} /></label>
             <input type="date" value={data} onChange={(e) => setData(e.target.value)} style={inputStyle()} />
           </div>
-          <div style={{ flex: '0 1 120px' }}>
+          <div data-ajuda="ehs.relato.hora_ocorrencia" style={{ flex: '0 1 120px' }}>
             <label style={labelStyle}>Hora<AjudaCampo chave="ehs.relato.hora_ocorrencia" rota={ROTA} /></label>
             <input type="time" value={hora} onChange={(e) => setHora(e.target.value)} style={inputStyle()} />
           </div>
         </div>
 
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
-          <div style={{ flex: '1 1 180px' }}>
+          <div data-ajuda="ehs.relato.tipo" style={{ flex: '1 1 180px' }}>
             <label style={labelStyle}>Tipo<AjudaCampo chave="ehs.relato.tipo" rota={ROTA} /></label>
             <select value={tipo} onChange={(e) => setTipo(e.target.value as Tipo)} style={inputStyle()}>
               {(Object.keys(TIPO_LABEL) as Tipo[]).map((t) => (<option key={t} value={t}>{TIPO_LABEL[t]}</option>))}
             </select>
           </div>
-          <div style={{ flex: '1 1 150px' }}>
+          <div data-ajuda="ehs.relato.gravidade_potencial" style={{ flex: '1 1 150px' }}>
             <label style={labelStyle}>Gravidade potencial<AjudaCampo chave="ehs.relato.gravidade_potencial" rota={ROTA} /></label>
             <select value={gravidade} onChange={(e) => setGravidade(e.target.value as Gravidade)} style={inputStyle()}>
               <option value="">— não avaliada —</option>
@@ -412,17 +412,17 @@ function RelatoFormModal({ companyId, relato, onClose, onSaved }: { companyId: s
         </div>
 
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
-          <div style={{ flex: '1 1 220px' }}>
+          <div data-ajuda="ehs.relato.local" style={{ flex: '1 1 220px' }}>
             <label style={labelStyle}>Local<AjudaCampo chave="ehs.relato.local" rota={ROTA} /></label>
             <input value={local} onChange={(e) => setLocal(e.target.value)} style={inputStyle()} placeholder="Onde aconteceu (ponto, máquina, corredor)" />
           </div>
-          <div style={{ flex: '1 1 150px' }}>
+          <div data-ajuda="ehs.relato.setor" style={{ flex: '1 1 150px' }}>
             <label style={labelStyle}>Setor<AjudaCampo chave="ehs.relato.setor" rota={ROTA} /></label>
             <input value={setor} onChange={(e) => setSetor(e.target.value)} style={inputStyle()} placeholder="Opcional" />
           </div>
         </div>
 
-        <div style={{ marginBottom: 12 }}>
+        <div data-ajuda="ehs.relato.acao_imediata" style={{ marginBottom: 12 }}>
           <label style={labelStyle}>Ação imediata tomada<AjudaCampo chave="ehs.relato.acao_imediata" rota={ROTA} /></label>
           <textarea value={acaoImediata} onChange={(e) => setAcaoImediata(e.target.value)} style={{ ...inputStyle(), minHeight: 44 }} placeholder="O que já foi feito na hora (opcional)" />
         </div>
@@ -435,11 +435,11 @@ function RelatoFormModal({ companyId, relato, onClose, onSaved }: { companyId: s
           </label>
           {!anonimo && (
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 10 }}>
-              <div style={{ flex: '1 1 200px' }}>
+              <div data-ajuda="ehs.relato.relator_nome" style={{ flex: '1 1 200px' }}>
                 <label style={labelStyle}>Quem relatou<AjudaCampo chave="ehs.relato.relator_nome" rota={ROTA} /></label>
                 <input value={relatorNome} onChange={(e) => setRelatorNome(e.target.value)} style={inputStyle()} placeholder="Nome (opcional)" />
               </div>
-              <div style={{ flex: '1 1 180px' }}>
+              <div data-ajuda="ehs.relato.relator_contato" style={{ flex: '1 1 180px' }}>
                 <label style={labelStyle}>Contato<AjudaCampo chave="ehs.relato.relator_contato" rota={ROTA} /></label>
                 <input value={relatorContato} onChange={(e) => setRelatorContato(e.target.value)} style={inputStyle()} placeholder="Ramal / telefone (opcional)" />
               </div>
@@ -448,7 +448,7 @@ function RelatoFormModal({ companyId, relato, onClose, onSaved }: { companyId: s
         </div>
 
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
-          <div style={{ flex: '1 1 180px' }}>
+          <div data-ajuda="ehs.relato.status" style={{ flex: '1 1 180px' }}>
             <label style={labelStyle}>Situação<AjudaCampo chave="ehs.relato.status" rota={ROTA} /></label>
             <select value={status} onChange={(e) => setStatus(e.target.value as Status)} style={inputStyle()}>
               {(Object.keys(STATUS_LABEL) as Status[]).map((s) => (<option key={s} value={s}>{STATUS_LABEL[s]}</option>))}
@@ -456,7 +456,7 @@ function RelatoFormModal({ companyId, relato, onClose, onSaved }: { companyId: s
           </div>
         </div>
 
-        <div style={{ marginBottom: 16 }}>
+        <div data-ajuda="ehs.relato.observacoes" style={{ marginBottom: 16 }}>
           <label style={labelStyle}>Observações da SST<AjudaCampo chave="ehs.relato.observacoes" rota={ROTA} /></label>
           <textarea value={observacoes} onChange={(e) => setObservacoes(e.target.value)} style={{ ...inputStyle(), minHeight: 44 }} placeholder="Análise e tratamento (opcional)" />
         </div>
