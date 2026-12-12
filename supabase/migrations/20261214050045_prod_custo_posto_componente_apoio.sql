@@ -121,3 +121,8 @@ BEGIN
     'apoio_taxa_h', round(v_apoio_taxa_h, 6), 'apoio_direcionador', 'horas_posto',
     'passos', v_out, 'origens', v_origens);
 END $function$;
+
+-- Guarda da função (check-fn-guards): SECURITY DEFINER nunca exposta a anon/PUBLIC.
+-- Mantém os privilégios que a função já tem em produção (authenticated, service_role); CREATE OR REPLACE não altera grants.
+REVOKE ALL ON FUNCTION public.fn_prod_montar_custo_posto(uuid, uuid, uuid, date) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_prod_montar_custo_posto(uuid, uuid, uuid, date) TO authenticated, service_role;
