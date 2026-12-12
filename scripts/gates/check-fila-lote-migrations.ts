@@ -20,7 +20,7 @@ ok(/n_critica" = 1 \] && \[ "\$n_critica_solo" = 0 \] && \[ "\$lote_mig_crit_n" 
 ok(/n_critica" = 1 \] && lote_mig_crit_n=\$\(\(lote_mig_crit_n \+ 1\)\)/.test(sh), 'o merge de migration crítica incrementa o contador de críticas do lote')
 ok(/migrations-independentes\.ts/.test(sh) && /duvida:checagem falhou/.test(sh), 'a fila consulta o analisador de independência e, se ele falha, é dúvida')
 ok(/lote_mig_n" -ge "\$LOTE_MIG_MAX"/.test(sh), 'o lote de migrations fecha no teto')
-ok(/\[ "\$com_migration" = 1 \] && \[ "\$corrige_deploy" = 0 \] && \[ "\$lote_mig_n" = 0 \]/.test(sh), 'estado_main (deploy + @pos da main) só vale para a 1ª do lote')
+ok(/\[ "\$com_migration" = 1 \] && \[ "\$corrige_deploy" = 0 \]( && \[ "\$corrige_pos" = 0 \])? && \[ "\$lote_mig_n" = 0 \]/.test(sh), 'estado_main (deploy + @pos da main) só vale para a 1ª do lote')
 
 // ── analisador ──
 const A = 'create table public.t_a (id int);\ncreate index i_a on public.t_a(id);\n'
