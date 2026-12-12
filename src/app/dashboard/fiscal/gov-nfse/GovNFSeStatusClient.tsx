@@ -334,16 +334,16 @@ export default function GovNFSeStatusClient() {
                         <td className="px-4 py-2">
                           <div className="font-mono text-[12px]">{d.numero_dps ?? '—'}</div>
                           {d.chave_acesso && (
-                            <div className="font-mono text-[10.5px] text-[#3D2314]/45 truncate max-w-[220px]">{d.chave_acesso}</div>
+                            <div className="font-mono text-[11px] text-[#3D2314]/45 truncate max-w-[220px]">{d.chave_acesso}</div>
                           )}
                         </td>
                         <td className="px-4 py-2 text-[12px]">{fmtData(d.enviado_em)}</td>
                         <td className="px-4 py-2">
-                          <span className="inline-flex items-center gap-1 text-[10.5px] px-2 py-0.5 rounded-full font-medium bg-[#FAEEDA] text-[#633806] border border-[#E8C387]">
+                          <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full font-medium bg-[#FAEEDA] text-[#633806] border border-[#E8C387]">
                             {d.status_gov ?? 'processando'}
                           </span>
                           {espera && (
-                            <span className="ml-2 text-[10.5px] text-[#3D2314]/50">{espera}</span>
+                            <span className="ml-2 text-[11px] text-[#3D2314]/50">{espera}</span>
                           )}
                         </td>
                       </tr>
