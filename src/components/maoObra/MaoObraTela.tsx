@@ -811,6 +811,11 @@ function ModalFicha({ companyId, modo, item, pessoaExistente, funcoes, encargos,
   if (!v.funcao_id) faltando.push("função");
   if (!v.vinculo) faltando.push("vínculo");
   if (!temComponenteComValor(comps)) faltando.push("pelo menos um componente da remuneração com valor");
+  // F4 (catálogo Tryo, Eng. Chefe 03/12): pago por produção não pode ficar em R$ 0/unidade — o custo por m²/metro/peça
+  // sairia zerado (a auditoria achou 13 fichas CLT "pago por m²" com o valor em 0). Todo componente "Produção por
+  // unidade" exige o valor por unidade preenchido antes de salvar.
+  const prodSemValor = comps.find((c) => c.tipo === "producao" && !(Number(c.valor) > 0));
+  if (prodSemValor) faltando.push(`valor por ${rotUnidade(prodSemValor.unidade)} da produção (pago por produção não pode ficar em branco)`);
   if (modo === "pessoa" && !pessoaExistente) {
     if ((p.nome_completo ?? "").trim().length < 3) faltando.push("nome completo");
     if (!cpfValido(p.cpf)) faltando.push((p.cpf ?? "").replace(/\D/g, "").length === 11 ? "CPF válido (dígito não confere)" : "CPF");
@@ -825,7 +830,8 @@ function ModalFicha({ companyId, modo, item, pessoaExistente, funcoes, encargos,
         : (modo === "pessoa" && !pessoaExistente && (p.nome_completo ?? "").trim().length < 3) ? "pessoa-nome"
         : (modo === "pessoa" && !pessoaExistente && !cpfValido(p.cpf)) ? "pessoa-cpf"
         : (modo === "pessoa" && !pessoaExistente && !p.data_admissao) ? "pessoa-admissao"
-        : !temComponenteComValor(comps) ? "componente-valor" : null;
+        : !temComponenteComValor(comps) ? "componente-valor"
+        : prodSemValor ? "componente-valor" : null;
       if (first && typeof document !== "undefined") { const el = document.querySelector(`[data-testid="${first}"]`) as HTMLElement | null; el?.scrollIntoView({ behavior: "smooth", block: "center" }); el?.focus?.(); }
       return;
     }
