@@ -43,7 +43,7 @@ const num3 = (n: number | null | undefined) =>
 const num1 = (n: number | null | undefined) =>
   n == null ? "—" : n.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
 
-// Retorno de fn_pm_produtividade_ponderada (banco #7359): entregas ponderadas ÷ horas, base de 4 semanas e meta +50%.
+// Retorno de fn_pm_produtividade_ponderada (banco #7359): entregas ponderadas ÷ horas, base de 4 semanas e meta 4× (CEO 25/11, alvo 4–5×).
 type Ponderada = {
   ok: boolean;
   horas: number;
@@ -445,7 +445,7 @@ export default function ProdutividadePage() {
                   <p className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">{rotuloSemana(pond.base.de)}–{rotuloSemana(pond.base.ate)}</p>
                 </div>
                 <div className={cartao}>
-                  <p className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Meta +50%<AjudaCampo chave="pm.produtividade.pond_meta" rota={ROTA} /></p>
+                  <p className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Meta 4×<AjudaCampo chave="pm.produtividade.pond_meta" rota={ROTA} /></p>
                   <p className="text-lg font-bold text-[color:var(--ps-texto)]">{num3(pond.meta)}</p>
                   {pond.com_base && pond.atingido_pct != null && (
                     <p className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">{num(pond.atingido_pct)}% da base</p>
