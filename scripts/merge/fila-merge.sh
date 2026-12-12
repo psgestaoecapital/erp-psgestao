@@ -507,6 +507,29 @@ corrige_deploy_vermelho() {
   echo 1
 }
 
+# (a3) Deadlock do @pos-migration VERMELHO (conserto-esteira 12/12, RD-109, incidente #8970): o @pos-migration da main está
+# VERMELHO num spec que uma PR de conserto-main CORRIGE (ex.: a #8934 deixou a tabela blueprint_tela_requisito_bkp_rd100_1214
+# legível por anon → fn_seguranca_rls_auditar().ok=false → seguranca-search-path-prb.spec.ts VERMELHO; o conserto #8970 faz
+# ENABLE ROW LEVEL SECURITY + REVOKE). Essa PR de conserto tem migration CRÍTICA e seria segurada por critica_na_main — mas
+# o @pos só volta ao verde COM ela, que só publica com o @pos verde: deadlock. É o ESPELHO do corrige_deploy_vermelho para o
+# @pos. Exceção estreita: a PR tem a etiqueta conserto-main, o deploy-migrations da main está VERDE (a migration aplica — se
+# o deploy estivesse vermelho, quem trata é o corrige_deploy_vermelho) e o @pos-migration mais recente CONCLUÍDO da main é
+# `failure` (vermelho de verdade, não em andamento nem cancelado — cancelado re-roda, não é deadlock). A régua de versão NÃO
+# é bypassada aqui (roda depois, igual a qualquer migration) e o conserto continua SOLO (1 por @pos). Ecoa 1 ou 0.
+corrige_pos_vermelho() {
+  local n=$1 pj=$2 r st conc
+  jq -e '.labels | map(.name) | index("conserto-main")' <<< "$pj" > /dev/null 2>&1 || { echo 0; return; }
+  # deploy-migrations VERDE: senão a migration nem aplica e o caso é do corrige_deploy_vermelho (deploy vermelho).
+  r=$(api_rodada "repos/$REPO/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.status) \(.conclusion)"')
+  read -r st conc <<< "$r"
+  { [ "$st" = completed ] && [ "$conc" = success ]; } || { echo 0; return; }
+  # @pos-migration mais recente CONCLUÍDO da main: failure = vermelho real (deadlock). em andamento/cancelado/pulado → 0
+  # (cancelado re-roda por regra; em andamento ainda vai decidir). Lê 10 runs e pega o 1º completed (ignora os pending).
+  conc=$(api_rodada "repos/$REPO/actions/workflows/aceitacao-pos-migration.yml/runs?branch=main&per_page=10" --jq '[.workflow_runs[] | select(.status=="completed")][0].conclusion // ""')
+  [ "$conc" = failure ] && { echo 1; return; }
+  echo 0
+}
+
 # checks da aceitação: na VIA RÁPIDA são só informativos (não contam e não são exigidos)
 ACEITACAO_INFORMATIVA='^(aceitacao|triagem|@pos-migration [(]informativo[)])$'
 
@@ -1471,6 +1494,11 @@ for n in $fila; do
   corrige_deploy=0
   [ "$com_migration" = 1 ] && corrige_deploy=$(corrige_deploy_vermelho "$n")
   [ "$corrige_deploy" = 1 ] && log "#$n só corrige migration que quebrou o deploy-migrations da main: não espera a main"
+  # conserto do @pos-migration vermelho (corrige_pos_vermelho): conserto-main que destrava o @pos VERMELHO não é segurado
+  # pelo @pos da crítica anterior (critica_na_main) — espelha o corrige_deploy acima. Só quando NÃO é conserto do deploy.
+  corrige_pos=0
+  [ "$com_migration" = 1 ] && [ "$corrige_deploy" = 0 ] && corrige_pos=$(corrige_pos_vermelho "$n" "$pj")
+  [ "$corrige_pos" = 1 ] && log "#$n é conserto-main com o @pos-migration da main VERMELHO: publica para destravar o @pos (deadlock, espelha corrige_deploy_vermelho)"
   # lote de migrations já aberto nesta rodada: só entram outras migrations, e só se INDEPENDENTES das do lote
   if [ "$lote_mig_n" -gt 0 ] && [ "$com_migration" = 0 ]; then log "#$n (sem migration): espera a próxima rodada — há lote de migrations nesta"; continue; fi
   if [ "$com_migration" = 1 ] && [ "$corrige_deploy" = 0 ]; then
@@ -1580,7 +1608,7 @@ for n in $fila; do
       if [ "$n_critica" = 0 ] || [ "$c_aut" != - ]; then cache_gravar "$cls_chave" "$n_critica ${n_critica_solo:-0} $c_aut"; fi
     fi
     if [ "$deploy_travado" = 1 ]; then log "#$n tem migration: deploy-migrations da main não está verde — espera (todas as migrations)"; continue; fi
-    if [ "$critica_na_main" = 1 ] && [ "$n_critica" = 1 ]; then log "#$n tem migration CRÍTICA: espera o @pos da crítica anterior (aditivas seguem)"; continue; fi
+    if [ "$critica_na_main" = 1 ] && [ "$n_critica" = 1 ] && [ "$corrige_pos" = 0 ]; then log "#$n tem migration CRÍTICA: espera o @pos da crítica anterior (aditivas seguem)"; continue; fi
     # SOLO: só começa com o lote de migrations VAZIO (publica sozinha); ao publicar, ENCERRA a rodada (nada batela com ela).
     if [ "$n_critica_solo" = 1 ] && [ "$lote_mig_n" -gt 0 ]; then log "#$n tem migration CRÍTICA SOLO: já há migration(s) no lote desta rodada — publica sozinha, espera a próxima rodada"; continue; fi
     # cautela no crítico (CEO 23/10; lote de críticas CEO 01/11): no MESMO lote, no máximo LOTE_MIG_CRIT_MAX migration(s)
@@ -1686,7 +1714,7 @@ for n in $fila; do
       # conserto-esteira (09/12): PR com migration que ainda vai ESPERAR a main (deploy rodando/vermelho ou @pos da crítica
       # anterior) não é atualizada agora — o commit novo só geraria CI que vai envelhecer de novo durante a espera (o @pos
       # leva 20–38 min). Ela é atualizada quando a main liberar. Mesma regra de estado da main do bloco (b) abaixo.
-      if [ "$com_migration" = 1 ] && [ "$corrige_deploy" = 0 ] && [ "$lote_mig_n" = 0 ]; then
+      if [ "$com_migration" = 1 ] && [ "$corrige_deploy" = 0 ] && [ "$corrige_pos" = 0 ] && [ "$lote_mig_n" = 0 ]; then
         m_pre=$(estado_main "$([ "$n_critica" = 1 ] && echo revisada || echo rapida)")
         if [ "$m_pre" != livre ]; then
           log "#$n (com migration) está $atras atrás da main, mas a main não liberou (${m_pre#esperar:}): NÃO atualiza agora — atualiza quando a main liberar"
@@ -1710,7 +1738,7 @@ for n in $fila; do
   fi
 
   # (b) só PR COM migration depende da main (deploy + @pos-migration)
-  if [ "$com_migration" = 1 ] && [ "$corrige_deploy" = 0 ] && [ "$lote_mig_n" = 0 ]; then
+  if [ "$com_migration" = 1 ] && [ "$corrige_deploy" = 0 ] && [ "$corrige_pos" = 0 ] && [ "$lote_mig_n" = 0 ]; then
     # o ESTADO DA MAIN depende da criticidade da MIGRATION (n_critica), não da via de AUTORIZAÇÃO: uma migration só de
     # catálogo (n_critica=0) segue Mundo 1 (deploy-migrations verde basta, não espera o @pos) mesmo quando a PR é revisada
     # por causa da TELA. Só a migration crítica (n_critica=1) espera o @pos (Mundo 2). CEO 31/10 · Eng. Chefe.
