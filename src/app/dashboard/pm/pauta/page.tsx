@@ -156,6 +156,9 @@ export default function PautaPage() {
   const [daPreferencia, setDaPreferencia] = useState(false);
   // PM-B: visão em uso (vem do menu ou do link ?visao=…) — o link abre a mesma visão para quem a pode ver
   const [visaoAtual, setVisaoAtual] = useState<Visao | null>(null);
+  // tela 10 (req 3fb74697) fatia 2: tipos de item ATIVOS da agência (cadastrados em Configurações) e o tipo do job aberto.
+  const [tiposItem, setTiposItem] = useState<Nome[]>([]);
+  const [jobTipoId, setJobTipoId] = useState<string | null>(null);
 
   // ── cargas iniciais: listas da empresa, preferência salva e visões ──
   useEffect(() => {
@@ -165,7 +168,7 @@ export default function PautaPage() {
     void (async () => {
       const { data: { session } } = await supabase.auth.getSession();
       const uid = session?.user?.id ?? null;
-      const [op, cl, eq, at, gr, ca, co, sv, vi, pg, pr] = await Promise.all([
+      const [op, cl, eq, at, gr, ca, co, sv, vi, pg, pr, tp] = await Promise.all([
         supabase.rpc("fn_pauta_opcoes", { p_company_id: empresa }),
         supabase.from("agency_clientes").select("id, nome, nome_fantasia, grupo_id").eq("company_id", empresa).order("nome").limit(1000),
         // Bloco 1 (CEO 02/10): responsáveis = usuários ativos da empresa (agency_equipe da Pdois não tem usuário ligado)
@@ -179,6 +182,8 @@ export default function PautaPage() {
         supabase.from("agency_visoes_pauta").select("id, nome, filtros, compartilhada, dono_id").eq("company_id", empresa).is("excluido_em", null).order("ordem"),
         supabase.rpc("fn_acessos_pode_gerir", { p_company_id: empresa }),
         uid ? supabase.from("agency_pauta_preferencia").select("filtros, agrupar, aba").eq("company_id", empresa).eq("user_id", uid).maybeSingle() : Promise.resolve({ data: null }),
+        // tela 10 fatia 2: só os tipos ATIVOS, para o seletor do job na Pauta
+        supabase.rpc("fn_agency_job_tipo_listar", { p_company_id: empresa, p_so_ativos: true }),
       ]);
       const { count: nJobs, error: eJobs } = await supabase.from("agency_jobs").select("id", { count: "exact", head: true }).eq("company_id", empresa);
       // erro real na contagem = "falhou" (RD-51); enquanto consultava era "contando", nunca "a pauta está vazia"
@@ -201,6 +206,7 @@ export default function PautaPage() {
       setFees(((co.data ?? []) as { id: string; cliente_id: string | null; tipo: string | null; status: string | null }[])
         .map((c) => ({ id: c.id, cliente_id: c.cliente_id, nome: `${nomeCli.get(c.cliente_id ?? "") ?? "Cliente"} · ${c.tipo === "projeto" ? "projeto" : "fee"}${c.status && c.status !== "ativo" ? ` (${c.status})` : ""}` })));
       setServicos((sv.data ?? []) as Nome[]);
+      setTiposItem((((tp.data as { tipos?: { id: string; nome: string }[] } | null)?.tipos) ?? []).map((t) => ({ id: t.id, nome: t.nome })));
       setVisoes((vi.data ?? []) as Visao[]);
       setPodeGerir(!!pg.data);
       const pref = pr.data as { filtros: FiltrosPauta; agrupar: Agrupar; aba: string | null } | null;
@@ -394,10 +400,25 @@ export default function PautaPage() {
   async function abrirJob(it: ItemPauta) {
     setAberto(it);
     setBriefingJob(null);
-    const { data: bj } = await supabase.from("agency_jobs").select("descricao").eq("id", it.id).maybeSingle();
-    setBriefingJob((((bj as { descricao: string | null } | null)?.descricao) ?? "").trim());
+    setJobTipoId(null);
+    const { data: bj } = await supabase.from("agency_jobs").select("descricao, agency_job_tipo_id").eq("id", it.id).maybeSingle();
+    const jr = bj as { descricao: string | null; agency_job_tipo_id: string | null } | null;
+    setBriefingJob((jr?.descricao ?? "").trim());
+    setJobTipoId(jr?.agency_job_tipo_id ?? null);
     if (empresa && userId) {
       await supabase.from("agency_job_visto").upsert({ company_id: empresa, user_id: userId, job_id: it.id, visto_em: new Date().toISOString() }, { onConflict: "user_id,job_id" });
+    }
+  }
+
+  // tela 10 fatia 2: escolhe/limpa o tipo de item do job aberto (RPC guardada valida empresa e tipo no banco)
+  async function definirTipoJob(jobId: string, tipoId: string | null) {
+    const anterior = jobTipoId;
+    setJobTipoId(tipoId); // reflete na hora; desfaz se o banco recusar
+    const { data, error } = await supabase.rpc("fn_agency_job_tipo_definir", { p_job_id: jobId, p_agency_job_tipo_id: tipoId });
+    const r = data as { ok?: boolean } | null;
+    if (error || !r?.ok) {
+      setJobTipoId(anterior);
+      setErro(erroAmigavel(error, "Não foi possível salvar o tipo de item deste job. Tente de novo."));
     }
   }
 
@@ -800,6 +821,25 @@ export default function PautaPage() {
             <dl className="grid grid-cols-[110px_1fr] gap-y-1 text-[length:var(--ps-fs-sm)]">
               {aberto.status === "aguardando" && <><dt className="text-[color:var(--ps-texto-suave)]">Aguardando</dt><dd>{textoAguardando(aberto.aguardando_de, aberto.aguardando_dias, motivos.find((m) => m.valor === aberto.aguardando_motivo)?.rotulo)}</dd></>}
               <dt className="text-[color:var(--ps-texto-suave)]">Tipo de peça</dt><dd>{aberto.servico ?? aberto.tipo ?? "—"}</dd>
+              {/* tela 10 fatia 2 (req 3fb74697): classificar o job por Tipo de item (catálogo da agência) */}
+              <dt className="text-[color:var(--ps-texto-suave)]">Tipo de item</dt>
+              <dd className="inline-flex items-center gap-1">
+                {tiposItem.length === 0 ? (
+                  <span className="text-[color:var(--ps-texto-suave)]">Nenhum tipo cadastrado — crie em Configurações · Tipos de item.</span>
+                ) : (
+                  <select
+                    className={inp}
+                    aria-label="Tipo de item do job"
+                    data-testid="pauta-job-tipo-item"
+                    value={jobTipoId ?? ""}
+                    onChange={(e) => void definirTipoJob(aberto.id, e.target.value || null)}
+                  >
+                    <option value="">Sem tipo</option>
+                    {tiposItem.map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}
+                  </select>
+                )}
+                <AjudaCampo chave="pm.pauta.job_tipo_item" />
+              </dd>
               <dt className="text-[color:var(--ps-texto-suave)]">Escopo</dt><dd>{seloEscopo(aberto) ?? "sem limite de ajustes"}</dd>
               {lista?.pode_ver_margem && <><dt className="text-[color:var(--ps-texto-suave)]">Valor · margem</dt><dd>{brl(aberto.valor_job)} · {brl(aberto.margem)}</dd></>}
             </dl>
