@@ -512,7 +512,7 @@ function CelulaModal({
         </div>
 
         {mostrandoMotivo && (
-          <div style={{ marginTop: 16, padding: 12, background: C.beigeLt, borderRadius: 8 }}>
+          <div data-ajuda="ehs.matriz.dispensa_motivo" style={{ marginTop: 16, padding: 12, background: C.beigeLt, borderRadius: 8 }}>
             <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }}>
               Motivo (opcional)<AjudaCampo chave="ehs.matriz.dispensa_motivo" />
             </label>
