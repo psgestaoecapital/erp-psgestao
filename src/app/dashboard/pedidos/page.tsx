@@ -74,6 +74,9 @@ export default function PedidosPage(){
   const [liberarPedido,setLiberarPedido]=useState<Pedido|null>(null);
   const [liberarMotivo,setLiberarMotivo]=useState("");
   const [liberando,setLiberando]=useState(false);
+  // #14960/P1 GE nova_venda (req 0c24c576): parcelas editáveis uma a uma (valor e vencimento) antes de gerar os títulos,
+  // em vez do rateio só igual. Pré-preenchidas com o rateio igual; a soma precisa bater com o total do pedido.
+  const [parcelasEdit,setParcelasEdit]=useState<{valor:number;vencimento:string}[]>([]);
 
   useEffect(()=>{
     if(companyIds.length>0){loadPedidos();loadOrcamentosAprovados();}
@@ -224,42 +227,59 @@ export default function PedidosPage(){
     setTimeout(()=>setMsg(""),r.titulos_precisa_revisao?6000:3000);
   };
 
-  const gerarTitulosReceber=async(p:Pedido)=>{
-    if(p.titulos_gerados){setMsg("⚠️ Títulos já foram gerados para este pedido");return;}
-    const parcelas=Number(p.parcelas)||1;
-    const total=Number(p.total);
+  // Rateio igual padrão (ajuste do arredondamento na última parcela), usado para pré-preencher a edição.
+  const montarParcelasPadrao=(p:Pedido):{valor:number;vencimento:string}[]=>{
+    const parcelas=Math.max(1,Number(p.parcelas)||1);
+    const total=Number(p.total)||0;
     const valorParcela=Math.round((total/parcelas)*100)/100;
     const primeiroVenc=p.primeiro_vencimento?new Date(p.primeiro_vencimento+'T00:00:00'):new Date();
-    
-    const lancamentos=[];
+    const r:{valor:number;vencimento:string}[]=[];
     for(let i=0;i<parcelas;i++){
       const dataVenc=new Date(primeiroVenc);
       dataVenc.setMonth(dataVenc.getMonth()+i);
-      // Ajuste pra última parcela cobrir arredondamento
       const valorFinal=i===parcelas-1?Math.round((total-(valorParcela*(parcelas-1)))*100)/100:valorParcela;
-      
-      lancamentos.push({
-        company_id:p.company_id,
-        tipo:'receita',
-        descricao:`Pedido ${p.numero} - ${p.cliente_nome}${parcelas>1?` (${i+1}/${parcelas})`:''}`,
-        valor:valorFinal,
-        data_vencimento:dataVenc.toISOString().slice(0,10),
-        data_emissao:new Date().toISOString().slice(0,10),
-        cliente_nome:p.cliente_nome,
-        cliente_cnpj:p.cliente_cnpj,
-        status:'pendente',
-        origem:'pedido',
-        ref_tipo:'pedido',
-        ref_id:p.id,
-        observacoes:`Gerado automaticamente do pedido ${p.numero}`,
-      });
+      r.push({valor:valorFinal,vencimento:dataVenc.toISOString().slice(0,10)});
     }
-    
+    return r;
+  };
+
+  // Abre o modal já com as parcelas editáveis pré-preenchidas pelo rateio igual.
+  const abrirGerarTitulos=(p:Pedido)=>{ setParcelasEdit(montarParcelasPadrao(p)); setShowGerarTitulos(p); };
+
+  const somaParcelas=parcelasEdit.reduce((s,x)=>s+(Number(x.valor)||0),0);
+  const parcelasBatem=!!showGerarTitulos && Math.abs(somaParcelas-(Number(showGerarTitulos.total)||0))<0.01 && parcelasEdit.every(x=>x.vencimento);
+
+  const gerarTitulosReceber=async(p:Pedido)=>{
+    if(p.titulos_gerados){setMsg("⚠️ Títulos já foram gerados para este pedido");return;}
+    // Usa as parcelas editadas; se por algum motivo estiverem vazias, cai no rateio igual.
+    const linhas=parcelasEdit.length?parcelasEdit:montarParcelasPadrao(p);
+    const total=Number(p.total)||0;
+    const soma=linhas.reduce((s,x)=>s+(Number(x.valor)||0),0);
+    if(Math.abs(soma-total)>=0.01){setMsg(`❌ A soma das parcelas (${fmtR(soma)}) precisa ser igual ao total do pedido (${fmtR(total)}) para gerar os títulos.`);return;}
+    if(linhas.some(x=>!x.vencimento)){setMsg("❌ Informe o vencimento de todas as parcelas antes de gerar os títulos.");return;}
+    const n=linhas.length;
+
+    const lancamentos=linhas.map((x,i)=>({
+      company_id:p.company_id,
+      tipo:'receita',
+      descricao:`Pedido ${p.numero} - ${p.cliente_nome}${n>1?` (${i+1}/${n})`:''}`,
+      valor:Math.round((Number(x.valor)||0)*100)/100,
+      data_vencimento:x.vencimento,
+      data_emissao:new Date().toISOString().slice(0,10),
+      cliente_nome:p.cliente_nome,
+      cliente_cnpj:p.cliente_cnpj,
+      status:'pendente',
+      origem:'pedido',
+      ref_tipo:'pedido',
+      ref_id:p.id,
+      observacoes:`Gerado automaticamente do pedido ${p.numero}`,
+    }));
+
     const{error}=await supabase.from("erp_lancamentos").insert(lancamentos);
     if(error){setMsg("❌ Não foi possível gerar os títulos do pedido. Tente novamente.");return;}
-    
+
     await supabase.from("erp_pedidos").update({titulos_gerados:true}).eq("id",p.id);
-    setMsg(`✅ ${parcelas} título(s) gerado(s) no Operacional - Contas a Receber`);
+    setMsg(`✅ ${n} título(s) gerado(s) no Operacional - Contas a Receber`);
     setShowGerarTitulos(null);
     loadPedidos();
     setTimeout(()=>setMsg(""),4000);
@@ -478,7 +498,7 @@ export default function PedidosPage(){
 
             {!showDetalhes.titulos_gerados&&(
               <div style={{display:"flex",alignItems:"center",gap:6}}>
-                <button onClick={()=>setShowGerarTitulos(showDetalhes)} style={{flex:1,padding:"12px",borderRadius:10,background:GO+"15",color:GO,border:`1px solid ${GO}40`,cursor:"pointer",fontSize:13,fontWeight:600}}>
+                <button onClick={()=>abrirGerarTitulos(showDetalhes)} style={{flex:1,padding:"12px",borderRadius:10,background:GO+"15",color:GO,border:`1px solid ${GO}40`,cursor:"pointer",fontSize:13,fontWeight:600}}>
                   💸 Gerar Contas a Receber no Operacional
                 </button>
                 <AjudaCampo chave="pedidos.acao_gerar_titulos" alinhar="fim" />
@@ -573,15 +593,50 @@ export default function PedidosPage(){
         <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.6)",zIndex:110,display:"flex",alignItems:"center",justifyContent:"center",padding:20}} onClick={()=>setShowGerarTitulos(null)}>
           <div style={{background:BG2,borderRadius:16,padding:24,maxWidth:500,width:"100%"}} onClick={e=>e.stopPropagation()}>
             <div style={{fontSize:18,fontWeight:700,color:GO,marginBottom:8}}>💸 Gerar Contas a Receber</div>
-            <div style={{fontSize:13,color:TXM,marginBottom:16}}>Serão criados <b style={{color:TX}}>{showGerarTitulos.parcelas||1} título(s)</b> no Operacional (Contas a Receber) no valor total de <b style={{color:G}}>{fmtR(showGerarTitulos.total)}</b>.</div>
-            <div style={{background:BG3,borderRadius:8,padding:12,marginBottom:16,fontSize:11,color:TXM}}>
+            <div style={{fontSize:13,color:TXM,marginBottom:16}}>Serão criados <b style={{color:TX}}>{parcelasEdit.length} título(s)</b> no Operacional (Contas a Receber) no valor total de <b style={{color:G}}>{fmtR(showGerarTitulos.total)}</b>.</div>
+            <div style={{background:BG3,borderRadius:8,padding:12,marginBottom:12,fontSize:11,color:TXM}}>
               <div>Cliente: <b style={{color:TX}}>{showGerarTitulos.cliente_nome}</b></div>
               <div>Condição: <b style={{color:TX}}>{showGerarTitulos.condicao_pagamento||'—'}</b></div>
-              <div>Parcelas: <b style={{color:TX}}>{showGerarTitulos.parcelas||1}x de {fmtR(Number(showGerarTitulos.total)/(Number(showGerarTitulos.parcelas)||1))}</b></div>
             </div>
-            <div style={{display:"flex",gap:8,justifyContent:"flex-end"}}>
+
+            {/* P1 GE nova_venda (req 0c24c576): cada parcela com valor e vencimento próprios; a soma precisa bater com o total. */}
+            <div style={{display:"flex",alignItems:"center",fontSize:11,fontWeight:600,color:GO,marginBottom:6}}>
+              Parcelas (valor e vencimento)<AjudaCampo chave="pedidos.gerar_titulos_parcelas" rota="/dashboard/pedidos" />
+            </div>
+            <div data-ajuda="pedidos.gerar_titulos_parcelas" style={{maxHeight:220,overflowY:"auto",marginBottom:8}}>
+              {parcelasEdit.map((pc,i)=>(
+                <div key={i} style={{display:"grid",gridTemplateColumns:"28px 1.2fr 1.3fr",gap:6,alignItems:"center",marginBottom:6}}>
+                  <div style={{fontSize:11,color:TXD,textAlign:"center"}}>{i+1}</div>
+                  <CampoMoeda
+                    value={pc.valor?numeroParaMoeda(pc.valor):''}
+                    onChange={v=>setParcelasEdit(ps=>ps.map((x,j)=>j===i?{...x,valor:moedaParaNumero(v)||0}:x))}
+                    placeholder="0,00"
+                    style={inp}
+                  />
+                  <input
+                    type="date"
+                    value={pc.vencimento||''}
+                    onChange={e=>setParcelasEdit(ps=>ps.map((x,j)=>j===i?{...x,vencimento:e.target.value}:x))}
+                    style={inp}
+                  />
+                </div>
+              ))}
+            </div>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:4}}>
+              <button
+                onClick={()=>showGerarTitulos&&setParcelasEdit(montarParcelasPadrao(showGerarTitulos))}
+                style={{background:"none",border:"none",color:GO,fontSize:11,cursor:"pointer",textDecoration:"underline"}}
+              >Redividir igualmente</button>
+              <div style={{fontSize:12,color:parcelasBatem?G:R,fontWeight:600}}>
+                Soma: {fmtR(somaParcelas)} / {fmtR(showGerarTitulos.total)}
+              </div>
+            </div>
+            {!parcelasBatem&&(
+              <div style={{fontSize:10,color:R,marginBottom:8}}>A soma das parcelas precisa ser igual ao total do pedido e toda parcela precisa de vencimento.</div>
+            )}
+            <div style={{display:"flex",gap:8,justifyContent:"flex-end",marginTop:8}}>
               <button onClick={()=>setShowGerarTitulos(null)} style={{padding:"10px 20px",borderRadius:8,background:"transparent",border:`1px solid ${BD}`,color:TX,fontSize:12,cursor:"pointer"}}>Cancelar</button>
-              <button onClick={()=>gerarTitulosReceber(showGerarTitulos)} style={{padding:"10px 24px",borderRadius:8,background:GO,color:"#FFF",fontSize:13,fontWeight:600,border:"none",cursor:"pointer"}}>Gerar Títulos</button>
+              <button onClick={()=>gerarTitulosReceber(showGerarTitulos)} disabled={!parcelasBatem} style={{padding:"10px 24px",borderRadius:8,background:parcelasBatem?GO:BD,color:"#FFF",fontSize:13,fontWeight:600,border:"none",cursor:parcelasBatem?"pointer":"not-allowed",opacity:parcelasBatem?1:0.6}}>Gerar Títulos</button>
             </div>
           </div>
         </div>
