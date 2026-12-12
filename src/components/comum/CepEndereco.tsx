@@ -32,7 +32,7 @@ interface Props {
 type CepStatus = 'idle' | 'buscando' | 'ok' | 'sem_ibge' | 'nao_encontrado' | 'erro'
 
 const inp: React.CSSProperties = { border: '1px solid rgba(61,35,20,0.15)', borderRadius: 8, padding: '8px 10px', fontSize: 12.5, background: '#fff', width: '100%', boxSizing: 'border-box' }
-const lbl: React.CSSProperties = { fontSize: 10.5, color: '#8A7A6A', fontWeight: 600, display: 'block', marginBottom: 3 }
+const lbl: React.CSSProperties = { fontSize: 12, color: '#8A7A6A', fontWeight: 600, display: 'block', marginBottom: 3 }
 
 export default function CepEndereco({ value, onChange, ibgeObrigatorio, ajuda }: Props) {
   const [status, setStatus] = useState<CepStatus>('idle')
