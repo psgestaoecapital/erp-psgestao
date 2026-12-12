@@ -181,11 +181,14 @@ export default function MeioAmbientePage() {
           <section style={{ backgroundColor: 'white', borderRadius: 12, padding: 16, marginBottom: 16, boxShadow: '0 1px 3px rgba(61, 35, 20, 0.06)' }}>
             <label style={{ display: 'flex', alignItems: 'center', fontSize: 11, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>
               Empresa
-              <AjudaCampo chave="ehs.meio_ambiente.atividade" rota={ROTA_AJUDA} />
             </label>
-            <select value={companyAlvo} onChange={(e) => setCompanyAlvo(e.target.value)} style={{ padding: '8px 12px', borderRadius: 8, border: `1px solid ${C.borderLt}`, fontSize: 13, backgroundColor: 'white', minWidth: 240 }}>
-              {(companyIds || []).map((id) => (<option key={id} value={id}>{empresaPorId.get(id) || id}</option>))}
-            </select>
+            {/* RD-95: "?" próprio do seletor de empresa (antes reusava a chave "atividade", texto errado). */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <select value={companyAlvo} onChange={(e) => setCompanyAlvo(e.target.value)} style={{ padding: '8px 12px', borderRadius: 8, border: `1px solid ${C.borderLt}`, fontSize: 13, backgroundColor: 'white', minWidth: 240 }}>
+                {(companyIds || []).map((id) => (<option key={id} value={id}>{empresaPorId.get(id) || id}</option>))}
+              </select>
+              <AjudaCampo chave="ehs.meio_ambiente.empresa" rota={ROTA_AJUDA} />
+            </div>
           </section>
         )}
 
@@ -387,7 +390,8 @@ function AspectoFormModal({ companyId, setores, aspecto, onClose, onSaved }: {
         </Campo>
       </div>
       <Campo rotulo="Tem requisito legal?" ajuda="ehs.meio_ambiente.requisito_legal">
-        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13, color: C.ink }}>
+        {/* data-ajuda: o "?" já é renderizado pelo <Campo ajuda=...>; isto apenas associa a mesma chave ao checkbox (RD-95). */}
+        <label data-ajuda="ehs.meio_ambiente.requisito_legal" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13, color: C.ink }}>
           <input type="checkbox" checked={requisitoLegal} onChange={(e) => setRequisitoLegal(e.target.checked)} />
           Sim, há lei / licença / condicionante
         </label>
