@@ -173,8 +173,7 @@ export function usePublicacoesTv() {
 export function useGraficosAoVivo() {
   const g = useGraficosTv()
   const pub = usePublicacoesTv()
-  const nomes = useMemo(() => Object.fromEntries((g.dados?.codes ?? []).map((c) => [c.agente, c.nome])), [g.dados])
-  return { g, pub, nomes }
+  return { g, pub }
 }
 
 function GraficosCarregando({ g }: { g: ReturnType<typeof useGraficosTv> }) {
@@ -293,7 +292,7 @@ export default function CentralAoVivo() {
         </div>
         <div className="tv-col tv-col-b" data-testid="tv-col-graficos">
           <div data-testid="tv-graficos" style={{ display: 'contents' }}>
-            <GraficoPublicacoes dados={gr.pub.dados} janela={gr.pub.janela} onJanela={gr.pub.setJanela} nomes={gr.nomes} carregando={gr.pub.carregando} />
+            <GraficoPublicacoes dados={gr.pub.dados} janela={gr.pub.janela} onJanela={gr.pub.setJanela} carregando={gr.pub.carregando} />
             {gd ? <><LinhasTrinta g={gd} /><PizzasTv g={gd} /></> : <GraficosCarregando g={gr.g} />}
           </div>
         </div>
