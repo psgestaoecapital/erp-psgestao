@@ -74,5 +74,10 @@ jobs:
           if grep -q 'não rodou' <<< "$out"; then echo "::error::RD-95 não conseguiu comparar com a base"; exit 1; fi
           npx tsx scripts/gates/check-sem-nome-de-terceiros-ui.ts || { echo "::error::RD-100: nome de sistema de terceiro em texto visível"; exit 1; }
           npx tsx scripts/gates/check-ajuda-chave-formato.ts || { echo "::error::chave de ajuda fora do formato grupo.campo (erp_ajuda_campo_chave_check quebraria o deploy-migrations)"; exit 1; }
+      # GATES AFETADOS (Eng. Chefe 11/12): a main ficou ~14 h vermelha porque a #8620 mudou um arquivo que um gate lê
+      # (check-hub-subnav-sem-corte) e a suíte `gates` não roda em PR. Aqui rodam SÓ os gates estáticos que citam um
+      # arquivo desta PR (scripts/merge/gates-afetados.ts; segundos, mesmo runner). Vermelho = a PR não publica.
+      - name: Gates afetados pela PR (só os que leem arquivos alterados)
+        run: npx tsx scripts/rodar-gates.ts --afetados
       - name: next build (compilação — a mesma validação que rodava no preview da Vercel)
         run: npx next build
