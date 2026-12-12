@@ -513,9 +513,11 @@ corrige_deploy_vermelho() {
 # ENABLE ROW LEVEL SECURITY + REVOKE). Essa PR de conserto tem migration CRÍTICA e seria segurada por critica_na_main — mas
 # o @pos só volta ao verde COM ela, que só publica com o @pos verde: deadlock. É o ESPELHO do corrige_deploy_vermelho para o
 # @pos. Exceção estreita: a PR tem a etiqueta conserto-main, o deploy-migrations da main está VERDE (a migration aplica — se
-# o deploy estivesse vermelho, quem trata é o corrige_deploy_vermelho) e o @pos-migration mais recente CONCLUÍDO da main é
-# `failure` (vermelho de verdade, não em andamento nem cancelado — cancelado re-roda, não é deadlock). A régua de versão NÃO
-# é bypassada aqui (roda depois, igual a qualquer migration) e o conserto continua SOLO (1 por @pos). Ecoa 1 ou 0.
+# o deploy estivesse vermelho, quem trata é o corrige_deploy_vermelho) e o @pos-migration da main tem como 1º VEREDITO
+# TERMINAL (failure|success, pulando cancelled/pending) o `failure` (vermelho de verdade). Uma rajada de merges cancela os
+# @pos por concorrência, soterrando o failure real sob cancelados — por isso pulamos o cancelado (igual ao portão e à régua
+# (a): cancelado re-roda, não é vermelho). A régua de versão NÃO é bypassada aqui (roda depois, igual a qualquer migration)
+# e o conserto continua SOLO (1 por @pos). Ecoa 1 ou 0.
 corrige_pos_vermelho() {
   local n=$1 pj=$2 r st conc
   jq -e '.labels | map(.name) | index("conserto-main")' <<< "$pj" > /dev/null 2>&1 || { echo 0; return; }
@@ -523,9 +525,13 @@ corrige_pos_vermelho() {
   r=$(api_rodada "repos/$REPO/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.status) \(.conclusion)"')
   read -r st conc <<< "$r"
   { [ "$st" = completed ] && [ "$conc" = success ]; } || { echo 0; return; }
-  # @pos-migration mais recente CONCLUÍDO da main: failure = vermelho real (deadlock). em andamento/cancelado/pulado → 0
-  # (cancelado re-roda por regra; em andamento ainda vai decidir). Lê 10 runs e pega o 1º completed (ignora os pending).
-  conc=$(api_rodada "repos/$REPO/actions/workflows/aceitacao-pos-migration.yml/runs?branch=main&per_page=10" --jq '[.workflow_runs[] | select(.status=="completed")][0].conclusion // ""')
+  # @pos-migration da main: o 1º run com VEREDITO TERMINAL (failure|success), IGNORANDO cancelled/pending/skipped/null.
+  # failure = vermelho real (deadlock) → 1; success → 0; sem veredito terminal (só pending/cancelado) → 0 (ainda decide).
+  # Incidente 12/12 19:15Z (RD-109, lição-esteira): uma rajada de merges (aditivas/sem-migration) cancela os @pos por
+  # concorrência; pegar só o 1º `completed` soterrava o `failure` real sob cancelados (o 1º completed vinha cancelado → 0),
+  # e o conserto #8970 nunca destravava. Pular o cancelado e achar o 1º veredito terminal é o mesmo critério do portão e
+  # da régua (a): "run CANCELADO do @pos não é vermelho". Lê 20 runs (rajada pode encadear vários cancelados).
+  conc=$(api_rodada "repos/$REPO/actions/workflows/aceitacao-pos-migration.yml/runs?branch=main&per_page=20" --jq '[.workflow_runs[] | select(.status=="completed" and (.conclusion=="failure" or .conclusion=="success"))][0].conclusion // ""')
   [ "$conc" = failure ] && { echo 1; return; }
   echo 0
 }

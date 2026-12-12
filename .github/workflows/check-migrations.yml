@@ -41,7 +41,7 @@ jobs:
           if ! arquivos=$(gh api "repos/$REPO/pulls/$N/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)'); then
             echo "::warning::não li os arquivos da PR #$N — roda a régua inteira (fail-safe)"; echo "rodar=1" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          if [ -z "$arquivos" ] || grep -qE '^(supabase/migrations/|scripts/check-migration-versions\.ts$|package(-lock)?\.json$|\.github/workflows/check-migrations\.yml$)' <<< "$arquivos"; then
+          if [ -z "$arquivos" ] || grep -qE '^(supabase/migrations/|scripts/check-migration-versions\.ts$|scripts/merge/migration-tabela-rls\.ts$|package(-lock)?\.json$|\.github/workflows/check-migrations\.yml$)' <<< "$arquivos"; then
             echo "rodar=1" >> "$GITHUB_OUTPUT"; echo "a PR toca migration (ou a régua): roda a régua inteira"
           else
             echo "rodar=0" >> "$GITHUB_OUTPUT"; echo "::notice::check_migrations: nada a checar — a PR #$N não toca supabase/migrations nem a régua (veredito igual ao da main)"
@@ -68,3 +68,7 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: npm run check:migrations
+
+      - name: Tabela nova nasce protegida (RLS + REVOKE anon · RD-109, main vermelha 12/12 #8934)
+        if: steps.escopo.outputs.rodar == '1'
+        run: npx tsx scripts/merge/migration-tabela-rls.ts

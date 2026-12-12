@@ -32,7 +32,7 @@ export default function SidebarSubItem({ item, isActive, onNavigate }: Props) {
       <span className="flex items-center gap-2 min-w-0">
         {/* subitem da tela atual: ponto de ouro antes do nome (CEO 12/12) */}
         <span aria-hidden className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${isActive ? 'bg-[var(--ps-ouro,#C8941A)]' : 'bg-transparent'}`} />
-        <span className="truncate">{item.label}</span>
+        <span className="truncate" title={item.label}>{item.label}</span>
         {item.badge && (
           <span className="text-[11px] px-1.5 py-0.5 bg-[var(--ps-ouro,#C8941A)]/30 text-[var(--ps-estrutura-texto)] rounded uppercase tracking-wider flex-shrink-0" data-testid="menu-selo">
             {item.badge}

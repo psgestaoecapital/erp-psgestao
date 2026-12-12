@@ -36,6 +36,8 @@ type Funcionario = {
   nome_completo: string
   cpf: string | null
   cargo: string | null
+  funcao: string | null
+  cbo: string | null
   setor: string | null
   empresa_tomadora_nome: string | null
   obra_nome: string | null
@@ -451,7 +453,7 @@ export default function FuncionariosPage() {
                   <Th>Nome <AjudaCampo chave="compliance.funcionarios.col_nome" rota={ROTA} /></Th>
                   <Th>CPF <AjudaCampo chave="compliance.funcionarios.col_cpf" rota={ROTA} /></Th>
                   <Th>Vínculo <AjudaCampo chave="compliance.funcionarios.col_vinculo" rota={ROTA} /></Th>
-                  <Th>Cargo / Setor <AjudaCampo chave="compliance.funcionarios.col_cargo_setor" rota={ROTA} /></Th>
+                  <Th>Cargo / Função / Setor <AjudaCampo chave="compliance.funcionarios.col_cargo_setor" rota={ROTA} /></Th>
                   {multiEmpresa && <Th>Empresa <AjudaCampo chave="compliance.funcionarios.col_empresa" rota={ROTA} /></Th>}
                   <Th>Tomadora <AjudaCampo chave="compliance.funcionarios.col_tomadora" rota={ROTA} /></Th>
                   <Th>EHS <AjudaCampo chave="compliance.funcionarios.col_compliance" rota={ROTA} /></Th>
@@ -503,6 +505,11 @@ export default function FuncionariosPage() {
                       </Td>
                       <Td>
                         <div>{f.cargo || '—'}</div>
+                        {f.funcao && (
+                          <div style={{ fontSize: 12, color: C.espresso, marginTop: 2 }}>
+                            {f.funcao}{f.cbo ? ` · CBO ${f.cbo}` : ''}
+                          </div>
+                        )}
                         <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>{f.setor || '—'}</div>
                       </Td>
                       {multiEmpresa && (

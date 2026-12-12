@@ -23,7 +23,8 @@ test.describe('Hub · catálogo mão de obra — Por hora × Empreitada (qualque
     try {
       const serv = await dbInsert<{ id: string }>('projetos_servicos', { company_id: DEMO_REVENDA, codigo: `TSTMO-${tag}`, nome: `Serviço MO modos ${tag}`, unidade: 'm²', is_publico: true, ativo: true })
       servicoId = serv.id
-      moId = (await dbInsert<{ id: string }>('projetos_mao_obra', { company_id: DEMO_REVENDA, funcao: `Oficial Teste ${tag}`, custo_hora: 50, ativo: true })).id
+      // encargos_pct: 0 → custo_hora cru (a F1 #8937 passou a aplicar custo_hora × (1 + encargos_pct/100); default da coluna = 80)
+      moId = (await dbInsert<{ id: string }>('projetos_mao_obra', { company_id: DEMO_REVENDA, funcao: `Oficial Teste ${tag}`, custo_hora: 50, encargos_pct: 0, ativo: true })).id
 
       // 1) Por hora (função): 0,2 h por m² × R$ 50/h = R$ 10
       bomIds.push((await dbInsert<{ id: string }>('projetos_servicos_bom', { servico_id: servicoId, tipo: 'mao_obra', mao_obra_id: moId, quantidade: 0.2, unidade: 'h', perda_pct: 0, ordem: 1 })).id)
