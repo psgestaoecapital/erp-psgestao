@@ -128,7 +128,7 @@ export function ErroAmigavel({
             height: 'var(--ps-campo-altura, 40px)',
             paddingInline: 'var(--ps-space-4, 16px)',
             borderRadius: 'var(--ps-raio-botao, 8px)',
-            border: '1px solid var(--ps-borda, #ECE7E1)',
+            border: '1px solid var(--ps-moldura, var(--ps-borda, #ECE7E1))',
             background: 'var(--ps-superficie, #FFFFFF)',
             color: 'var(--ps-texto, #2A1E16)',
             fontSize: 'var(--ps-fs-sm, 14px)',
