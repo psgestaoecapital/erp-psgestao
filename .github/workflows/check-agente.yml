@@ -9,6 +9,13 @@ on:
       - '.github/workflows/check-agente.yml'
   workflow_dispatch:
 
+concurrency:
+  # conserto-esteira (Eng. Chefe 09/12, item 3620b90e): run superado do MESMO PR morre e libera o runner. Às 17:08Z de
+  # 09/12, 28 PRs sincronizadas de uma vez geraram 112 runs de CI por PR (4 por PR) e a fila/deploy ficaram QUEUED
+  # esperando runner. Só a checagem do head vigente importa (a fila avalia o head vigente).
+  group: check-agente-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check_agente:
     runs-on: ubuntu-latest

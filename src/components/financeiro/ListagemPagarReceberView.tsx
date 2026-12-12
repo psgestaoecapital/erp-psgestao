@@ -46,6 +46,12 @@ type Tipo = 'pagar' | 'receber'
 type Situacao = 'pago' | 'conciliado' | 'agendado' | 'incluido_remessa' | 'vencido' | 'hoje' | 'a_vencer'
 // RD-41 · filtro de Status em múltipla seleção (Jordana): lista de status; [] = todos.
 type StatusOpt = 'avencer' | 'vencidos' | 'hoje' | 'pagos' | 'conciliado' | 'agendado' | 'incluido_remessa'
+// Cada chip de status casa com exatamente uma `situacao` da linha (o chip Pagas seleciona 'pagos'+'conciliado';
+// o chip "Pagas sem conciliar" = só 'pagos' = situacao 'pago'). Usado p/ filtrar a LISTA no cliente (item 4).
+const STATUS_SITUACAO: Record<StatusOpt, Situacao> = {
+  avencer: 'a_vencer', vencidos: 'vencido', hoje: 'hoje',
+  pagos: 'pago', conciliado: 'conciliado', agendado: 'agendado', incluido_remessa: 'incluido_remessa',
+}
 
 type Resultado = {
   id: string
@@ -78,10 +84,25 @@ type Resposta = {
     hoje: KpiBlock
     avencer: KpiBlock
     pagos: KpiBlock
+    agendado?: KpiBlock          // só 'pagar' (agendado na remessa) — aditivo, p/ o card e a conferência da soma
+    incluido_remessa?: KpiBlock  // só 'pagar' — idem
     total: number
   }
   total_rows?: number   // total de linhas do período (pré-LIMIT 5000) — p/ o card Total e aviso de truncagem
   resultados: Resultado[]
+}
+
+// Valor que cada linha contribui ao SEU card (e ao Total = soma dos cards), por situação:
+//  • pago/conciliado → o que foi efetivamente pago (valor_pago; se 0, o valor do documento);
+//  • demais (vencido/hoje/a_vencer/agendado/incluído na remessa) → o SALDO em aberto (valor − valor_pago),
+//    nunca negativo — mantém a regra de saldo (16/11) e torna "soma dos cards = Total" exata.
+// Mesma regra do fn_ge_listagem_v2, para o card sem filtro (servidor) bater com o filtrado (cliente).
+function valorCardLinha(r: { situacao: Situacao; valor_documento: number | null; valor_pago: number | null }): number {
+  if (r.situacao === 'pago' || r.situacao === 'conciliado') {
+    const vp = Number(r.valor_pago) || 0
+    return vp !== 0 ? vp : (r.valor_documento ?? 0)
+  }
+  return Math.max(0, (r.valor_documento ?? 0) - (r.valor_pago ?? 0))
 }
 
 const PAGE_SIZE = 20 // default (Rodrigo): itens por página começa em 20
@@ -328,7 +349,14 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
   const [loteAberto, setLoteAberto] = useState(false)
   const [periodoChoice, setPeriodoChoice] = useState<PeriodoChoice>('mes_atual')
   const [statusSel, setStatusSel] = useState<StatusOpt[]>([])   // [] = todos; combina Vencidos + Pagas etc.
-  const toggleStatus = (s: StatusOpt) => setStatusSel((arr) => (arr.includes(s) ? arr.filter((x) => x !== s) : [...arr, s]))
+  // O status filtra só a LISTA (no cliente, item 4), então o clique reposiciona a paginação (setPage(1)):
+  // o fetch não roda mais ao mudar o status, logo não é ele quem reseta a página.
+  const toggleStatus = (s: StatusOpt) => { setStatusSel((arr) => (arr.includes(s) ? arr.filter((x) => x !== s) : [...arr, s])); setPage(1) }
+  // Para filtros que combinam buckets (ex.: "Pagas" = pago + conciliado): ativo só quando TODOS presentes.
+  const statusAtivo = (buckets: StatusOpt[]) => buckets.every((b) => statusSel.includes(b))
+  const toggleBuckets = (buckets: StatusOpt[]) => { setStatusSel((arr) => (
+    buckets.every((b) => arr.includes(b)) ? arr.filter((x) => !buckets.includes(x)) : Array.from(new Set([...arr, ...buckets]))
+  )); setPage(1) }
   const [categoria, setCategoria] = useState('')
   // #1939 · nome da categoria (plano de contas) ao lado do código, no filtro, na coluna e na busca
   const [nomeCategoria, setNomeCategoria] = useState<Record<string, string>>({})
@@ -661,7 +689,10 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
         p_tipo: tipo,
         p_data_inicio: dataInicio,
         p_data_fim: dataFim,
-        p_status_filtros: statusSel.length ? statusSel : null,   // multi-select; null = todos
+        // Cards (RD-95 item 4): o status NÃO vai ao servidor — a lista do período vem completa (todos os
+        // buckets) e o chip de status filtra só a LISTA, no cliente. Assim, selecionar um chip não muda o
+        // significado dos cards (continuam medindo o período inteiro). `kpis` do servidor já ignora o status.
+        p_status_filtros: null,
       })
       .then(({ data, error }) => {
         if (!alive) return
@@ -688,7 +719,7 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
     return () => {
       alive = false
     }
-  }, [companyId, tipo, dataInicio, dataFim, statusSel, reloadKey])
+  }, [companyId, tipo, dataInicio, dataFim, reloadKey])
 
   // #584 · empty-state honesto: só investigamos "fora do período" quando o período PADRÃO (mês atual)
   // veio vazio e o usuário não aplicou nenhum filtro — assim não disparamos a consulta larga à toa.
@@ -785,6 +816,14 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
     return filtrado
   }, [data, busca, categoria, nomeCategoria, contasSel, contaMap, pagSort, fPessoa, fForma, fValorMin, fValorMax, soBloqueadas, soAntecipados, bloqueioMap])
 
+  // LISTA exibida = linhas filtradas (client) + o chip de status, aplicado AQUI no cliente (não no servidor).
+  // Os cards usam `resultadosFiltrados` (sem o chip) → selecionar um chip filtra só a lista, nunca os cards (item 4).
+  const resultadosExibidos = useMemo(() => {
+    if (statusSel.length === 0) return resultadosFiltrados
+    const sits = new Set(statusSel.map((s) => STATUS_SITUACAO[s]))
+    return resultadosFiltrados.filter((r) => sits.has(r.situacao))
+  }, [resultadosFiltrados, statusSel])
+
   // GE-CARDS-FILTRO (bug André): os KPIs do topo vinham do fn_ge_listagem_v2 (período inteiro, SEM os
   // filtros client-side de categoria/conta/busca/coluna) — enquanto a LISTA já era filtrada, então os
   // cards mostravam o total geral ("TOTAL · FILTRADO" com o número errado). Recalcula os cards a partir
@@ -793,34 +832,41 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
   // total = Σ valor de todas as linhas filtradas. Filtro que zera → cards zeram (não o total geral).
   const kpisFiltrados = useMemo(() => {
     const rows = resultadosFiltrados
-    const somaDoc = (rs: typeof rows) => rs.reduce((s, r) => s + (r.valor_documento ?? 0), 0)
-    const vend = rows.filter((r) => r.situacao === 'vencido')
-    const hj = rows.filter((r) => r.situacao === 'hoje')
-    const av = rows.filter((r) => r.situacao === 'a_vencer')
-    const pg = rows.filter((r) => r.situacao === 'pago' || r.situacao === 'conciliado')
-    const pagoValor = pg.reduce((s, r) => s + ((r.valor_pago != null && Number(r.valor_pago) !== 0) ? Number(r.valor_pago) : (r.valor_documento ?? 0)), 0)
+    // Cada card soma valorCardLinha do seu bucket; o Total é a SOMA dos cards (conferência visível) e a
+    // contagem é de TODAS as linhas — valor e contagem do MESMO conjunto. 'pagos' = pago + conciliado.
+    const bucket = (sit: Situacao | Situacao[]) => {
+      const sits = Array.isArray(sit) ? sit : [sit]
+      const rs = rows.filter((r) => sits.includes(r.situacao))
+      return { valor: rs.reduce((s, r) => s + valorCardLinha(r), 0), qtd: rs.length }
+    }
+    const vencidos = bucket('vencido')
+    const hoje = bucket('hoje')
+    const avencer = bucket('a_vencer')
+    const agendado = bucket('agendado')
+    const remessa = bucket('incluido_remessa')
+    const pagos = bucket(['pago', 'conciliado'])
     return {
-      vencidos: { valor: somaDoc(vend), qtd: vend.length },
-      hoje: { valor: somaDoc(hj), qtd: hj.length },
-      avencer: { valor: somaDoc(av), qtd: av.length },
-      pagos: { valor: pagoValor, qtd: pg.length },
-      total: somaDoc(rows),
+      vencidos, hoje, avencer, agendado, remessa, pagos,
+      total: vencidos.valor + hoje.valor + avencer.valor + agendado.valor + remessa.valor + pagos.valor,
       totalQtd: rows.length,
     }
   }, [resultadosFiltrados])
 
-  // GAP PDCA (auditor_pdca_2): quando NÃO há filtro client-side nem status selecionado, os cards
-  // devem vir do `kpis` do SERVIDOR (calculado sobre TODAS as linhas do período, pré-LIMIT 5000) —
-  // senão, em empresa com >5000 títulos, o recálculo a partir das 5000 linhas SUBCONTA (ex.: Total
-  // R$248.560,01 virava o somatório só das 5000). Com filtro ativo, mantém o kpisFiltrados (bug André).
+  // GAP PDCA (auditor_pdca_2): quando NÃO há filtro client-side, os cards devem vir do `kpis` do SERVIDOR
+  // (calculado sobre TODAS as linhas do período, pré-LIMIT 5000) — senão, em empresa com >5000 títulos, o
+  // recálculo a partir das 5000 linhas SUBCONTA (ex.: Total R$248.560,01 virava o somatório só das 5000).
+  // O CHIP de status NÃO entra aqui (item 4): o `kpis` do servidor mede o período inteiro, independente do
+  // status, então selecionar um chip não altera os cards — só a lista. Com filtro de categoria/conta/busca/
+  // coluna ativo, mantém o kpisFiltrados (bug André), também sem o chip (resultadosFiltrados não tem status).
   const semFiltroClient = !busca.trim() && !categoria && contasSel.size === 0 && !fPessoa.trim()
     && !fForma && !fValorMin.trim() && !fValorMax.trim() && !soBloqueadas
-    && statusSel.length === 0   // [] = todos (StatusOpt não tem 'todos')
   const cardsKpis = (semFiltroClient && data && !data.sem_plano)
     ? {
         vencidos: data.kpis.vencidos,
         hoje: data.kpis.hoje,
         avencer: data.kpis.avencer,
+        agendado: data.kpis.agendado ?? { valor: 0, qtd: 0 },
+        remessa: data.kpis.incluido_remessa ?? { valor: 0, qtd: 0 },
         pagos: data.kpis.pagos,
         total: data.kpis.total,
         totalQtd: data.total_rows ?? resultadosFiltrados.length,
@@ -831,8 +877,8 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
   const listaTruncada = !!data && !data.sem_plano && totalReal > (data.resultados?.length ?? 0)
 
   const idsSelecionaveis = useMemo(
-    () => resultadosFiltrados.filter((r) => r.situacao !== 'pago').map((r) => r.id),
-    [resultadosFiltrados],
+    () => resultadosExibidos.filter((r) => r.situacao !== 'pago').map((r) => r.id),
+    [resultadosExibidos],
   )
 
   // Export (Pendência Jordana #3): descrição dos filtros ativos + KPIs do topo (ASCII-safe p/ PDF).
@@ -854,17 +900,21 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
     { label: labels.vencidosLabel, valor: kpisFiltrados.vencidos.valor, qtd: kpisFiltrados.vencidos.qtd },
     { label: labels.hojeLabel, valor: kpisFiltrados.hoje.valor, qtd: kpisFiltrados.hoje.qtd },
     { label: 'A vencer', valor: kpisFiltrados.avencer.valor, qtd: kpisFiltrados.avencer.qtd },
+    ...(tipo === 'pagar' ? [
+      { label: 'Incluído na remessa', valor: kpisFiltrados.remessa.valor, qtd: kpisFiltrados.remessa.qtd },
+      { label: 'Agendadas', valor: kpisFiltrados.agendado.valor, qtd: kpisFiltrados.agendado.qtd },
+    ] : []),
     { label: labels.pagosLabel, valor: kpisFiltrados.pagos.valor, qtd: kpisFiltrados.pagos.qtd },
     { label: 'Total', valor: kpisFiltrados.total, qtd: kpisFiltrados.totalQtd },
-  ] : [], [data, labels, kpisFiltrados])
+  ] : [], [data, labels, kpisFiltrados, tipo])
   // Dois somatórios (Jordana/CEO): Total = Σ valor cheio ("quanto tem nas contas");
   // Pendente = Σ (valor − valor_pago) ("quanto ainda falta"), nunca negativo (clamp em 0).
   const { valorTotalSelecionados, valorPendenteSelecionados } = useMemo(() => {
-    const sel = resultadosFiltrados.filter((r) => selecionados.has(r.id))
+    const sel = resultadosExibidos.filter((r) => selecionados.has(r.id))
     const total = sel.reduce((s, r) => s + (r.valor_documento ?? 0), 0)
     const pendente = sel.reduce((s, r) => s + Math.max(0, (r.valor_documento ?? 0) - (r.valor_pago ?? 0)), 0)
     return { valorTotalSelecionados: total, valorPendenteSelecionados: pendente }
-  }, [resultadosFiltrados, selecionados])
+  }, [resultadosExibidos, selecionados])
 
   function toggleSelecionado(id: string) {
     const ns = new Set(selecionados)
@@ -882,10 +932,10 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
 
   useEffect(() => { setSelecionados(new Set()) }, [companyId, tipo, dataInicio, dataFim, statusSel, reloadKey])
 
-  const totalPages = Math.max(1, Math.ceil(resultadosFiltrados.length / pageSize))
+  const totalPages = Math.max(1, Math.ceil(resultadosExibidos.length / pageSize))
   const pageSafe = Math.min(page, totalPages)
   const pageStart = (pageSafe - 1) * pageSize
-  const pageItems = resultadosFiltrados.slice(pageStart, pageStart + pageSize)
+  const pageItems = resultadosExibidos.slice(pageStart, pageStart + pageSize)
 
   const categoriasDistinct = useMemo(() => {
     const set = new Set<string>()
@@ -1466,7 +1516,7 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
                 titulo={labels.titulo}
                 filtros={filtrosDesc}
                 kpis={kpisExport}
-                linhas={resultadosFiltrados}
+                linhas={resultadosExibidos}
               />
               <AjudaCampo chave={`financeiro.${tipo}.acao_exportar`} />
             </span>
@@ -1563,13 +1613,35 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
             onClick={() => toggleStatus('avencer')}
             chave={`financeiro.${tipo}.kpi_avencer`}
           />
+          {tipo === 'pagar' && cardsKpis.remessa.qtd > 0 && (
+            <KpiCard
+              titulo="Incluído na remessa"
+              valor={cardsKpis.remessa.valor}
+              qtd={cardsKpis.remessa.qtd}
+              cor="#4F46E5"
+              ativo={statusSel.includes('incluido_remessa')}
+              onClick={() => toggleStatus('incluido_remessa')}
+              chave={`financeiro.${tipo}.kpi_remessa`}
+            />
+          )}
+          {tipo === 'pagar' && cardsKpis.agendado.qtd > 0 && (
+            <KpiCard
+              titulo="Agendadas"
+              valor={cardsKpis.agendado.valor}
+              qtd={cardsKpis.agendado.qtd}
+              cor="#2F5AA8"
+              ativo={statusSel.includes('agendado')}
+              onClick={() => toggleStatus('agendado')}
+              chave={`financeiro.${tipo}.kpi_agendado`}
+            />
+          )}
           <KpiCard
             titulo={labels.pagosLabel}
             valor={cardsKpis.pagos.valor}
             qtd={cardsKpis.pagos.qtd}
             cor="#16A34A"
-            ativo={statusSel.includes('pagos')}
-            onClick={() => toggleStatus('pagos')}
+            ativo={statusAtivo(['pagos', 'conciliado'])}
+            onClick={() => toggleBuckets(['pagos', 'conciliado'])}
             chave={`financeiro.${tipo}.kpi_pagos`}
           />
           <KpiCard
@@ -1663,8 +1735,9 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
               ...(tipo === 'pagar'
                 ? [['incluido_remessa', 'Incluído na remessa', ['incluido_remessa']], ['agendado', 'Agendado', ['agendado']]] as [string, string, StatusOpt[]][]
                 : []),
-              ['pago', labels.pagosLabel, ['pagos']],
+              ['pago', labels.pagosLabel, ['pagos', 'conciliado']],
               ['conciliado', 'Conciliado', ['conciliado']],
+              ['pago_sem_conciliar', `${labels.pagosLabel} sem conciliar`, ['pagos']],
             ]) as [string, string, StatusOpt[]][]).map(([key, l, buckets]) => {
               const on = buckets.every((b) => statusSel.includes(b))
               const toggle = () => {
@@ -1898,16 +1971,19 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
               // liam data.kpis (período inteiro, sem filtro de categoria/conta/busca), divergindo da lista.
               const derivar = (sit: Situacao) => {
                 const rows = resultadosFiltrados.filter((r) => r.situacao === sit)
-                return { qtd: rows.length, valor: rows.reduce((a, r) => a + (r.valor_documento || 0), 0) }
+                return { qtd: rows.length, valor: rows.reduce((a, r) => a + valorCardLinha(r), 0) }
               }
+              // A divisão 'pagos' (sem conciliar) × 'conciliado' vem das linhas (derivar), nunca de cardsKpis.pagos
+              // (= pago + conciliado): senão o chip "Pagas" (que seleciona 'pagos'+'conciliado') mostraria dois
+              // resumos que somam o DOBRO. Os demais buckets usam cardsKpis (exato mesmo com >5000 linhas).
               const info: Record<StatusOpt, { label: string; cor: string; valor: number; qtd: number }> = {
                 vencidos: { label: labels.vencidosLabel, cor: '#DC2626', valor: cardsKpis.vencidos.valor, qtd: cardsKpis.vencidos.qtd },
                 hoje: { label: labels.hojeLabel, cor: 'var(--ps-destaque,#C8941A)', valor: cardsKpis.hoje.valor, qtd: cardsKpis.hoje.qtd },
                 avencer: { label: 'A vencer', cor: 'var(--ps-estrutura,#3D2314)', valor: cardsKpis.avencer.valor, qtd: cardsKpis.avencer.qtd },
-                pagos: { label: labels.pagosLabel, cor: '#16A34A', valor: cardsKpis.pagos.valor, qtd: cardsKpis.pagos.qtd },
+                pagos: { label: `${labels.pagosLabel} sem conciliar`, cor: '#16A34A', ...derivar('pago') },
                 conciliado: { label: 'Conciliado', cor: '#0D9488', ...derivar('conciliado') },
-                agendado: { label: 'Agendado', cor: '#2F5AA8', ...derivar('agendado') },
-                incluido_remessa: { label: 'Incluído na remessa', cor: '#4F46E5', ...derivar('incluido_remessa') },
+                agendado: { label: 'Agendado', cor: '#2F5AA8', valor: cardsKpis.agendado.valor, qtd: cardsKpis.agendado.qtd },
+                incluido_remessa: { label: 'Incluído na remessa', cor: '#4F46E5', valor: cardsKpis.remessa.valor, qtd: cardsKpis.remessa.qtd },
               }
               return (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
@@ -2287,10 +2363,10 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
                 <span>
-                  Mostrando {pageStart + 1}–{Math.min(pageStart + pageSize, resultadosFiltrados.length)} de {resultadosFiltrados.length}
+                  Mostrando {pageStart + 1}–{Math.min(pageStart + pageSize, resultadosExibidos.length)} de {resultadosExibidos.length}
                   {listaTruncada && (
                     <span style={{ color: 'var(--ps-destaque,#C8941A)', fontWeight: 600 }}>
-                      {' '}(lista limitada a {resultadosFiltrados.length.toLocaleString('pt-BR')} de {totalReal.toLocaleString('pt-BR')} no período)
+                      {' '}(lista limitada a {resultadosExibidos.length.toLocaleString('pt-BR')} de {totalReal.toLocaleString('pt-BR')} no período)
                     </span>
                   )}
                 </span>

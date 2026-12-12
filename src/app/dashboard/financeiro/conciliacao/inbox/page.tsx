@@ -21,6 +21,7 @@ import AjustarValoresModal from '@/components/conciliacao/AjustarValoresModal'
 import TransferenciaContaModal from '@/components/conciliacao/TransferenciaContaModal'
 import PickerTituloExistenteModal from '@/components/conciliacao/PickerTituloExistenteModal'
 import PagamentosDoTitulo from '@/components/conciliacao/PagamentosDoTitulo'
+import RevisaoDuplicados from '@/components/conciliacao/RevisaoDuplicados'
 import { valorReferencia, type BaixaTitulo, type TituloReceber } from '@/lib/conciliacao/baixasTitulo'
 import { extrairContaOFX, contaOFXConfere, mensagemContaErrada, movimentosJaNoGrupo, type ContaOFX, type MovimentoExistente } from '@/lib/conciliacao/ofxContaConfere'
 // #71 · Editar abre a MESMA tela da inclusão (NovaDespesaForm/NovaReceitaForm em modo edição)
@@ -616,6 +617,23 @@ export default function InboxPage() {
       const avisoGrupo = await avisoMovimentosNoGrupo(movimentos)
       if (avisoGrupo && !window.confirm(avisoGrupo)) return
       const hash = `${text.length}-${movimentos[0]?.id_externo ?? ''}-${movimentos[movimentos.length - 1]?.id_externo ?? ''}`
+      // Prévia (fix extrato sobreposto): confere período repetido e conta antes de gravar. Se o período
+      // deste arquivo cruza um lote já importado da mesma conta, mostra o resumo e pede confirmação.
+      const { data: prev } = await supabase.rpc('fn_conciliacao_previa_lote', {
+        p_company_id: empresaUnica,
+        p_movimentos: movimentos,
+        p_conta_bancaria_id: contaImportId,
+        p_cartao_id: null,
+        p_arquivo_hash: hash,
+      })
+      const pv = (prev ?? {}) as { sobrepoe_periodo?: boolean; periodo_inicio?: string; periodo_fim?: string; lote_sobreposto_em?: string; novos?: number; ja_existiam?: number; possiveis_duplicados?: number; agendados?: number }
+      if (pv.sobrepoe_periodo) {
+        const ddmm = (s?: string) => (s ? s.split('-').reverse().slice(0, 2).join('/') : '—')
+        const msg = `Este extrato repete o período ${ddmm(pv.periodo_inicio)}–${ddmm(pv.periodo_fim)}` +
+          (pv.lote_sobreposto_em ? `, já importado em ${ddmm(pv.lote_sobreposto_em)}` : '') + '.\n' +
+          `${pv.novos ?? 0} novos · ${pv.ja_existiam ?? 0} já existiam · ${pv.possiveis_duplicados ?? 0} parecem repetidos · ${pv.agendados ?? 0} agendados.\n\nImportar mesmo assim?`
+        if (!window.confirm(msg)) { setImportando(false); return }
+      }
       // Saldo Bancário: extrai o saldo de fechamento (LEDGERBAL) do OFX e deixa o backend gravá-lo
       // na MESMA transação do lote (ponto único de escrita, RD-65). Sem LEDGERBAL → segue sem saldo.
       // #3952: a data do saldo é o FIM do dia a que ele se refere (nunca antes do último movimento do arquivo).
@@ -801,6 +819,41 @@ export default function InboxPage() {
     })
   }
 
+  // Trava ao conciliar (fix extrato sobreposto, item d): aplicar_match devolve status_resultado
+  // 'duplicidade' quando já existe outro conciliado igual (conta+data+valor+natureza). Pede o motivo
+  // e, se informado, reenvia com p_motivo (fica no histórico). Retorno: { cancelado?, erro? }.
+  async function conciliarComTravaDuplicidade(
+    movimentoId: string, lancTabela: string, lancId: string, operadorId: string,
+  ): Promise<{ cancelado?: boolean; erro?: string }> {
+    type MatchRow = { status_resultado?: string; mensagem?: string }
+    const chamar = (motivo?: string) =>
+      supabase.rpc('fn_conciliacao_aplicar_match', {
+        p_movimento_id: movimentoId,
+        p_lancamento_tabela: lancTabela,
+        p_lancamento_id: lancId,
+        p_operador_id: operadorId,
+        p_origem: 'manual',
+        ...(motivo ? { p_motivo: motivo } : {}),
+      })
+    let { data, error } = await chamar()
+    let row: MatchRow | null = Array.isArray(data) ? (data[0] as MatchRow) : (data as MatchRow | null)
+    if (!error && row?.status_resultado === 'duplicidade') {
+      const motivo = window.prompt(
+        (row.mensagem ?? 'Possível duplicidade com um lançamento já conciliado.') +
+          '\n\nSe NÃO for cópia, escreva o motivo para conciliar assim mesmo (fica no histórico):',
+        '',
+      )
+      if (!motivo || !motivo.trim()) return { cancelado: true }
+      ;({ data, error } = await chamar(motivo.trim()))
+      row = Array.isArray(data) ? (data[0] as MatchRow) : (data as MatchRow | null)
+    }
+    if (error) return { erro: erroAmigavel(error) }
+    if (row?.status_resultado === 'erro' || row?.status_resultado === 'duplicidade') {
+      return { erro: row.mensagem ?? 'Não foi possível aplicar o match.' }
+    }
+    return {}
+  }
+
   async function aplicarMatch(it: Item) {
     if (!it.sugestao_lancamento_tabela || !it.sugestao_lancamento_id) return
     const { data: userResp } = await supabase.auth.getUser()
@@ -828,20 +881,13 @@ export default function InboxPage() {
       descricao: it.descricao ?? undefined,
       aplicar: async () => {
         setAplicandoIds(new Set([...aplicandoIds, it.movimento_id]))
-        const { data, error } = await supabase.rpc('fn_conciliacao_aplicar_match', {
-          p_movimento_id: it.movimento_id,
-          p_lancamento_tabela: lancTabela,
-          p_lancamento_id: lancId,
-          p_operador_id: operadorId,
-          p_origem: 'manual',
-        })
-        if (error) setErro(erroAmigavel(error))
-        else {
-          // aplicar_match sinaliza recusa por LINHA (status_resultado='erro'), não por exceção — ex.: a
-          // trava anti-duplicação "Este título já foi conciliado" (FIX B) ou match de baixa confiança.
-          const row = Array.isArray(data) ? data[0] : (data as { status_resultado?: string; mensagem?: string } | null)
-          if (row?.status_resultado === 'erro') setErro(row.mensagem ?? 'Não foi possível aplicar o match.')
+        const r = await conciliarComTravaDuplicidade(it.movimento_id, lancTabela, lancId, operadorId)
+        if (r.cancelado) {
+          await carregar()
+          const nsc = new Set(aplicandoIds); nsc.delete(it.movimento_id); setAplicandoIds(nsc)
+          return
         }
+        if (r.erro) setErro(r.erro)
         await carregar()
         const ns = new Set(aplicandoIds); ns.delete(it.movimento_id); setAplicandoIds(ns)
       },
@@ -910,14 +956,13 @@ export default function InboxPage() {
       descricao: it.descricao ?? undefined,
       aplicar: async () => {
         setAplicandoIds(new Set([...aplicandoIds, movId]))
-        const { error } = await supabase.rpc('fn_conciliacao_aplicar_match', {
-          p_movimento_id: movId,
-          p_lancamento_tabela: sug.lancamento_tabela,
-          p_lancamento_id: sug.lancamento_id,
-          p_operador_id: operadorId,
-          p_origem: 'manual',
-        })
-        if (error) { setErro(erroAmigavel(error)) }
+        const r = await conciliarComTravaDuplicidade(movId, sug.lancamento_tabela, sug.lancamento_id, operadorId)
+        if (r.cancelado) {
+          await carregar()
+          const nsc = new Set(aplicandoIds); nsc.delete(movId); setAplicandoIds(nsc)
+          return
+        }
+        if (r.erro) { setErro(r.erro) }
         else {
           // limpa cache e fecha expand
           const novo = { ...sugestoesPorMov }; delete novo[movId]; setSugestoesPorMov(novo)
@@ -998,6 +1043,21 @@ export default function InboxPage() {
     }
   }
 
+  // Item 6 (Jordana): o desvincular NÃO apaga a baixa feita à mão (fn_conciliacao_desvincular só limpa o vínculo e
+  // o flag conciliado do título). Quando sobra uma baixa manual ativa (fora do extrato), o pagamento continua lançado
+  // — avisa onde desfazer, SEM mudar o comportamento.
+  async function avisarSePagamentoManualMantido(tabela: string | null, lancamentoId: string | null) {
+    if (!tabela || !lancamentoId) return
+    const tb = tabela === 'erp_pagar' ? 'erp_pagar_baixa' : tabela === 'erp_receber' ? 'erp_receber_baixa' : null
+    if (!tb) return
+    const fk = tabela === 'erp_pagar' ? 'pagar_id' : 'receber_id'
+    const { count } = await supabase.from(tb).select('id', { count: 'exact', head: true })
+      .eq(fk, lancamentoId).is('deleted_at', null).is('movimento_banco_id', null)
+    if ((count ?? 0) > 0) {
+      setAvisoOk('O pagamento registrado à mão foi mantido. Para desfazer, estorne pelo Histórico de pagamentos do título.')
+    }
+  }
+
   async function desvincularConciliado(c: Conciliado) {
     // #3963: a caixa de erro fica no topo da página, longe do botão — a recusa também abre um aviso na hora.
     const falhou = (msg: string) => { setErro(msg); alert(msg) }
@@ -1031,6 +1091,7 @@ export default function InboxPage() {
     if (r.sucesso === false) { falhou('Não desvinculou: ' + (r.erro ?? 'erro desconhecido')); return }
     await carregarConciliados()
     await carregar()
+    await avisarSePagamentoManualMantido(c.lancamento_tabela, c.lancamento_id)
   }
 
   // #6731: desvincular UM título de uma fatura agrupada, sem desfazer os demais.
@@ -1057,6 +1118,7 @@ export default function InboxPage() {
     await carregarConciliados()
     await carregar()
     if (r.aviso) setErro(r.aviso) // aviso não-bloqueante: título com ajuste — confira o valor manualmente
+    await avisarSePagamentoManualMantido(it.tabela, it.lancamento_id)
   }
 
   if (!empresaUnica) {
@@ -1317,7 +1379,7 @@ export default function InboxPage() {
         {/* Camada1/Fatia1: barra de indicadores (item 1 valor pendente + item 3 datas) */}
         <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'center', background: '#FFFFFF', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 12%, transparent)', borderRadius: 8, padding: '10px 14px', marginBottom: 12 }}>
           <div>
-            <div style={{ fontSize: 10, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)', textTransform: 'uppercase', letterSpacing: 0.5, display: 'flex', alignItems: 'center', gap: 4 }}>Valor pendente de conciliação <AjudaCampo chave="financeiro.conciliacao.valor_pendente" /></div>
+            <div style={{ fontSize: 11, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)', textTransform: 'uppercase', letterSpacing: 0.5, display: 'flex', alignItems: 'center', gap: 4 }}>Valor pendente de conciliação <AjudaCampo chave="financeiro.conciliacao.valor_pendente" /></div>
             <div style={{ fontSize: 18, fontWeight: 700, color: valorPendente > 0 ? 'var(--ps-destaque,#C8941A)' : '#3B6D11', fontVariantNumeric: 'tabular-nums' }}>
               R$ {fmt(valorPendente)} <span style={{ fontSize: 11, fontWeight: 500, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)' }}>· {totPend} movimento(s)</span>
             </div>
@@ -1345,6 +1407,14 @@ export default function InboxPage() {
         </div>
 
         {/* Camada1/Fatia1: contadores por natureza (item 4) — filtram a aba Pendentes */}
+        {aba === 'pendentes' && empresaUnica && (
+          <RevisaoDuplicados
+            companyId={empresaUnica}
+            loteId={loteSelId}
+            onChange={() => { void carregar(); void carregarConciliados() }}
+          />
+        )}
+
         {aba === 'pendentes' && (
           <div style={{ display: 'flex', gap: 6, marginBottom: 12, flexWrap: 'wrap' }}>
             {([
@@ -1446,7 +1516,7 @@ export default function InboxPage() {
                         <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--ps-estrutura,#3D2314)', marginBottom: 6, wordBreak: 'break-word' }}>{ig.descricao ?? '(sem descrição)'}</div>
                         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                           <span style={{ fontSize: 18, fontWeight: 600, color: v.cor, fontVariantNumeric: 'tabular-nums' }}>{v.texto}</span>
-                          <span style={{ fontSize: 10.5, fontWeight: 600, padding: '2px 8px', borderRadius: 999, background: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 7%, transparent)', color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 70%, transparent)' }}>
+                          <span style={{ fontSize: 11, fontWeight: 600, padding: '2px 8px', borderRadius: 999, background: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 7%, transparent)', color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 70%, transparent)' }}>
                             {motivoIgnoradoLabel(ig.motivo_status)}
                           </span>
                         </div>
@@ -1526,7 +1596,7 @@ export default function InboxPage() {
                             <div style={{ fontSize: 11, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 65%, transparent)' }}>
                               {it.sugestao_categoria ?? '—'} · {fmtDate(it.sugestao_data)} · R$ {fmt(it.sugestao_valor)}
                             </div>
-                            <div style={{ fontSize: 10, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 45%, transparent)', marginTop: 4 }}>
+                            <div style={{ fontSize: 11, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 45%, transparent)', marginTop: 4 }}>
                               origem: {it.sugestao_lancamento_tabela}
                             </div>
                           </>
@@ -1594,7 +1664,7 @@ export default function InboxPage() {
                                 }}>
                                   <div style={{ flex: 1, minWidth: 200 }}>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
-                                      <span style={{ background: seloSug.bg, color: seloSug.cor, padding: '1px 6px', borderRadius: 4, fontSize: 10, fontWeight: 700 }}>
+                                      <span style={{ background: seloSug.bg, color: seloSug.cor, padding: '1px 6px', borderRadius: 4, fontSize: 11, fontWeight: 700 }}>
                                         {seloSug.emoji} {seloSug.label} · {Math.round(Number(sug.match_score ?? 0))}
                                       </span>
                                       <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--ps-estrutura,#3D2314)' }}>
@@ -1605,7 +1675,7 @@ export default function InboxPage() {
                                       {sug.lancamento_tabela} · venc {fmtDate(sug.data_lancamento)} · R$ {fmt(sug.valor_lancamento)}
                                     </div>
                                     {sug.descricao_lancamento && (
-                                      <div style={{ fontSize: 10, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 50%, transparent)', marginTop: 2, wordBreak: 'break-word' }}>
+                                      <div style={{ fontSize: 11, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 50%, transparent)', marginTop: 2, wordBreak: 'break-word' }}>
                                         {sug.descricao_lancamento}
                                       </div>
                                     )}
@@ -1702,7 +1772,7 @@ export default function InboxPage() {
                         <div style={{ fontSize: 11, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 65%, transparent)' }}>
                           {c.lancamento_tabela ?? '—'} · {fmtBR(c.data_lancamento)} · R$ {fmt(c.valor_lancamento)}
                         </div>
-                        <div style={{ fontSize: 10, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 45%, transparent)', marginTop: 4 }}>
+                        <div style={{ fontSize: 11, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 45%, transparent)', marginTop: 4 }}>
                           {iconeOrigem(c.match_origem)} · conciliado em {fmtBR(c.conciliado_em)}
                         </div>
                       </div>
@@ -1822,7 +1892,7 @@ export default function InboxPage() {
                               display: 'inline-block',
                               background: ehReceber ? '#EAF3DE' : '#FCEBEB',
                               color: ehReceber ? '#3B6D11' : 'var(--ps-vermelho,#A32D2D)',
-                              padding: '1px 8px', borderRadius: 8, fontSize: 10, fontWeight: 700,
+                              padding: '1px 8px', borderRadius: 8, fontSize: 11, fontWeight: 700,
                             }}>{ehReceber ? 'A receber' : 'A pagar'}</span>
                             {p.data_vencimento && <span>venc {fmtDate(p.data_vencimento)}</span>}
                             {p.categoria && <span>· {p.categoria}</span>}
@@ -2095,7 +2165,7 @@ function LoteRemessaCard({ mov, onConciliado }: { mov: Item; onConciliado: () =>
                 onChange={() => setSel((s) => { const n = new Set(s); if (n.has(i.lancamento_id)) n.delete(i.lancamento_id); else n.add(i.lancamento_id); return n })} />
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontWeight: 600, color: 'var(--ps-estrutura,#3D2314)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{i.fornecedor || i.descricao || 'título'}</div>
-                {i.vencimento && <div style={{ fontSize: 10.5, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)' }}>venc {fmtDate(i.vencimento)}</div>}
+                {i.vencimento && <div style={{ fontSize: 11, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)' }}>venc {fmtDate(i.vencimento)}</div>}
               </div>
               <span style={{ fontWeight: 800, color: 'var(--ps-estrutura,#3D2314)', whiteSpace: 'nowrap', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{(i.valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span>
             </label>
@@ -2184,7 +2254,7 @@ function LoteLiquidacaoCard({ mov, onConciliado }: { mov: Item; onConciliado: ()
                 onChange={() => setSel((s) => { const n = new Set(s); if (n.has(i.lancamento_id)) n.delete(i.lancamento_id); else n.add(i.lancamento_id); return n })} />
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontWeight: 600, color: 'var(--ps-estrutura,#3D2314)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{i.cliente || 'boleto'}</div>
-                <div style={{ fontSize: 10.5, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)' }}>{i.pago_em ? `pago ${fmtDate(i.pago_em)}` : ''}{i.pago_em && i.vencimento ? ' · ' : ''}{i.vencimento ? `venc ${fmtDate(i.vencimento)}` : ''}</div>
+                <div style={{ fontSize: 11, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)' }}>{i.pago_em ? `pago ${fmtDate(i.pago_em)}` : ''}{i.pago_em && i.vencimento ? ' · ' : ''}{i.vencimento ? `venc ${fmtDate(i.vencimento)}` : ''}</div>
               </div>
               <span style={{ fontWeight: 800, color: 'var(--ps-estrutura,#3D2314)', whiteSpace: 'nowrap', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{(i.valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span>
             </label>

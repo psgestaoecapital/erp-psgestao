@@ -1,12 +1,23 @@
 import type { NFeRequest } from './types'
 import { FiscalError } from './errors'
 import { camposFaltandoNoItem, mensagemProdutoSemTributacao } from '@/lib/produtos/fiscalMassa'
+import { ehConsumidorFinalNFe, camposStRetFaltando } from './stRetObrigatorio'
 
 const NCM_REGEX = /^\d{8}$/
 const CFOP_REGEX = /^\d{4}$/
+// 27 UFs nacionais. Fora desta lista (ex.: "EX") o destinatário é do exterior e não tem código de município
+// do IBGE — a guarda de município abaixo não se aplica a ele.
+const UFS_BR = new Set([
+  'AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA', 'PB',
+  'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO',
+])
 
 export function validateNFeRequest(req: NFeRequest): void {
   const erros: string[] = []
+  // ST retido (NT 2018.005 v1.30): os 4 campos do grupo (vBCSTRet/pST/vICMSSubstituto/vICMSSTRet) só são
+  // exigidos quando a operação NÃO é a consumidor final. Mesma flag que o sistema calcula e envia
+  // (req.consumidorFinal, default derivado do indIEDest no builder) — ver src/lib/fiscal/stRetObrigatorio.ts.
+  const ehConsumidorFinal = ehConsumidorFinalNFe(req)
 
   if (!req.naturezaOperacao || req.naturezaOperacao.length < 3) {
     erros.push('naturezaOperacao obrigatoria')
@@ -39,6 +50,19 @@ export function validateNFeRequest(req: NFeRequest): void {
     if (!req.destinatario.endereco.cep) erros.push('CEP destinatario obrigatorio')
     if (!req.destinatario.endereco.uf) erros.push('UF destinatario obrigatorio')
     if (!req.destinatario.endereco.cidade) erros.push('Cidade destinatario obrigatoria')
+    // Guarda municipio IBGE (dossie NF-e SC/PR · 08/12): a SEFAZ valida o destinatario pelo CODIGO do
+    // municipio (cMun, 7 digitos do IBGE), nao pelo nome. O builder resolve o codigo pelo nome oficial
+    // (enderecoComMunicipioOficial · fn_municipio_por_nome_uf); quando o nome do cadastro nao casa com a
+    // tabela do IBGE (abreviacao, acento, erro de digitacao) o codigo fica vazio e a nota e rejeitada
+    // ("municipio do destinatario invalido"). Barra ANTES de enviar — mesmo chokepoint da guarda 232.
+    // So vale para UF nacional: no exterior (UF fora das 27) nao ha cMun do IBGE.
+    const ufDest = String(req.destinatario.endereco.uf ?? '').trim().toUpperCase()
+    const cMunDest = String(req.destinatario.endereco.codigoMunicipio ?? '').replace(/\D/g, '')
+    if (req.destinatario.endereco.cidade && UFS_BR.has(ufDest) && cMunDest.length !== 7) {
+      erros.push(`Nao reconheci o municipio "${req.destinatario.endereco.cidade}/${ufDest}" do destinatario na tabela oficial do IBGE · `
+        + 'confira o nome da cidade e a UF no cadastro do cliente · a SEFAZ valida pelo codigo do municipio '
+        + '(nao pelo nome) e rejeita quando nao bate (municipio do destinatario invalido)')
+    }
   }
   if (!req.itens || req.itens.length === 0) {
     erros.push('NFe precisa de pelo menos 1 item')
@@ -56,18 +80,15 @@ export function validateNFeRequest(req: NFeRequest): void {
       if (!item.quantidade || item.quantidade <= 0) erros.push(`${prefixo}: quantidade > 0`)
       if (!item.valorUnitario || item.valorUnitario <= 0) erros.push(`${prefixo}: valor unitario > 0`)
       if (!item.unidade) erros.push(`${prefixo}: unidade obrigatoria (ex: UN, KG, M)`)
-      // Guarda ST retido (padrão do 232): CST 60/500 (ICMS cobrado antes por ST) exige os 4 campos de
-      // ST retido; sem eles a SEFAZ rejeita (938). Barra ANTES de emitir, dizendo quais faltam — melhor
-      // parar aqui do que gastar uma rejeição. Zero é valor válido, então testa == null (não falsy).
-      if (item.icms?.cst === '500' || item.icms?.cst === '60') {
-        const s = item.icms.stRet
-        const faltando: string[] = []
-        if (s?.vBcstRet == null) faltando.push('Base de cálculo do ICMS ST retido (vBCSTRet)')
-        if (s?.pst == null) faltando.push('Alíquota suportada pelo consumidor final (pST)')
-        if (s?.vIcmsSubstituto == null) faltando.push('ICMS próprio do substituto (vICMSSubstituto)')
-        if (s?.vIcmsStRet == null) faltando.push('ICMS ST retido (vICMSSTRet)')
+      // Guarda ST retido (NT 2018.005 v1.30 · rejeição 938): CST 60/500 (ICMS cobrado antes por ST) exige os
+      // 4 campos de ST retido SOMENTE quando a operação NÃO é a consumidor final (indFinal=0). Para consumidor
+      // final (indFinal=1) a SEFAZ não os exige — a nota sai sem eles (o builder/provedor já OMITEM a tag
+      // quando o campo é null, nunca mandam zero). Barra ANTES de emitir, dizendo quais faltam, só no caso
+      // exigido — melhor parar aqui do que gastar uma rejeição. Zero é valor válido (testa == null no módulo).
+      if (!ehConsumidorFinal) {
+        const faltando = camposStRetFaltando(item)
         if (faltando.length > 0) {
-          erros.push(`${prefixo}: CST ${item.icms.cst} exige os campos de ST retido no cadastro do produto (bloco Fiscal) · faltando: ${faltando.join(', ')}`)
+          erros.push(`${prefixo}: CST ${item.icms?.cst} exige os campos de ST retido no cadastro do produto (bloco Fiscal) · faltando: ${faltando.join(', ')}`)
         }
       }
       // Guarda "sem tributação suposta" (CEO 29/09 · FCR com 436 produtos sem CSOSN/CST/PIS/COFINS): o builder não

@@ -9,8 +9,10 @@
 // Celular: arrastar (HTML5) não existe no toque; quem usa põe no cartão o "Mover para" (o CRM faz isso — RD-99).
 import { useState, type CSSProperties, type ReactNode } from 'react'
 
+// RD-106: cor só por token do padrão de tela (ui_padrao_tela), nunca hex cravado. Mapeamento herdado
+// da tela de origem (/dashboard/pm/leads): ESPRESSO→estrutura, OFFWHITE→fundo, DOURADO→destaque, etc.
 export const QUADRO_CORES = {
-  ESPRESSO: '#3D2314', OFFWHITE: '#FAF7F2', DOURADO: '#C8941A', BORDA: '#E7DED3', TEXTM: '#6b5444', GREEN: '#1F5A1F', RED: '#7A1F1F',
+  ESPRESSO: 'var(--ps-estrutura)', OFFWHITE: 'var(--ps-fundo)', DOURADO: 'var(--ps-destaque)', BORDA: 'var(--ps-borda)', TEXTM: 'var(--ps-texto-suave)', GREEN: 'var(--ps-verde)', RED: 'var(--ps-vermelho)',
 } as const
 const { OFFWHITE, DOURADO, BORDA, TEXTM, GREEN, RED } = QUADRO_CORES
 
@@ -69,16 +71,16 @@ export default function QuadroFunil<T>({
               setArrastando(null); setAlvo(null)
             }}
             style={{
-              minWidth: largura, width: largura, flex: '0 0 auto', background: '#fff', borderRadius: 12, padding: 8,
+              minWidth: largura, width: largura, flex: '0 0 auto', background: 'var(--ps-superficie)', borderRadius: 12, padding: 8,
               border: ehAlvo ? `1.5px dashed ${DOURADO}` : `1px solid ${BORDA}`, transition: 'border-color .12s',
             }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 6px 8px' }}>
               <span style={{ width: 10, height: 10, borderRadius: 3, background: col.cor ?? OFFWHITE, border: `1px solid ${BORDA}`, flex: '0 0 auto' }} />
               <strong style={{ fontSize: 13 }}>{col.rotulo}</strong>
               {col.tipo && col.tipo !== 'normal' && (
-                <span style={{ fontSize: 9, fontWeight: 700, color: col.tipo === 'ganho' ? GREEN : RED }}>{col.tipo === 'ganho' ? '✓' : '✕'}</span>
+                <span style={{ fontSize: 12, fontWeight: 700, color: col.tipo === 'ganho' ? GREEN : RED }}>{col.tipo === 'ganho' ? '✓' : '✕'}</span>
               )}
-              {col.detalhe && <span style={{ fontSize: 10.5, color: TEXTM }}>{col.detalhe}</span>}
+              {col.detalhe && <span style={{ fontSize: 12, color: TEXTM }}>{col.detalhe}</span>}
               <span style={{ fontSize: 11, color: TEXTM, marginLeft: 'auto', whiteSpace: 'nowrap' }}>
                 {daColuna.length}{soma > 0 ? ` · ${formatarValor(soma)}` : ''}
               </span>

@@ -135,7 +135,7 @@ export default function PlanoContasPage() {
           <div className="text-sm" style={{ color: ESP60 }}>Carregando…</div>
         ) : (
           <div className="rounded-2xl overflow-hidden" style={{ background: '#fff', border: `1px solid ${LINE}` }}>
-            <div className="flex items-center gap-2 px-3 py-2 text-[10px] font-semibold uppercase tracking-wide" style={{ background: BG, color: ESP60 }}>
+            <div className="flex items-center gap-2 px-3 py-2 text-[11px] font-semibold uppercase tracking-wide" style={{ background: BG, color: ESP60 }}>
               <span className="shrink-0 inline-flex items-center" style={{ minWidth: 56 }}>Código<AjudaCampo chave="dre.plano_contas.codigo" /></span>
               <span className="flex-1 inline-flex items-center">Conta<AjudaCampo chave="dre.plano_contas.conta" /></span>
               <span className="inline-flex items-center">Tipo<AjudaCampo chave="dre.plano_contas.tipo" /></span>
@@ -147,13 +147,13 @@ export default function PlanoContasPage() {
                   <span className="text-xs font-mono shrink-0" style={{ color: ESP60, minWidth: 56 }}>{c.codigo}</span>
                   <span className="text-sm flex-1" style={{ color: ESP, fontWeight: nivel === 0 ? 700 : 400 }}>{c.nome}</span>
                   {c.custom
-                    ? <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold" style={{ background: '#FAEEDA', color: '#854F0B' }}>custom</span>
-                    : <span className="text-[10px] px-2 py-0.5 rounded-full" style={{ background: BG, color: ESP60 }}>padrão</span>}
-                  <button onClick={() => { setCriarSob(c); setNome(''); setDesc('') }} title="Adicionar subconta" className="text-[10px] px-2 py-1 rounded" style={{ border: `1px solid ${GOLD}`, color: GOLD }}>+ sub</button>
+                    ? <span className="text-[11px] px-2 py-0.5 rounded-full font-semibold" style={{ background: '#FAEEDA', color: '#854F0B' }}>custom</span>
+                    : <span className="text-[11px] px-2 py-0.5 rounded-full" style={{ background: BG, color: ESP60 }}>padrão</span>}
+                  <button onClick={() => { setCriarSob(c); setNome(''); setDesc('') }} title="Adicionar subconta" className="text-[11px] px-2 py-1 rounded" style={{ border: `1px solid ${GOLD}`, color: GOLD }}>+ sub</button>
                   {c.codigo === ordenadas[0]?.codigo && <AjudaCampo chave="dre.plano_contas.add_sub" />}
                   {c.custom && (<>
-                    <button onClick={() => { setEditar(c); setNome(c.nome); setDesc(c.descricao ?? '') }} className="text-[10px] px-2 py-1 rounded" style={{ background: BG, color: ESP }}>Editar</button>
-                    <button onClick={() => void excluir(c)} className="text-[10px] px-2 py-1 rounded" style={{ background: '#fff', border: `1px solid ${RED}`, color: RED }}>Remover</button>
+                    <button onClick={() => { setEditar(c); setNome(c.nome); setDesc(c.descricao ?? '') }} className="text-[11px] px-2 py-1 rounded" style={{ background: BG, color: ESP }}>Editar</button>
+                    <button onClick={() => void excluir(c)} className="text-[11px] px-2 py-1 rounded" style={{ background: '#fff', border: `1px solid ${RED}`, color: RED }}>Remover</button>
                   </>)}
                 </div>
               )

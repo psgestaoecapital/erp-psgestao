@@ -9,6 +9,7 @@ import { supabase } from '@/lib/supabase'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { parseNumBR } from '@/lib/num'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import Modal from '@/components/ui/Modal'
 
 const ROTA = '/dashboard/oficina/comissao'
 
@@ -50,6 +51,9 @@ export default function ComissaoPage() {
   const [regras, setRegras] = useState<Regra[]>([])
   const [carregando, setCarregando] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
+  // RD-106: confirmação de exclusão no modal do kit (nunca window.confirm do navegador).
+  const [excluir, setExcluir] = useState<Regra | null>(null)
+  const [excluindo, setExcluindo] = useState(false)
   // form de regra
   const [rNome, setRNome] = useState('')
   const [rTipo, setRTipo] = useState('percentual_mo')
@@ -93,12 +97,14 @@ export default function ComissaoPage() {
   }
 
   // RD-98 p4 · Excluir rastreável: soft-delete (ativo=false) com trilha em audit_log_global.
-  const excluirRegra = async (r: Regra) => {
-    if (!companyId) return
-    const quem = r.mecanico_nome || 'Padrão (todos)'
-    if (!window.confirm(`Excluir a regra de "${quem}"?\n\nEla sai do cálculo a partir de agora. O histórico fica guardado (a regra é desativada, não apagada).`)) return
-    const { data, error } = await supabase.rpc('fn_oficina_comissao_regra_desativar', { p_company_id: companyId, p_id: r.id })
+  // RD-106: a confirmação é no modal do kit (setExcluir abre; aqui confirma o que o usuário escolheu).
+  const confirmarExcluir = async () => {
+    if (!companyId || !excluir) return
+    setExcluindo(true)
+    const { data, error } = await supabase.rpc('fn_oficina_comissao_regra_desativar', { p_company_id: companyId, p_id: excluir.id })
     const j = data as { ok?: boolean; erro?: string } | null
+    setExcluindo(false)
+    setExcluir(null)
     if (error || j?.ok === false) { setMsg('❌ ' + erroAmigavel(error, codigoAmigavel(j?.erro, 'Não foi possível excluir a regra.'))); return }
     setMsg('✅ Regra excluída.')
     await calcular()
@@ -179,7 +185,7 @@ export default function ComissaoPage() {
               <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                 <button type="button" data-testid={`comissao-regra-editar-${r.id}`} onClick={() => editarRegra(r)} style={btnAcao}><Pencil size={13} strokeWidth={1.8} /> Editar</button>
                 <AjudaCampo chave="oficina.comissao.regra_editar" rota={ROTA} />
-                <button type="button" data-testid={`comissao-regra-excluir-${r.id}`} onClick={() => void excluirRegra(r)} style={{ ...btnAcao, color: '#B91C1C', borderColor: 'rgba(185,28,28,0.28)' }}><Trash2 size={13} strokeWidth={1.8} /> Excluir</button>
+                <button type="button" data-testid={`comissao-regra-excluir-${r.id}`} onClick={() => setExcluir(r)} style={btnExcluir}><Trash2 size={13} strokeWidth={1.8} /> Excluir</button>
                 <AjudaCampo chave="oficina.comissao.regra_excluir" rota={ROTA} />
               </div>
             </div>
@@ -202,6 +208,27 @@ export default function ComissaoPage() {
           </div>
         </Sec>
       </div>
+
+      <Modal
+        open={!!excluir}
+        onClose={() => { if (!excluindo) setExcluir(null) }}
+        title="Excluir regra de comissão"
+        footer={excluir && (
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+            <button type="button" onClick={() => setExcluir(null)} disabled={excluindo} style={btnAcao}>Cancelar</button>
+            <button type="button" data-testid="comissao-regra-excluir-confirmar" onClick={() => void confirmarExcluir()} disabled={excluindo} style={{ ...btnExcluir, opacity: excluindo ? 0.6 : 1 }}>
+              <Trash2 size={13} strokeWidth={1.8} /> {excluindo ? 'Excluindo…' : 'Excluir regra'}
+            </button>
+          </div>
+        )}
+      >
+        {excluir && (
+          <div style={{ fontSize: 13, color: ESP }}>
+            Excluir a regra de <b>&quot;{excluir.mecanico_nome || 'Padrão (todos)'}&quot;</b>? Ela sai do cálculo a partir de agora. O histórico fica guardado — a regra é desativada, não apagada.
+          </div>
+        )}
+      </Modal>
+
       {msg && <Toast>{msg}</Toast>}
     </div>
   )
@@ -226,4 +253,5 @@ function Toast({ children }: { children: React.ReactNode }) {
 const inp: CSSProperties = { width: '100%', padding: '10px 12px', border: `1px solid ${LINE}`, borderRadius: 10, fontSize: 15, background: '#fff', color: ESP, outline: 'none', fontFamily: 'inherit' }
 const btnGold: CSSProperties = { background: GOLD, color: '#3D2314', border: 'none', borderRadius: 10, padding: '10px 16px', fontSize: 14, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }
 const btnAcao: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 4, background: '#fff', border: `1px solid ${LINE}`, color: ESP, borderRadius: 8, padding: '5px 10px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }
+const btnExcluir: CSSProperties = { ...btnAcao, color: '#B91C1C', borderColor: 'rgba(185,28,28,0.28)' }
 const linkBtn: CSSProperties = { background: 'none', border: 'none', color: ESP60, fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer', padding: 0 }

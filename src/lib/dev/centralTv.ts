@@ -155,8 +155,14 @@ export type Topo = {
   feed: EventoFeed[]
 }
 
+// "Espera você" só conta o que REALMENTE depende de alguém (CEO 10/12). As PRs já com MERGE AUTORIZADO do revisor
+// NÃO entram aqui: o comentário já está na PR e a fila publica sozinha — viram só o contador informativo (qtdAutorizadasNaFila).
 export function temAcaoVoce(a: Acao | null | undefined): boolean {
-  return !!a && a.merge_autorizado.length + a.para_fechar.length + a.aguardando_ceo.length + a.docs_aprovar.length > 0
+  return !!a && a.para_fechar.length + a.aguardando_ceo.length + a.docs_aprovar.length > 0
+}
+/** PRs já autorizadas pelo revisor, só esperando a vez na fila de publicação — informação, não ação de ninguém */
+export function qtdAutorizadasNaFila(a: Acao | null | undefined): number {
+  return a ? a.merge_autorizado.length : 0
 }
 export function temAcaoSocios(a: Acao | null | undefined): boolean {
   return !!a && a.bandeja_socios.length + a.pedidos_ok.length > 0
@@ -207,7 +213,7 @@ export type BarraCode = {
   agente: string; nome: string; papel: string | null; pausado: boolean; abertas: number; publicadas_hoje: number
   ultima_exec: string | null; encerrada_em: string | null; estado: EstadoCode; fazendo: string | null
 }
-export type Prazo = { titulo: string; prioridade: string; data: string; dias: number }
+export type Prazo = { titulo: string; prioridade: string; data: string; dias: number; proxima_acao?: string | null; responsavel?: string | null; bloqueio?: string | null }
 type Serie = (number | null)[]
 export type Graficos = {
   ok: boolean; gerado_em: string; dias: string[]

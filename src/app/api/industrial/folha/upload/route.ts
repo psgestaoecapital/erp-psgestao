@@ -117,7 +117,7 @@ export async function POST(req: NextRequest) {
 
     // Detecta o formato pelo cabeçalho. Recibo = documento empilhado (por bloco).
     if (pareceRecibo(rows)) return await lidarRecibo(rows, via, companyId, confirmar, aplicar, sess)
-    return await lidarEncargos(rows, via, companyId, confirmar, sess.userId)
+    return await lidarEncargos(rows, via, companyId, confirmar, sess)
   } catch (e) {
     return NextResponse.json({ ok: false, erro: e instanceof Error ? e.message : String(e) }, { status: 500 })
   }
@@ -128,11 +128,30 @@ type Existente = {
   linhas: number; com_encargos: number; com_recibo: number; estimadas: number
   recibo_secoes: string[]; soma_vencimentos: number; soma_remuneracao_real: number
 }
+// P0 corte de 1.000 linhas (CEO 07/12): o PostgREST devolve no máximo 1.000 linhas por pedido. As linhas do MÊS vêm
+// em páginas ordenadas (uma empresa grande passa de 1.000 pessoas) e os meses no banco vêm agregados pela RPC
+// fn_folha_competencias_resumo (1 linha por competência) — antes, .limit(20000) sem ordem cortava em 1.000 e a
+// prévia acusava "Mês faltando" de um mês que estava gravado.
+type LinhaMes = { total_geral: number; remuneracao: number; custo_estimado: boolean | null; total_vencimentos: number | null; recibo_secoes: Record<string, unknown> | null }
+const PAGINA = 1000
+async function linhasDoMes(companyId: string, competencia: string): Promise<LinhaMes[]> {
+  const out: LinhaMes[] = []
+  for (let de = 0; ; de += PAGINA) {
+    const { data, error } = await supabaseAdmin.from('folha_competencia')
+      .select('total_geral, remuneracao, custo_estimado, total_vencimentos, recibo_secoes')
+      .eq('company_id', companyId).eq('competencia', competencia).order('matricula', { ascending: true }).range(de, de + PAGINA - 1)
+    if (error) throw new Error(`não consegui ler a folha já gravada de ${competencia}: ${error.message}`)
+    out.push(...((data ?? []) as LinhaMes[]))
+    if (!data || data.length < PAGINA) return out
+  }
+}
+async function mesesNoBanco(companyId: string): Promise<string[]> {
+  const { data, error } = await supabaseAdmin.rpc('fn_folha_competencias_resumo', { p_company_id: companyId })
+  if (error) throw new Error(`não consegui ler os meses já gravados: ${error.message}`)
+  return ((data ?? []) as { competencia: string }[]).map((x) => x.competencia).sort()
+}
 async function existenteNoMes(companyId: string, competencia: string): Promise<{ existente: Existente; meses_no_banco: string[] }> {
-  const { data } = await supabaseAdmin.from('folha_competencia')
-    .select('total_geral, remuneracao, custo_estimado, total_vencimentos, recibo_secoes')
-    .eq('company_id', companyId).eq('competencia', competencia)
-  const rs = (data ?? []) as { total_geral: number; remuneracao: number; custo_estimado: boolean | null; total_vencimentos: number | null; recibo_secoes: Record<string, unknown> | null }[]
+  const rs = await linhasDoMes(companyId, competencia)
   const secoes = new Set<string>()
   const e: Existente = { linhas: rs.length, com_encargos: 0, com_recibo: 0, estimadas: 0, recibo_secoes: [], soma_vencimentos: 0, soma_remuneracao_real: 0 }
   for (const r of rs) {
@@ -145,9 +164,8 @@ async function existenteNoMes(companyId: string, competencia: string): Promise<{
   e.recibo_secoes = [...secoes]
   e.soma_vencimentos = Math.round(e.soma_vencimentos * 100) / 100
   e.soma_remuneracao_real = Math.round(e.soma_remuneracao_real * 100) / 100
-  // meses já gravados (para o alerta de mês faltando); só a coluna de data, sem dado pessoal.
-  const { data: ms } = await supabaseAdmin.from('folha_competencia').select('competencia').eq('company_id', companyId).limit(20000)
-  const meses_no_banco = [...new Set(((ms ?? []) as { competencia: string }[]).map((x) => x.competencia))].sort()
+  // meses já gravados (para o alerta de mês faltando): distinct competencia, agregado no banco.
+  const meses_no_banco = await mesesNoBanco(companyId)
   return { existente: e, meses_no_banco }
 }
 
@@ -233,7 +251,8 @@ async function lidarRecibo(rows: unknown[][], via: string, companyId: string, co
 }
 
 // ---- ENCARGOS DA EMPRESA -----------------------------------------------------------
-async function lidarEncargos(rows: unknown[][], via: string, companyId: string, confirmar: boolean, userId: string) {
+async function lidarEncargos(rows: unknown[][], via: string, companyId: string, confirmar: boolean, sess: { userId: string; sb: SupabaseClient }) {
+  const userId = sess.userId
   const parsed = parseFolhaDominio(rows)
   if (!parsed.competencia) return NextResponse.json({ ok: false, codigo: 'conteudo', erro: 'Li o conteúdo, mas não achei a competência (MM/YYYY) no topo da planilha.' }, { status: 422 })
   if (parsed.funcionarios.length === 0) return NextResponse.json({ ok: false, codigo: 'conteudo', erro: 'Achei a competência mas nenhum funcionário reconhecido (col 0 deve ser matrícula).' }, { status: 422 })
@@ -257,35 +276,34 @@ async function lidarEncargos(rows: unknown[][], via: string, companyId: string, 
     raw: f.raw, origem: 'planilha', criado_por: userId,
     custo_estimado: false, // custo REAL: substitui o estimado do Recibo
   }))
-  const { data: inserted, error: e1 } = await supabaseAdmin.from('folha_competencia')
-    .upsert(compRows, { onConflict: 'company_id,matricula,competencia' }).select('id, matricula')
+  const { error: e1 } = await supabaseAdmin.from('folha_competencia')
+    .upsert(compRows, { onConflict: 'company_id,matricula,competencia' })
   if (e1) return NextResponse.json({ ok: false, erro: `falha ao gravar folha: ${e1.message}` }, { status: 502 })
 
-  const idPorMatricula = new Map<number, string>()
-  for (const x of (inserted ?? []) as { id: string; matricula: number }[]) idPorMatricula.set(x.matricula, x.id)
-
-  // verbas do Encargos: regrava só as 'planilha' (e as legadas sem origem); as do recibo ficam.
-  await supabaseAdmin.from('folha_verba').delete()
-    .eq('company_id', companyId).eq('competencia', parsed.competencia).or('origem.eq.planilha,origem.is.null')
-  const verbaRows = parsed.funcionarios.flatMap((f) => f.verbas.map((v) => ({
-    folha_competencia_id: idPorMatricula.get(f.matricula), company_id: companyId, matricula: f.matricula,
-    competencia: parsed.competencia, codigo_verba: v.codigo_verba, descricao: v.descricao, valor: v.valor, tipo: v.tipo, origem: 'planilha',
-  })).filter((x) => x.folha_competencia_id))
-  if (verbaRows.length > 0) {
-    const { error: e2 } = await supabaseAdmin.from('folha_verba').insert(verbaRows)
-    if (e2) return NextResponse.json({ ok: false, erro: `folha gravada, mas verbas falharam: ${e2.message}` }, { status: 502 })
-  }
+  // verbas do Encargos: troca só as 'planilha' (e as legadas sem origem) de forma IDEMPOTENTE, SEM
+  // DELETE físico. O delete físico antigo era bloqueado pelo gatilho trg_bloqueia_delete_fisico (RD-30)
+  // em silêncio (o erro não era checado) e o insert DUPLICAVA no reenvio. A RPC SECURITY DEFINER zera as
+  // verbas que saíram e faz upsert por (matrícula, código) — reenviar o mesmo mês não duplica. As verbas
+  // do recibo (origem 'pdf_leitor') ficam intactas.
+  const verbasIn = parsed.funcionarios.flatMap((f) => f.verbas.map((v) => ({
+    matricula: f.matricula, codigo_verba: v.codigo_verba, descricao: v.descricao, valor: v.valor, tipo: v.tipo,
+  })))
+  const { data: vres, error: e2 } = await sess.sb.rpc('fn_rh_folha_encargos_verbas_gravar', {
+    p_company_id: companyId, p_competencia: parsed.competencia, p_verbas: verbasIn,
+  })
+  if (e2) return NextResponse.json({ ok: false, erro: `folha gravada, mas verbas falharam: ${e2.message}` }, { status: 502 })
+  const verbasGravadas = Number((vres as { verbas_gravadas?: number } | null)?.verbas_gravadas ?? verbasIn.length)
 
   try {
     await supabaseAdmin.from('erp_banco_sync_log').insert({
       company_id: companyId, banco_codigo: '000', provider: 'dominio_folha', tipo: 'folha_upload', status: 'ok',
-      qtd: compRows.length, mensagem: `folha ${parsed.competencia}: ${compRows.length} func · total ${parsed.total_geral} · ${verbaRows.length} verbas`,
+      qtd: compRows.length, mensagem: `folha ${parsed.competencia}: ${compRows.length} func · total ${parsed.total_geral} · ${verbasGravadas} verbas`,
       payload_resumo: { competencia: parsed.competencia, cnpj: parsed.cnpj },
     })
   } catch { /* log nao derruba */ }
 
   return NextResponse.json({
     ok: true, tipo: 'encargos', via, secoes: parsed.secoes, competencia: parsed.competencia,
-    funcionarios: compRows.length, verbas: verbaRows.length, total_geral: parsed.total_geral,
+    funcionarios: compRows.length, verbas: verbasGravadas, total_geral: parsed.total_geral,
   })
 }

@@ -113,11 +113,12 @@ export default function FichaTemposPage() {
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void carregarFicha() }, [carregarFicha])
 
-  // fluxos da planta (para oferecer ligar a rota quando o produto ainda não tem) — a raia segue compartilhada
+  // fluxos da planta — oferecer LIGAR (quando o produto ainda não tem) ou TROCAR a rota (quando já tem, por origem;
+  // 283 e 284 podem ter rotas diferentes). A raia segue compartilhada com os outros cortes da bola.
   useEffect(() => {
     let vivo = true
     ;(async () => {
-      if (!companyId || !plantId || !produto || ficha?.fluxo) { setFluxosLivres([]); return }
+      if (!companyId || !plantId || !produto) { setFluxosLivres([]); return }
       const { data } = await supabase.from('prod_fluxo').select('id, nome').eq('company_id', companyId).eq('plant_id', plantId).is('deleted_at', null).eq('ativo', true).order('nome')
       if (vivo) setFluxosLivres((data as FluxoLivre[] | null) ?? [])
     })()
@@ -148,7 +149,10 @@ export default function FichaTemposPage() {
       if (!companyId || !plantId || !produto) { setFamilia([]); return }
       const { data, error } = await supabase.rpc('fn_prod_produto_codigos_listar', { p_company_id: companyId, p_plant_id: plantId, p_produto_id: produto.id })
       if (!vivo) return
-      setFamilia(error ? [] : ((data as CodigoFamilia[] | null) ?? []))
+      // A RPC devolve um OBJETO { ok, primario, codigos:[] } — NÃO um array. Extrair .codigos; tratar a RPC como array
+      // casava o objeto inteiro em familia e quebrava a tela em familia.filter (TypeError: es.filter is not a function).
+      const r = data as { ok?: boolean; primario?: string | null; codigos?: CodigoFamilia[] } | null
+      setFamilia(error || !r || r.ok === false ? [] : (r.codigos ?? []))
     })()
     return () => { vivo = false }
   }, [companyId, plantId, produto])
@@ -160,7 +164,7 @@ export default function FichaTemposPage() {
     const { data, error } = await supabase.rpc('fn_prod_produto_ligar_fluxo', { p_company_id: companyId, p_plant_id: plantId, p_produto_id: produto.id, p_fluxo_id: fluxoParaLigar, p_origem_produto_id: origemSel })
     const r = data as { ok?: boolean; erro?: string } | null
     if (error || !r || r.ok === false) { setErro(error ? erroAmigavel(error, 'Não foi possível ligar a rota ao produto.') : traduzErroLigar(r?.erro)); return }
-    setErro(null); setAviso('Rota ligada ao produto (a raia segue compartilhada com os outros cortes da bola).'); setFluxoParaLigar(''); void carregarFicha()
+    setErro(null); setAviso('Rota do produto atualizada (a raia segue compartilhada com os outros cortes da bola).'); setFluxoParaLigar(''); void carregarFicha()
   }
 
   async function aprovarPadrao(p: Posto) {
@@ -184,6 +188,34 @@ export default function FichaTemposPage() {
   if (!companyId) return <div style={{ padding: 24, color: C.espM, fontSize: 'var(--ps-fs-sm)' }}>Escolha uma empresa no seletor para ver a ficha de tempos.</div>
 
   const origemAtual = ficha?.origens.find((o) => o.origem_produto_id === origemSel) ?? null
+
+  // Tempo total do produto = soma dos tempos das operações (postos), com memória de cálculo visível.
+  // Normaliza cada posto para seg/kg: usa o tempo PADRÃO quando aprovado (min_por_kg × 60, ou seg/kg direto),
+  // senão a média MEDIDA (que já é seg/kg). Posto sem padrão nem medição não entra na soma (fica marcado).
+  const resumoTempos = ficha
+    ? (() => {
+        const linhas = ficha.postos.map((p) => {
+          let segKg: number | null = null
+          let fonte: 'padrão' | 'medido' | null = null
+          if (p.padrao && p.padrao.tempo != null) {
+            const u = (p.padrao.unidade || '').toLowerCase()
+            if (u === 'min_por_kg' || u === 'min/kg') { segKg = p.padrao.tempo * 60; fonte = 'padrão' }
+            else if (u === 'seg_por_kg' || u === 'seg/kg') { segKg = p.padrao.tempo; fonte = 'padrão' }
+          }
+          if (segKg == null && p.media_seg_kg != null) { segKg = p.media_seg_kg; fonte = 'medido' }
+          return { numero: p.posto_numero, nome: p.posto_nome, segKg, fonte, custoKg: p.custo_kg }
+        })
+        const comTempo = linhas.filter((l) => l.segKg != null)
+        const comCusto = linhas.filter((l) => l.custoKg != null)
+        return {
+          linhas,
+          totalSegKg: comTempo.length ? comTempo.reduce((s, l) => s + (l.segKg as number), 0) : null,
+          semTempo: linhas.length - comTempo.length,
+          totalCustoKg: comCusto.length ? comCusto.reduce((s, l) => s + (l.custoKg as number), 0) : null,
+          semCusto: linhas.length - comCusto.length,
+        }
+      })()
+    : null
 
   return (
     <div style={{ padding: '16px', maxWidth: 1040, margin: '0 auto', color: C.esp }} data-testid="ficha-tempos-page">
@@ -298,6 +330,19 @@ export default function FichaTemposPage() {
           ) : (
             <section style={{ marginBottom: 12 }}>
               <div style={{ fontSize: 'var(--ps-fs-sm)', color: C.espM, marginBottom: 8 }}>Rota: <b style={{ color: C.esp }}>{ficha.fluxo.nome}</b> · {ficha.postos.length} posto(s)</div>
+              {/* trocar a rota: por origem (a bola escolhida acima) — 283 e 284 podem ter rotas diferentes */}
+              {fluxosLivres.filter((f) => f.id !== ficha.fluxo!.id).length > 0 && (
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }} data-testid="ficha-tempos-trocar-rota">
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <select style={{ ...inp, maxWidth: 320 }} value={fluxoParaLigar} onChange={(e) => setFluxoParaLigar(e.target.value)} data-testid="ficha-tempos-fluxo-trocar">
+                      <option value="">— trocar por outro fluxo{origemSel ? ' (só a bola escolhida)' : ''} —</option>
+                      {fluxosLivres.filter((f) => f.id !== ficha.fluxo!.id).map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}
+                    </select>
+                    <AjudaCampo chave="produtividade.ficha_tempos.ligar_fluxo" rota={ROTA} />
+                  </label>
+                  <button style={btn(!!fluxoParaLigar)} disabled={!fluxoParaLigar} onClick={() => void ligarFluxo()} data-testid="ficha-tempos-fluxo-trocar-salvar">Trocar rota</button>
+                </div>
+              )}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {ficha.postos.map((p) => (
                   <div key={p.etapa_id} style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 12, padding: 14 }} data-testid={`ficha-tempos-posto-${p.posto_numero}`}>
@@ -329,6 +374,63 @@ export default function FichaTemposPage() {
                   </div>
                 ))}
               </div>
+
+              {/* Tempo total do produto = soma dos tempos das operações, com a memória de cálculo visível (req 42f91df6) */}
+              {resumoTempos && ficha.postos.length > 0 && (
+                <div style={{ background: C.cream, border: `1px solid ${C.border}`, borderRadius: 12, padding: 14, marginTop: 12 }} data-testid="ficha-tempos-total">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--ps-fs-sm)', fontWeight: 700, marginBottom: 8 }}>
+                    <Timer size={15} color={C.gold} /> Tempo total do produto<Aj k="produtividade.ficha_tempos.tempo_total" />
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, marginBottom: 10 }}>
+                    <div>
+                      <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>Tempo total (soma das operações)</div>
+                      <div style={{ fontSize: 'var(--ps-fs-xl)', fontWeight: 800, color: C.esp }} data-testid="ficha-tempos-total-segkg">
+                        {resumoTempos.totalSegKg == null ? '—' : `${n2(resumoTempos.totalSegKg)} seg/kg`}
+                      </div>
+                      {resumoTempos.totalSegKg != null && <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>= {n2(resumoTempos.totalSegKg / 60)} min/kg</div>}
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, display: 'flex', alignItems: 'center' }}>R$/kg total (mão de obra)<Aj k="produtividade.ficha_tempos.custo_total" /></div>
+                      <div style={{ fontSize: 'var(--ps-fs-xl)', fontWeight: 800, color: C.esp }} data-testid="ficha-tempos-total-custokg">
+                        {resumoTempos.totalCustoKg == null ? '—' : brl(resumoTempos.totalCustoKg)}
+                      </div>
+                    </div>
+                  </div>
+                  {resumoTempos.totalSegKg == null ? (
+                    <p style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }} data-testid="ficha-tempos-total-vazio">
+                      Nenhum posto tem tempo padrão ou medido ainda. Use o botão Medir em cada posto acima para ver o tempo total do produto.
+                    </p>
+                  ) : (
+                    <>
+                      <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, fontWeight: 600, marginBottom: 4 }}>Memória de cálculo (por operação)</div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }} data-testid="ficha-tempos-total-memoria">
+                        {resumoTempos.linhas.map((l) => (
+                          <div key={l.numero} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 'var(--ps-fs-xs)', color: l.segKg == null ? C.espM : C.esp }}>
+                            <span><b style={{ fontFamily: 'monospace', color: C.gold }}>{l.numero}</b> {l.nome}{l.fonte ? ` · ${l.fonte}` : ''}</span>
+                            <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+                              {l.segKg == null ? 'sem tempo' : `${n2(l.segKg)} seg/kg`}
+                              {l.custoKg != null ? ` · ${brl(l.custoKg)}` : ''}
+                            </span>
+                          </div>
+                        ))}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 'var(--ps-fs-sm)', fontWeight: 700, borderTop: `1px solid ${C.border}`, marginTop: 4, paddingTop: 4 }}>
+                          <span>Soma</span>
+                          <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+                            {n2(resumoTempos.totalSegKg)} seg/kg{resumoTempos.totalCustoKg != null ? ` · ${brl(resumoTempos.totalCustoKg)}` : ''}
+                          </span>
+                        </div>
+                      </div>
+                      {(resumoTempos.semTempo > 0 || resumoTempos.semCusto > 0) && (
+                        <p style={{ fontSize: 'var(--ps-fs-xs)', color: C.amber, marginTop: 6 }} data-testid="ficha-tempos-total-parcial">
+                          Soma parcial: {resumoTempos.semTempo > 0 ? `${resumoTempos.semTempo} posto(s) sem tempo` : ''}
+                          {resumoTempos.semTempo > 0 && resumoTempos.semCusto > 0 ? '; ' : ''}
+                          {resumoTempos.semCusto > 0 ? `${resumoTempos.semCusto} posto(s) sem R$/kg (defina cargo/custo)` : ''}.
+                        </p>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
             </section>
           )}
         </>

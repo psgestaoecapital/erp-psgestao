@@ -64,9 +64,44 @@ const ETAPA_ROTULO: Record<string, string> = {
 }
 const rotuloEtapa = (s: string) => ETAPA_ROTULO[s] ?? (s ? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, ' ') : 'Sem situação')
 
+// tela 134 · req 06426fda: ganho de IA POR ETAPA do fluxo do job. Cada peça final é creditada à etapa cujo
+// tempo cronometrado contém o momento em que a peça saiu; a duração da etapa é dividida entre as peças dela,
+// dando as horas/peça de cada lado (com IA × sem IA). O backend (fn_pm_pecas_ia_resumo.por_etapa) faz a conta;
+// a tela só compara os dois lados e mostra o ganho SÓ onde os dois têm base (RD-38/RD-107 — nada inventado).
+type EtapaIA = {
+  etapa: string
+  com_ia: number
+  sem_ia: number
+  nao_marcada: number
+  marcadas: number
+  horas_com: number
+  horas_sem: number
+  horas_peca_com: number | null
+  horas_peca_sem: number | null
+  // req 06426fda fatia 2b: produtividade bruta da etapa (peças/hora, SEM ponderação) e as horas cronometradas dela.
+  // pecas_hora = peças com hora ÷ horas da etapa (null = sem hora cronometrada → "sem base"). Independe da IA.
+  pecas_com_hora: number
+  horas_etapa: number
+  pecas_hora: number | null
+}
+
 // Tendência: índice de produtividade (entregas/hora) da equipe, semana a semana, nas últimas 8 semanas
 // (segunda a domingo). Mesma RPC (fn_pm_produtividade_pessoa) numa janela por semana — só leitura, só o agregado.
 type Semana = { ini: string; rot: string; horas: number; entregas: number; eph: number | null }
+
+// req 06426fda fatia 2b (parte 2): métrica PONDERADA da EMPRESA — entregas pesadas por tipo de job ÷ horas reais.
+// Já pronta no banco (fn_pm_produtividade_ponderada): produtividade do período, base de 4 semanas, meta (+50%) e %
+// atingido. Diferente das peças/hora por etapa (brutas, sem peso): aqui o peso por tipo de job é da empresa inteira.
+type PondEmpresa = {
+  produtividade: number | null
+  base_produtividade: number | null
+  meta: number | null
+  atingido_pct: number | null
+  com_base: boolean
+  entregas_ponderadas: number
+  horas: number
+  mensagem: string
+}
 
 // Presets de período (como no restante do P&M): sem <select> para não exigir "?" de formulário — são botões.
 type Preset = { k: string; rot: string; dias: number | 'mes' }
@@ -116,8 +151,18 @@ export default function Produtividade5xPage() {
   const [podeVerCusto, setPodeVerCusto] = useState(false)
   // Linha de base: entregas e horas AGREGADAS das 4 semanas anteriores ao período (null = base vazia → "sem base").
   const [baseAgg, setBaseAgg] = useState<{ entregas: number; horas: number } | null>(null)
+  // req 06426fda fatia 2a: linha de base POR PESSOA (entregas/hora nas 4 semanas anteriores), da MESMA RPC já
+  // carregada na janela da base. user_id → entregas/hora (null = sem horas na base → "sem base"). Sem nova RPC.
+  const [baseEph, setBaseEph] = useState<Map<string, number | null>>(new Map())
   // tela 134 parte 2: peças finais do período com IA × sem IA × não marcada (null = ainda sem leitura).
   const [iaResumo, setIaResumo] = useState<{ com_ia: number; sem_ia: number; nao_marcada: number; total: number } | null>(null)
+  // tela 134 · 06426fda: ganho de IA por etapa (mesma RPC, campo por_etapa — sem chamada extra).
+  const [etapasIa, setEtapasIa] = useState<EtapaIA[]>([])
+  // req 06426fda fatia 2b: peças/hora da etapa na janela ANTERIOR de 28 dias (mesma RPC, campo por_etapa) para o × base.
+  // etapa (nome) → peças/hora na base (null = sem hora na base → "sem base"). Sem cálculo novo no banco.
+  const [baseEtapaPh, setBaseEtapaPh] = useState<Map<string, number | null>>(new Map())
+  // fatia 2b parte 2: métrica ponderada da empresa (base, meta, % atingido) — já pronta na RPC fn_pm_produtividade_ponderada.
+  const [pond, setPond] = useState<PondEmpresa | null>(null)
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState<string | null>(null)
   // Tendência das últimas 8 semanas (independe do preset — é sempre "as últimas 8 semanas").
@@ -136,7 +181,7 @@ export default function Produtividade5xPage() {
     const baseDesde = bDe.toISOString().slice(0, 10)
     const baseAte = bAte.toISOString().slice(0, 10)
     void (async () => {
-      const [pes, cus, base, eta, ia] = await Promise.all([
+      const [pes, cus, base, eta, ia, iaBase, pondR] = await Promise.all([
         supabase.rpc('fn_pm_produtividade_pessoa', { p_company_id: empresa, p_desde: desde, p_ate: ate }),
         // custo é gated no backend (fn__pode_ver_folha): sem permissão volta vazio ou erro — toleramos e escondemos a coluna.
         supabase.rpc('fn_pm_produtividade_pessoa_custo', { p_company_id: empresa, p_desde: desde, p_ate: ate }),
@@ -146,6 +191,10 @@ export default function Produtividade5xPage() {
         supabase.rpc('fn_pm_tempo_etapa_pessoa', { p_company_id: empresa, p_de: `${desde}T00:00:00Z`, p_ate: `${ate}T23:59:59Z` }),
         // tela 134 parte 2: peças finais do período, com IA × sem IA
         supabase.rpc('fn_pm_pecas_ia_resumo', { p_company_id: empresa, p_desde: desde, p_ate: ate }),
+        // fatia 2b: MESMA RPC na janela anterior de 28 dias, só para o × base de peças/hora por etapa (sem cálculo novo).
+        supabase.rpc('fn_pm_pecas_ia_resumo', { p_company_id: empresa, p_desde: baseDesde, p_ate: baseAte }),
+        // fatia 2b parte 2: métrica ponderada da empresa no período (base/meta/% atingido vêm prontos da RPC).
+        supabase.rpc('fn_pm_produtividade_ponderada', { p_company_id: empresa, p_desde: desde, p_ate: ate }),
       ])
       if (!vivo) return
       if (pes.error) {
@@ -166,15 +215,39 @@ export default function Produtividade5xPage() {
         ? (eta.data as { linhas: TempoEtapaLinha[] }).linhas
         : []) as TempoEtapaLinha[]
       setTempoEtapa(etapaLinhas)
-      const iaR = (!ia.error ? (ia.data as { com_ia?: number; sem_ia?: number; nao_marcada?: number; total?: number } | null) : null)
+      const iaR = (!ia.error ? (ia.data as { com_ia?: number; sem_ia?: number; nao_marcada?: number; total?: number; por_etapa?: EtapaIA[] } | null) : null)
       setIaResumo(iaR ? { com_ia: iaR.com_ia ?? 0, sem_ia: iaR.sem_ia ?? 0, nao_marcada: iaR.nao_marcada ?? 0, total: iaR.total ?? 0 } : null)
+      setEtapasIa(Array.isArray(iaR?.por_etapa) ? (iaR!.por_etapa as EtapaIA[]) : [])
+      // × base por etapa: peças/hora da MESMA etapa (nome) na janela anterior de 28 dias (null = sem hora → "sem base").
+      const iaB = (!iaBase.error ? (iaBase.data as { por_etapa?: EtapaIA[] } | null) : null)
+      setBaseEtapaPh(new Map(Array.isArray(iaB?.por_etapa)
+        ? (iaB!.por_etapa as EtapaIA[]).map((e) => [e.etapa, e.pecas_hora] as [string, number | null])
+        : []))
+      // métrica ponderada da empresa (base/meta/% já prontos na RPC); sem acesso/erro → esconde o card.
+      const pr = (!pondR.error ? (pondR.data as (PondEmpresa & { ok?: boolean }) | null) : null)
+      setPond(pr && pr.ok !== false ? {
+        produtividade: pr.produtividade ?? null,
+        base_produtividade: pr.base_produtividade ?? null,
+        meta: pr.meta ?? null,
+        atingido_pct: pr.atingido_pct ?? null,
+        com_base: pr.com_base ?? false,
+        entregas_ponderadas: pr.entregas_ponderadas ?? 0,
+        horas: pr.horas ?? 0,
+        mensagem: pr.mensagem ?? '',
+      } : null)
       if (!base.error) {
         const bp = (base.data ?? []) as Pessoa[]
         const be = bp.reduce((s, p) => s + (p.entregas_concluidas || 0), 0)
         const bh = bp.reduce((s, p) => s + Number(p.horas_confirmadas || 0), 0)
         setBaseAgg({ entregas: be, horas: bh })
+        // base POR PESSOA: entregas/hora de cada pessoa na janela anterior (horas 0 → null = "sem base").
+        setBaseEph(new Map(bp.map((p) => {
+          const h = Number(p.horas_confirmadas || 0)
+          return [p.user_id, h > 0 ? (p.entregas_concluidas || 0) / h : null] as [string, number | null]
+        })))
       } else {
         setBaseAgg(null)
+        setBaseEph(new Map())
       }
       setCarregando(false)
     })()
@@ -320,6 +393,40 @@ export default function Produtividade5xPage() {
       .sort((a, b) => b.horas - a.horas)
   }, [tempoEtapa, linhas, podeVerCusto])
 
+  // f45e761d (tela 134): economia por etapa = quanto a IA JÁ poupou no período, medido nas peças finais.
+  // Nada inventado (RD-38): só entra a etapa que tem base dos DOIS lados (horas/peça com IA e sem IA) e em que
+  // a IA reduziu a hora/peça. Horas poupadas = (horas/peça sem IA − horas/peça com IA) × peças feitas com IA.
+  // R$ = horas poupadas × custo/hora médio real da folha (só para quem vê folha; sem folha fica só em horas).
+  // A etapa do Mapa (nome fixo) casa com a etapa do job do cliente pelo nome (sem acento, sem caixa).
+  const normEtapa = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
+  const economiaPorEtapa = useMemo<Map<string, { horas: number; reais: number | null; pecas: number }>>(() => {
+    // custo/hora médio da empresa (ponderado pelas horas confirmadas), só quando a folha está liberada.
+    let custoPond = 0, horasComCusto = 0
+    for (const l of linhas) {
+      const h = Number(l.horas_confirmadas || 0)
+      if (l.custo_hora !== null && l.custo_hora !== undefined) { custoPond += Number(l.custo_hora) * h; horasComCusto += h }
+    }
+    const custoHoraMedio = podeVerCusto && horasComCusto > 0 ? custoPond / horasComCusto : null
+    const m = new Map<string, { horas: number; reais: number | null; pecas: number }>()
+    for (const e of etapasIa) {
+      if (e.horas_peca_com === null || e.horas_peca_sem === null) continue
+      if (e.com_ia <= 0 || e.horas_peca_sem <= e.horas_peca_com) continue
+      const horas = (e.horas_peca_sem - e.horas_peca_com) * e.com_ia
+      const reais = custoHoraMedio !== null ? horas * custoHoraMedio : null
+      m.set(normEtapa(e.etapa), { horas, reais, pecas: e.com_ia })
+    }
+    return m
+  }, [etapasIa, linhas, podeVerCusto])
+
+  // casa o card do Mapa (nome fixo) com a etapa do job do cliente: nome igual ou um contém o outro.
+  const economiaDaAlavanca = (etapa: string) => {
+    const alvo = normEtapa(etapa)
+    for (const [nome, ec] of economiaPorEtapa) {
+      if (nome === alvo || nome.includes(alvo) || alvo.includes(nome)) return ec
+    }
+    return null
+  }
+
   if (!empresa) return <EmpresaNaoResolvida carregando={carregandoEmpresa} temEmpresa={companies.length > 0} tela="o Painel 5×" />
 
   return (
@@ -362,6 +469,121 @@ export default function Produtividade5xPage() {
         <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, margin: 0 }}>
           Cada pessoa vê só os próprios números; o gestor vê todos. O custo da hora aparece apenas para quem tem permissão de ver a folha.
         </p>
+
+        {/* tela 134 · req 06426fda fatia 2b (parte 2) — Produtividade PONDERADA da empresa: entregas pesadas por tipo de
+            job (calibrado pelas horas reais) ÷ horas trabalhadas. base, meta (+50%) e % atingido vêm prontos da RPC
+            fn_pm_produtividade_ponderada (RD-38 — nada recalculado na tela). Diferente das peças/hora por etapa (brutas,
+            sem peso): aqui o peso por tipo de job é da empresa inteira e não se reparte por etapa. */}
+        {pond && (
+          <section aria-label="Produtividade ponderada da empresa"
+            style={{ border: `1px solid ${BORDA}`, borderRadius: 14, background: SUPERF, padding: 'var(--ps-space-3, 12px)', display: 'grid', gap: 'var(--ps-space-3, 12px)' }}>
+            <div>
+              <h2 style={{ margin: 0, fontSize: 'var(--ps-fs-md, 16px)', color: TEXTO, fontWeight: 700 }}>Produtividade ponderada da empresa</h2>
+              <p style={{ margin: '4px 0 0', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>
+                Entregas pesadas pelo tipo de job (calibrado pelas horas reais) por hora trabalhada. O peso é da empresa
+                inteira e não se reparte por etapa — por isso é diferente das peças/hora por etapa, que são sem peso.
+              </p>
+            </div>
+            <div style={{ display: 'grid', gap: 'var(--ps-space-3, 12px)', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}>
+              {([
+                { rot: 'Produtividade ponderada', val: pond.produtividade === null ? '—' : num(pond.produtividade, 3), apoio: `${num(pond.entregas_ponderadas, 2)} ponderadas ÷ ${num(pond.horas, 1)}h`, chave: 'pm.prod5x.pond_atual' },
+                { rot: 'Base (4 semanas)', val: pond.base_produtividade === null ? 'sem base' : num(pond.base_produtividade, 3), apoio: 'janela anterior', chave: 'pm.prod5x.pond_base' },
+                { rot: 'Meta (+50%)', val: pond.meta === null ? 'sem base' : num(pond.meta, 3), apoio: 'base × 1,5', chave: 'pm.prod5x.pond_meta' },
+                { rot: '% atingido', val: pond.atingido_pct === null ? 'sem base' : `${num(pond.atingido_pct)}%`, apoio: '100% = igual à base', chave: 'pm.prod5x.pond_atingido' },
+              ] as { rot: string; val: string; apoio: string; chave: string }[]).map((b) => (
+                <div key={b.chave} style={{ display: 'grid', gap: 2 }}>
+                  <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    {b.rot}
+                    <AjudaCampo chave={b.chave} rota={ROTA} testid={`pond-${b.chave}`} />
+                  </div>
+                  <div style={{ fontSize: 'var(--ps-fs-lg, 20px)', color: TEXTO, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{b.val}</div>
+                  <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>{b.apoio}</div>
+                </div>
+              ))}
+            </div>
+            {pond.mensagem && (
+              <p style={{ margin: 0, fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>{pond.mensagem}</p>
+            )}
+          </section>
+        )}
+
+        {/* tela 134 · req 06426fda — Ganho de IA por etapa: peças com IA × sem IA e horas/peça de cada lado, por
+            etapa do fluxo do job. O ganho (quantas vezes a IA reduz as horas/peça) aparece SÓ onde os dois lados têm
+            base de horas cronometradas (RD-38/RD-107 — nada inventado). Só leitura, do campo por_etapa da mesma RPC. */}
+        {etapasIa.length > 0 && (
+          <section aria-label="Ganho de IA por etapa"
+            style={{ border: `1px solid ${BORDA}`, borderRadius: 14, background: SUPERF, padding: 'var(--ps-space-3, 12px)', display: 'grid', gap: 'var(--ps-space-3, 12px)' }}>
+            <div>
+              <h2 style={{ margin: 0, fontSize: 'var(--ps-fs-md, 16px)', color: TEXTO, fontWeight: 700 }}>Ganho de IA por etapa</h2>
+              <p style={{ margin: '4px 0 0', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>
+                Em cada etapa do fluxo do job: quantas peças com IA, quantas sem IA e as horas por peça de cada lado. O
+                ganho (quantas vezes a IA reduz as horas por peça) aparece só onde os dois lados têm base de horas.
+              </p>
+            </div>
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTO }}>
+                <thead>
+                  <tr>
+                    {([
+                      { rot: 'Etapa' },
+                      { rot: 'Com IA', chave: 'pm.prod5x.etapa_ia_com', testid: 'etapaia-pm.prod5x.etapa_ia_com' },
+                      { rot: 'Sem IA', chave: 'pm.prod5x.etapa_ia_sem', testid: 'etapaia-pm.prod5x.etapa_ia_sem' },
+                      { rot: 'h/peça com IA', chave: 'pm.prod5x.etapa_ia_hpeca', testid: 'etapaia-com-pm.prod5x.etapa_ia_hpeca' },
+                      { rot: 'h/peça sem IA', chave: 'pm.prod5x.etapa_ia_hpeca', testid: 'etapaia-sem-pm.prod5x.etapa_ia_hpeca' },
+                      { rot: 'Ganho', chave: 'pm.prod5x.etapa_ia_ganho', testid: 'etapaia-pm.prod5x.etapa_ia_ganho' },
+                      { rot: 'Peças/hora', chave: 'pm.prod5x.etapa_pecas_hora', testid: 'etapaia-ph-pm.prod5x.etapa_pecas_hora' },
+                      { rot: '× base', chave: 'pm.prod5x.etapa_pecas_base', testid: 'etapaia-base-pm.prod5x.etapa_pecas_base' },
+                    ] as { rot: string; chave?: string; testid?: string }[]).map((c, i) => (
+                      <th key={c.testid ?? c.rot} style={{
+                        textAlign: i === 0 ? 'left' : 'right', padding: '10px 12px', color: TEXTM, fontWeight: 600,
+                        fontSize: 'var(--ps-fs-xs, 12px)', borderBottom: `1px solid ${BORDA}`, whiteSpace: 'nowrap',
+                      }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, justifyContent: i === 0 ? 'flex-start' : 'flex-end' }}>
+                          {c.rot}
+                          {c.chave ? <AjudaCampo chave={c.chave} rota={ROTA} testid={c.testid} /> : null}
+                        </span>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {etapasIa.map((e) => {
+                    const ganho = e.horas_peca_com !== null && e.horas_peca_sem !== null && e.horas_peca_com > 0
+                      ? e.horas_peca_sem / e.horas_peca_com : null
+                    // × base: peças/hora da etapa agora ÷ peças/hora dela nos 28 dias anteriores (RD-38: sem base → "sem base").
+                    const basePh = baseEtapaPh.get(e.etapa)
+                    const multBase = e.pecas_hora !== null && e.pecas_hora !== undefined
+                      && basePh !== null && basePh !== undefined && basePh > 0
+                      ? e.pecas_hora / basePh : null
+                    return (
+                      <tr key={e.etapa}>
+                        <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, fontWeight: 600 }}>
+                          {e.etapa}
+                          {e.nao_marcada > 0 && <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, fontWeight: 400 }}> · {num(e.nao_marcada)} sem marca</span>}
+                        </td>
+                        <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{num(e.com_ia)}</td>
+                        <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{num(e.sem_ia)}</td>
+                        <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{e.horas_peca_com === null ? '—' : num(e.horas_peca_com, 2)}</td>
+                        <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{e.horas_peca_sem === null ? '—' : num(e.horas_peca_sem, 2)}</td>
+                        <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>{ganho === null ? 'sem base' : `${num(ganho, 1)}×`}</td>
+                        <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{e.pecas_hora === null ? 'sem base' : num(e.pecas_hora, 2)}</td>
+                        <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>{multBase === null ? 'sem base' : `${num(multBase, 1)}×`}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <p style={{ margin: 0, fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>
+              As horas por peça vêm do tempo cronometrado de cada etapa (início → conclusão) dividido pelas peças feitas
+              nela. Onde a etapa não é cronometrada, aparece só a contagem (sem horas). Marque cada peça como “feita com
+              IA” ou “sem IA” na Pauta para o ganho aparecer. <strong>Peças/hora</strong> é a produtividade bruta da etapa
+              (peças ÷ horas cronometradas, sem ponderação); <strong>× base</strong> compara com os 28 dias anteriores. A
+              ponderação por tipo de job vale para a pessoa e a empresa e não se reparte por etapa — por isso aqui a conta
+              é peça contada por hora.
+            </p>
+          </section>
+        )}
 
         {/* Tendência das últimas 8 semanas do índice de produtividade (entregas/hora). RD-38: as horas de cada
             semana vêm da MESMA RPC (fn_pm_produtividade_pessoa) numa janela semanal; o índice é entregas ÷ horas
@@ -510,6 +732,7 @@ export default function Produtividade5xPage() {
                     { rot: 'Horas confirmadas', chave: 'pm.prod5x.horas_confirmadas', testid: 'col-pm.prod5x.horas_confirmadas' },
                     { rot: '% faturável', chave: 'pm.prod5x.pct_faturavel', testid: 'col-pm.prod5x.pct_faturavel' },
                     { rot: 'Entregas/hora', chave: 'pm.prod5x.entregas_hora' },
+                    { rot: '× base', chave: 'pm.prod5x.pessoa_base', testid: 'col-pm.prod5x.pessoa_base' },
                     ...(podeVerCusto ? [{ rot: 'Custo/hora', chave: 'pm.prod5x.custo_hora' }] : []),
                   ] as { rot: string; chave?: string; testid?: string }[]).map((c, i) => (
                     <th key={c.rot} style={{
@@ -525,7 +748,13 @@ export default function Produtividade5xPage() {
                 </tr>
               </thead>
               <tbody>
-                {linhas.map((l) => (
+                {linhas.map((l) => {
+                  // × base da pessoa: produtividade do período ÷ a dela na janela anterior (RD-38: sem base → "sem base").
+                  const bEph = baseEph.get(l.user_id)
+                  const mult = l.entregas_por_hora !== null && l.entregas_por_hora !== undefined
+                    && bEph !== null && bEph !== undefined && bEph > 0
+                    ? l.entregas_por_hora / bEph : null
+                  return (
                   <tr key={l.user_id}>
                     <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}` }}>
                       <div style={{ fontWeight: 600 }}>{l.pessoa || 'Sem nome'}</div>
@@ -535,16 +764,19 @@ export default function Produtividade5xPage() {
                     <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{num(l.horas_confirmadas, 1)}</td>
                     <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{l.pct_faturavel === null ? '—' : `${num(l.pct_faturavel, 1)}%`}</td>
                     <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{num(l.entregas_por_hora, 3)}</td>
+                    <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>{mult === null ? 'sem base' : `${num(mult, 1)}×`}</td>
                     {podeVerCusto && <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{l.custo_hora === null ? '—' : fmtR(Number(l.custo_hora))}</td>}
                   </tr>
-                ))}
+                  )
+                })}
               </tbody>
             </table>
           </div>
         )}
 
-        {/* f45e761d — Mapa de alavancas por etapa: onde a hora ainda é manual e qual recurso de IA a reduz.
-            Economia por etapa (horas e R$/mês) fica em estado honesto até existir apontamento POR ETAPA (RD-38). */}
+        {/* f45e761d — Mapa de alavancas por etapa: onde a hora ainda é manual, qual recurso de IA a reduz e quanto
+            a IA JÁ poupou (horas e R$) no período. A economia vem das peças finais marcadas (com IA × sem IA) pela
+            RPC fn_pm_pecas_ia_resumo.por_etapa — só aparece na etapa que tem base dos dois lados (RD-38). */}
         <section aria-label="Mapa de alavancas por etapa" style={{ display: 'grid', gap: 'var(--ps-space-3, 12px)' }}>
           <div>
             <h2 style={{ margin: 0, fontSize: 'var(--ps-fs-md, 16px)', color: TEXTO, fontWeight: 700 }}>Mapa de alavancas por etapa</h2>
@@ -554,7 +786,9 @@ export default function Produtividade5xPage() {
             </p>
           </div>
           <div style={{ display: 'grid', gap: 'var(--ps-space-3, 12px)', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))' }}>
-            {ALAVANCAS.map((a) => (
+            {ALAVANCAS.map((a) => {
+              const ec = economiaDaAlavanca(a.etapa)
+              return (
               <article key={a.etapa} style={{ border: `1px solid ${BORDA}`, borderRadius: 14, background: SUPERF, padding: 'var(--ps-space-3, 12px)', display: 'grid', gap: 8 }}>
                 <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTO, fontWeight: 700 }}>{a.etapa}</div>
                 <div>
@@ -566,16 +800,29 @@ export default function Produtividade5xPage() {
                   <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTO }}>{a.ia}</div>
                 </div>
                 <div>
-                  <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, fontWeight: 600 }}>Economia no mês</div>
-                  <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM }}>Sem base por etapa ainda</div>
+                  <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, fontWeight: 600 }}>Economia com IA no período</div>
+                  {ec ? (
+                    <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTO, fontWeight: 600 }}>
+                      {num(ec.horas, 1)} h{ec.reais !== null ? ` · ${fmtR(ec.reais)}` : ''}
+                      <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, fontWeight: 400 }}>
+                        {num(ec.pecas)} peça{ec.pecas === 1 ? '' : 's'} com IA · poupadas vs. fazer sem IA
+                        {ec.reais === null ? ' · R$ só com acesso à folha' : ''}
+                      </div>
+                    </div>
+                  ) : (
+                    <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM }}>Sem base por etapa ainda</div>
+                  )}
                 </div>
               </article>
-            ))}
+              )
+            })}
           </div>
           <p style={{ margin: 0, fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>
-            As horas e o custo por etapa estão na leitura <strong>Por etapa</strong> (botão de visão acima), medidos pelo
-            tempo de permanência dos trabalhos em cada situação do fluxo. Os cards aqui são o mapa qualitativo: a hora
-            manual de cada etapa e o recurso de IA que a reduz. A economia real depende de quanto dessa hora a IA tira.
+            A <strong>economia com IA</strong> de cada etapa é medida nas peças finais marcadas como feitas com IA ou
+            sem IA: horas poupadas = (horas por peça sem IA − com IA) × peças feitas com IA; em R$, pelo custo/hora real
+            da folha (só para quem vê folha). A etapa ainda sem peças marcadas dos dois lados mostra “Sem base por etapa
+            ainda” — nada é estimado (RD-38). O tempo bruto por situação do fluxo continua na leitura
+            <strong> Por etapa</strong> (botão de visão acima).
           </p>
         </section>
       </div>

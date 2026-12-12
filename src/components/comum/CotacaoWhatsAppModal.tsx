@@ -1,6 +1,7 @@
 'use client'
 
 // FEAT-FORNECEDOR-VENDEDORES-WHATSAPP-v1
+import CarregandoPS from '@/components/comum/CarregandoPS'
 // Modal que abre wa.me deep-links pra cada vendedor dos fornecedores
 // convidados na cotacao. Custo zero · sem API · open(wa.me/...) em
 // nova aba.
@@ -106,7 +107,7 @@ export default function CotacaoWhatsAppModal({ cotacaoId, numero, onClose }: Pro
         </div>
 
         {loading ? (
-          <p style={{ fontSize: 12, color: C.espressoM, fontStyle: 'italic', margin: 0 }}>Carregando…</p>
+          <CarregandoPS tamanho={28} rotulo="Carregando" mostrarRotulo />
         ) : dados?.ok === false ? (
           <p style={{ fontSize: 12, color: C.red, margin: 0 }}>❌ {dados?.erro ?? 'Falha ao carregar'}</p>
         ) : (

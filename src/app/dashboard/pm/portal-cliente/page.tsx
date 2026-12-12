@@ -9,7 +9,7 @@
 // RD-106: casco PaginaPremium + FaixaKpi + TabelaPremium + EstadosTela; só tokens --ps-*; ícones lucide; sem migration.
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { LayoutDashboard, ExternalLink, Hourglass, Clock, ChevronLeft, ChevronRight, CalendarRange, MessageCircle, Users, Maximize2, X, AlertTriangle, Download, Link2, CalendarClock, Copy } from 'lucide-react'
+import { LayoutDashboard, ExternalLink, Hourglass, Clock, ChevronLeft, ChevronRight, CalendarRange, MessageCircle, Users, Maximize2, X, AlertTriangle, Download, Link2, CalendarClock, Copy, Target, Save, ArrowRight } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
@@ -34,6 +34,8 @@ type FeeSaldo = { contratado: number; criados: number; itensLimite: number; esto
 // Relatório mensal (fatia 3): contratado × entregue por cliente no mês (fn_pm_portal_relatorio_mensal), leitura pura.
 type RelLinha = { contrato_id: string; cliente_id: string | null; contratado: number; entregue: number; criados: number; pct: number | null; situacao: string }
 type RelMensal = { ok: boolean; mes: string; totais: { contratado: number; entregue: number; criados: number; pct: number | null }; linhas: RelLinha[] }
+// Meta e orçamento do cliente no mês (tela 122 · req 06d27d3a · fatia final): alvo definido pela agência por cliente/mês.
+type ClienteMeta = { cliente_id: string; mes: string; meta_entregas: number | null; orcamento: number | null; observacao: string | null }
 
 const SIT_ROTULO: Record<string, string> = {
   cumprido: 'Cumprido',
@@ -78,16 +80,52 @@ function situacaoCor(sit: string): { fundo: string; texto: string } {
   return { fundo: 'color-mix(in srgb, var(--ps-destaque) 12%, var(--ps-superficie))', texto: 'var(--ps-estrutura)' }
 }
 
+// Ritmo esperado do mês (tela 122 · req 06d27d3a · desvio do ritmo do mês): fração 0..1 do escopo que já deveria ter
+// sido entregue POR HOJE, se a produção corresse por igual ao longo do mês. Mês encerrado → 1 (cheio); mês futuro → 0;
+// mês corrente → dia de hoje ÷ dias do mês. Leitura pura; só muda qual alerta aparece, não grava nada.
+function ritmoEsperadoDoMes(mesRef: Date): number {
+  const hoje = new Date(); hoje.setHours(0, 0, 0, 0)
+  const ini = new Date(mesRef.getFullYear(), mesRef.getMonth(), 1)
+  const fim = new Date(mesRef.getFullYear(), mesRef.getMonth() + 1, 0) // último dia do mês
+  if (hoje > fim) return 1
+  if (hoje < ini) return 0
+  return hoje.getDate() / fim.getDate()
+}
+
 // Alerta de anomalia do relatório mensal (tela 122 · req 06d27d3a): a entrega do mês foge do contratado.
-// Regra: escopo contratado sem nenhuma entrega (produção paga parada) OU entregue acima do contratado
-// (escopo estourado, pode virar cobrança extra). Leitura pura sobre o que a RPC já devolve.
-type Anomalia = { tipo: 'sem_entrega' | 'acima'; rotulo: string }
-function anomaliaLinha(l: RelLinha): Anomalia | null {
+// Regras (leitura pura sobre o que a RPC já devolve): escopo contratado sem nenhuma entrega (produção paga parada);
+// entregue acima do contratado (escopo estourado, pode virar cobrança extra); e, no MÊS CORRENTE, entrega bem abaixo
+// do RITMO esperado por hoje (desvio do ritmo do mês — pega atraso cedo, antes de virar "sem entrega" no fim do mês).
+type Anomalia = { tipo: 'sem_entrega' | 'acima' | 'atrasado_ritmo'; rotulo: string }
+function anomaliaLinha(l: RelLinha, ritmoEsperado?: number): Anomalia | null {
   // Só há anomalia quando existe escopo contratado (contratado>0); avulso (sem_escopo) não é anomalia.
   if (l.contratado <= 0) return null
   if (l.entregue === 0) return { tipo: 'sem_entrega', rotulo: 'Sem entrega' }
   if (l.entregue > l.contratado) return { tipo: 'acima', rotulo: 'Acima do contratado' }
+  // Desvio do ritmo: só no mês corrente (ritmo entre 0 e 1). Tolerância de 30% abaixo do esperado para não alarmar à
+  // toa (a entrega não é perfeitamente linear). Fora isso, está dentro do contratado e no ritmo.
+  if (ritmoEsperado != null && ritmoEsperado > 0 && ritmoEsperado < 1) {
+    if (l.entregue < l.contratado * ritmoEsperado * 0.7) return { tipo: 'atrasado_ritmo', rotulo: 'Atrás do ritmo' }
+  }
   return null
+}
+
+// Situação da meta do cliente (tela 122 · req 06d27d3a · fatia final): compara a meta de entregas com o realizado
+// (entregue no mês), reaproveitando o MESMO critério de ritmo do alerta de anomalia do relatório. Meta atingida quando
+// o realizado alcança a meta; "Atrás do ritmo" quando está bem abaixo do esperado por hoje no mês corrente; senão "No ritmo".
+type MetaSituacao = { tipo: 'atingida' | 'atrasado_ritmo' | 'no_ritmo'; rotulo: string }
+function metaSituacao(meta: number | null, realizado: number, ritmoEsperado: number): MetaSituacao | null {
+  if (meta == null || meta <= 0) return null
+  if (realizado >= meta) return { tipo: 'atingida', rotulo: 'Meta atingida' }
+  if (ritmoEsperado > 0 && ritmoEsperado < 1 && realizado < meta * ritmoEsperado * 0.7) {
+    return { tipo: 'atrasado_ritmo', rotulo: 'Atrás do ritmo' }
+  }
+  return { tipo: 'no_ritmo', rotulo: 'No ritmo' }
+}
+// Reais, só leitura (não grava): formata o orçamento do mês. Sem valor → travessão.
+function brl(v: number | null): string {
+  if (v == null) return '—'
+  return v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 }
 
 export default function PortalClientePage() {
@@ -98,6 +136,14 @@ export default function PortalClientePage() {
   const [pecasPorJob, setPecasPorJob] = useState<Record<string, PecaMin[]>>({})
   const [feeSaldo, setFeeSaldo] = useState<FeeSaldo | null>(null)
   const [rel, setRel] = useState<RelMensal | null>(null)
+  // Metas e orçamento do cliente no mês (tela 122 · req 06d27d3a · fatia final).
+  const [metas, setMetas] = useState<ClienteMeta[]>([])
+  const [metaCliente, setMetaCliente] = useState('')
+  const [metaEntregas, setMetaEntregas] = useState('')
+  const [metaOrcamento, setMetaOrcamento] = useState('')
+  const [metaObs, setMetaObs] = useState('')
+  const [metaBusy, setMetaBusy] = useState(false)
+  const [metaMsg, setMetaMsg] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(null)
   // Canal WhatsApp (tela 119 · req 33831b9d): estado honesto do canal de pedidos do cliente. null = ainda não lido.
   const [waConta, setWaConta] = useState<string | null>(null)
   const [waConectado, setWaConectado] = useState(false)
@@ -148,6 +194,12 @@ export default function PortalClientePage() {
       const rm = await supabase.rpc('fn_pm_portal_relatorio_mensal', { p_company_id: empresa, p_mes: mesIso(mesRef) })
       if (!rm.error && rm.data && (rm.data as RelMensal).ok) relData = rm.data as RelMensal
 
+      // Metas/orçamentos do mês (leitura pura, uma chamada): se a RPC não responder, a seção só mostra o estado vazio.
+      let metasData: ClienteMeta[] = []
+      const mt = await supabase.rpc('fn_pm_cliente_meta_listar', { p_company_id: empresa, p_mes: mesIso(mesRef) })
+      const mtr = mt.data as { ok?: boolean; itens?: ClienteMeta[] } | null
+      if (!mt.error && mtr?.ok && Array.isArray(mtr.itens)) metasData = mtr.itens
+
       // Nomes só dos clientes REFERENCIADOS por jobs OU pelo relatório (evita estourar 1000 linhas do PostgREST).
       const idsRel = (relData?.linhas ?? []).map((l) => l.cliente_id).filter((v): v is string => !!v)
       const ids = Array.from(new Set([...jobsData.map((x) => x.cliente_id).filter((v): v is string => !!v), ...idsRel]))
@@ -191,10 +243,11 @@ export default function PortalClientePage() {
       } catch { /* mantém o estado honesto "não conectado" */ }
 
       setJobs(jobsData); setClientes(clientesData); setPecasPorJob(pmap); setFeeSaldo(saldo); setRel(relData)
+      setMetas(metasData)
       setWaConectado(waOn); setWaConta(waRef)
     } catch {
       setErro(true); setJobs([]); setClientes([]); setPecasPorJob({}); setFeeSaldo(null); setRel(null)
-      setWaConectado(false); setWaConta(null)
+      setMetas([]); setWaConectado(false); setWaConta(null)
     } finally {
       setCarregando(false)
     }
@@ -240,6 +293,40 @@ export default function PortalClientePage() {
     }
   }
 
+  // Prefill: ao escolher um cliente que já tem meta no mês, traz os valores gravados para edição.
+  useEffect(() => {
+    const m = metas.find((x) => x.cliente_id === metaCliente)
+    setMetaEntregas(m?.meta_entregas != null ? String(m.meta_entregas) : '')
+    setMetaOrcamento(m?.orcamento != null ? String(m.orcamento) : '')
+    setMetaObs(m?.observacao ?? '')
+  }, [metaCliente, metas])
+
+  // Grava a meta e o orçamento do cliente no mês selecionado. Escrita só via RPC com guarda de empresa (SECURITY DEFINER).
+  // Tudo em branco → limpa a meta do mês (RD-98: excluir visível). Nunca escreve em dado de cliente existente.
+  async function salvarMeta() {
+    if (!empresa) return
+    if (!metaCliente) { setMetaMsg({ tipo: 'erro', texto: 'Escolha o cliente antes de salvar a meta.' }); return }
+    const meta = metaEntregas.trim() === '' ? null : Math.trunc(Number(metaEntregas))
+    const orc = metaOrcamento.trim() === '' ? null : Number(metaOrcamento)
+    if (meta != null && (!Number.isFinite(meta) || meta < 0)) { setMetaMsg({ tipo: 'erro', texto: 'A meta de entregas precisa ser um número inteiro não negativo.' }); return }
+    if (orc != null && (!Number.isFinite(orc) || orc < 0)) { setMetaMsg({ tipo: 'erro', texto: 'O orçamento precisa ser um valor não negativo.' }); return }
+    setMetaBusy(true); setMetaMsg(null)
+    try {
+      const { data, error } = await supabase.rpc('fn_pm_cliente_meta_salvar', {
+        p_company_id: empresa, p_cliente_id: metaCliente, p_mes: mesIso(mesRef),
+        p_meta_entregas: meta, p_orcamento: orc, p_observacao: metaObs.trim() || null,
+      })
+      const r = data as { ok?: boolean; erro?: string; limpo?: boolean } | null
+      if (error || !r?.ok) { setMetaMsg({ tipo: 'erro', texto: r?.erro ? `Não foi possível salvar: ${r.erro}.` : erroAmigavel(error, 'Não foi possível salvar a meta.') }); return }
+      setMetaMsg({ tipo: 'ok', texto: r.limpo ? 'Meta do mês removida.' : 'Meta e orçamento salvos para o mês.' })
+      void carregar()
+    } catch (e) {
+      setMetaMsg({ tipo: 'erro', texto: erroAmigavel(e, 'Não foi possível salvar a meta.') })
+    } finally {
+      setMetaBusy(false)
+    }
+  }
+
   const nomeCli = (id: string | null) => {
     if (!id) return 'Sem cliente vinculado'
     const c = clientes.find((x) => x.id === id)
@@ -251,9 +338,9 @@ export default function PortalClientePage() {
     const prod = jobs.filter((x) => x.status === 'em_producao').length
     const entr = jobs.filter((x) => ENTREGUE.includes(x.status)).length
     const itens: KpiBloco[] = [
-      { rotulo: 'Aguardando aprovação', valor: String(aprov), apoio: 'peças que esperam seu aval' },
-      { rotulo: 'Em produção', valor: String(prod), apoio: 'em andamento na agência' },
-      { rotulo: 'Entregues', valor: String(entr), apoio: 'já publicadas/concluídas' },
+      { rotulo: 'Aguardando aprovação', valor: String(aprov), apoio: 'peças que esperam seu aval', ajudaChave: 'pm.portal.kpi_aguardando' },
+      { rotulo: 'Em produção', valor: String(prod), apoio: 'em andamento na agência', ajudaChave: 'pm.portal.kpi_producao' },
+      { rotulo: 'Entregues', valor: String(entr), apoio: 'já publicadas/concluídas', ajudaChave: 'pm.portal.kpi_entregues' },
     ]
     // Saldo do fee do mês: só quando há escopo com limite contratado (fee recorrente). "produzidos de contratados".
     if (feeSaldo && feeSaldo.itensLimite > 0) {
@@ -341,16 +428,67 @@ export default function PortalClientePage() {
   ]
 
   // Relatório mensal: KPIs do total do mês (com "?" RD-95 nas chaves já semeadas) e tabela por cliente.
+  // Ritmo esperado do mês visualizado (desvio do ritmo do mês · req 06d27d3a): recalcula quando muda o mês de ref.
+  const ritmoEsperado = useMemo(() => ritmoEsperadoDoMes(mesRef), [mesRef])
   const kpisRel = useMemo<KpiBloco[]>(() => {
     if (!rel) return []
-    const nAnomalias = rel.linhas.filter((l) => anomaliaLinha(l) !== null).length
+    const anomalias = rel.linhas.map((l) => anomaliaLinha(l, ritmoEsperado)).filter((a): a is Anomalia => a !== null)
+    const nAnomalias = anomalias.length
+    const nRitmo = anomalias.filter((a) => a.tipo === 'atrasado_ritmo').length
     return [
       { rotulo: 'Contratado', valor: String(rel.totais.contratado), apoio: 'escopo recorrente do mês', ajudaChave: 'pm.portal.relatorio_mensal_contratado' },
       { rotulo: 'Entregue', valor: String(rel.totais.entregue), apoio: 'publicados/concluídos no mês', ajudaChave: 'pm.portal.relatorio_mensal_entregue' },
       { rotulo: 'Cumprimento do mês', valor: rel.totais.pct == null ? '—' : `${rel.totais.pct}%`, apoio: 'entregue ÷ contratado', ajudaChave: 'pm.portal.relatorio_mensal_cumprimento' },
-      { rotulo: 'Alerta de anomalia', valor: nAnomalias === 0 ? 'Nenhum' : String(nAnomalias), apoio: nAnomalias === 0 ? 'entrega dentro do contratado' : `escopo sem entrega ou estourado`, ajudaChave: 'pm.portal.relatorio_anomalia' },
+      { rotulo: 'Alerta de anomalia', valor: nAnomalias === 0 ? 'Nenhum' : String(nAnomalias), apoio: nAnomalias === 0 ? 'entrega no contratado e no ritmo' : (nRitmo > 0 ? `${nRitmo} atrás do ritmo do mês` : 'escopo sem entrega ou estourado'), ajudaChave: 'pm.portal.relatorio_anomalia' },
     ]
+  }, [rel, ritmoEsperado])
+
+  // Realizado por cliente no mês = entregue do relatório, somado por cliente (um cliente pode ter mais de um contrato).
+  const realizadoPorCliente = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const l of rel?.linhas ?? []) {
+      if (!l.cliente_id) continue
+      m.set(l.cliente_id, (m.get(l.cliente_id) ?? 0) + l.entregue)
+    }
+    return m
   }, [rel])
+
+  // Linhas da tabela de metas: uma por cliente com meta/orçamento definidos no mês, já com o realizado e o cumprimento.
+  type MetaLinha = ClienteMeta & { realizado: number; cumprimento: number | null }
+  const metaLinhas = useMemo<MetaLinha[]>(() => {
+    return metas
+      .map((m) => {
+        const realizado = realizadoPorCliente.get(m.cliente_id) ?? 0
+        const cumprimento = m.meta_entregas && m.meta_entregas > 0 ? Math.round((realizado / m.meta_entregas) * 100) : null
+        return { ...m, realizado, cumprimento }
+      })
+      .sort((a, b) => nomeCli(a.cliente_id).localeCompare(nomeCli(b.cliente_id), 'pt-BR'))
+  }, [metas, realizadoPorCliente]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const colunasMeta: ColunaTabela<MetaLinha>[] = [
+    { chave: 'cliente', titulo: 'Cliente', render: (l) => <span style={{ fontWeight: 600, color: 'var(--ps-estrutura)' }}>{nomeCli(l.cliente_id)}</span> },
+    { chave: 'meta', titulo: 'Meta', alinhar: 'centro', render: (l) => (l.meta_entregas != null ? String(l.meta_entregas) : '—') },
+    { chave: 'realizado', titulo: 'Realizado', alinhar: 'centro', render: (l) => String(l.realizado) },
+    { chave: 'cumprimento', titulo: 'Cumprimento', alinhar: 'centro', render: (l) => (l.cumprimento == null ? '—' : `${l.cumprimento}%`) },
+    { chave: 'orcamento', titulo: 'Orçamento', alinhar: 'fim', render: (l) => brl(l.orcamento) },
+    {
+      chave: 'alerta', titulo: 'Situação', alinhar: 'centro',
+      render: (l) => {
+        const s = metaSituacao(l.meta_entregas, l.realizado, ritmoEsperado)
+        if (!s) return <span style={{ color: 'var(--ps-texto-suave)' }}>—</span>
+        const fundo = s.tipo === 'atingida'
+          ? 'color-mix(in srgb, var(--ps-verde) 18%, var(--ps-superficie))'
+          : s.tipo === 'atrasado_ritmo'
+            ? 'color-mix(in srgb, var(--ps-vermelho) 14%, var(--ps-superficie))'
+            : 'color-mix(in srgb, var(--ps-destaque) 12%, var(--ps-superficie))'
+        return (
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, padding: '2px 10px', borderRadius: 999, background: fundo, color: 'var(--ps-estrutura)' }}>
+            <Target size={12} strokeWidth={2} aria-hidden /> {s.rotulo}
+          </span>
+        )
+      },
+    },
+  ]
 
   const colunasRel: ColunaTabela<RelLinha>[] = [
     { chave: 'cliente', titulo: 'Cliente', render: (l) => nomeCli(l.cliente_id) },
@@ -360,11 +498,13 @@ export default function PortalClientePage() {
     {
       chave: 'anomalia', titulo: 'Alerta', alinhar: 'centro',
       render: (l) => {
-        const a = anomaliaLinha(l)
+        const a = anomaliaLinha(l, ritmoEsperado)
         if (!a) return <span style={{ color: 'var(--ps-texto-suave)' }}>—</span>
         const fundo = a.tipo === 'sem_entrega'
           ? 'color-mix(in srgb, var(--ps-vermelho) 14%, var(--ps-superficie))'
-          : 'color-mix(in srgb, var(--ps-amarelo) 22%, var(--ps-superficie))'
+          : a.tipo === 'atrasado_ritmo'
+            ? 'color-mix(in srgb, var(--ps-destaque) 14%, var(--ps-superficie))'
+            : 'color-mix(in srgb, var(--ps-amarelo) 22%, var(--ps-superficie))'
         return (
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, padding: '2px 10px', borderRadius: 999, background: fundo, color: 'var(--ps-estrutura)' }}>
             <AlertTriangle size={12} strokeWidth={2} aria-hidden /> {a.rotulo}
@@ -421,8 +561,21 @@ export default function PortalClientePage() {
       vazio={
         <EstadoVazio
           titulo="Nenhuma produção para consolidar"
-          descricao="Quando houver jobs em andamento ou entregues, o consolidado mostra uma linha por cliente com a quebra por situação."
+          descricao="Quando houver jobs em andamento ou entregues, o consolidado mostra uma linha por cliente com a quebra por situação. Comece abrindo a Produção."
           icone={<Users size={28} strokeWidth={1.75} />}
+          acao={
+            <Link
+              href="/dashboard/producao"
+              style={{
+                display: 'inline-flex', alignItems: 'center', gap: 6, height: 'var(--ps-campo-altura, 40px)',
+                padding: '0 14px', borderRadius: 'var(--ps-raio-2, 8px)',
+                background: 'var(--ps-destaque)', color: 'var(--ps-destaque-contraste)',
+                fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, textDecoration: 'none',
+              }}
+            >
+              Abrir a Produção<ArrowRight size={16} strokeWidth={1.75} aria-hidden />
+            </Link>
+          }
         />
       }
     />
@@ -448,8 +601,21 @@ export default function PortalClientePage() {
                 vazio={
                   <EstadoVazio
                     titulo="Nenhuma produção para mostrar"
-                    descricao="Quando houver jobs em produção, em aprovação ou entregues, eles aparecem aqui para o cliente acompanhar."
+                    descricao="Quando houver jobs em produção, em aprovação ou entregues, eles aparecem aqui para o cliente acompanhar. Comece abrindo a Produção."
                     icone={<Hourglass size={28} strokeWidth={1.75} />}
+                    acao={
+                      <Link
+                        href="/dashboard/producao"
+                        style={{
+                          display: 'inline-flex', alignItems: 'center', gap: 6, height: 'var(--ps-campo-altura, 40px)',
+                          padding: '0 14px', borderRadius: 'var(--ps-raio-2, 8px)',
+                          background: 'var(--ps-destaque)', color: 'var(--ps-destaque-contraste)',
+                          fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, textDecoration: 'none',
+                        }}
+                      >
+                        Abrir a Produção<ArrowRight size={16} strokeWidth={1.75} aria-hidden />
+                      </Link>
+                    }
                   />
                 }
               />
@@ -542,6 +708,86 @@ export default function PortalClientePage() {
               <p role="status" style={{ margin: 'var(--ps-space-3, 12px) 0 0', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, color: 'var(--ps-verde)' }}>
                 {relToast}
               </p>
+            )}
+          </section>
+
+          {/* Metas e orçamento do cliente (tela 122 · req 06d27d3a · fatia final) — alvo por cliente/mês + meta × realizado */}
+          <section style={{ marginTop: 'var(--ps-space-6, 32px)' }}>
+            <h2 style={{ display: 'inline-flex', alignItems: 'center', gap: 8, margin: '0 0 var(--ps-space-2, 8px)', fontSize: 'var(--ps-fs-lg, 18px)', fontWeight: 700, color: 'var(--ps-estrutura)' }}>
+              <Target size={18} strokeWidth={1.75} aria-hidden /> Metas e orçamento do cliente
+              <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, color: 'var(--ps-texto-suave)', textTransform: 'capitalize' }}>{mesLongo(mesRef)}</span>
+            </h2>
+            <p style={{ margin: '0 0 var(--ps-space-4, 16px)', fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto-suave)' }}>
+              Defina a meta de entregas e o orçamento combinado de cada cliente no mês selecionado acima. O acompanhamento
+              compara a meta com o realizado (entregue) usando o mesmo alerta de ritmo do relatório.
+            </p>
+
+            {/* Formulário: cliente + meta + orçamento + observação (cada campo com "?" RD-95) */}
+            <div style={{ display: 'grid', gap: 'var(--ps-space-3, 12px)', maxWidth: 560, marginBottom: 'var(--ps-space-5, 24px)' }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, color: 'var(--ps-estrutura)' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center' }}>Cliente da meta<AjudaCampo chave="pm.portal.meta_cliente" rota="/dashboard/pm/portal-cliente" /></span>
+                <select value={metaCliente} onChange={(e) => setMetaCliente(e.target.value)} disabled={metaBusy}
+                        style={{ padding: '8px 10px', borderRadius: 'var(--ps-raio-2, 8px)', border: '1px solid var(--ps-borda)', background: 'var(--ps-fundo)', color: 'var(--ps-texto)', fontSize: 'var(--ps-fs-sm, 14px)' }}>
+                  <option value="">Selecione o cliente…</option>
+                  {cliOpcoes.map((c) => <option key={c.id} value={c.id}>{c.nome_fantasia ?? c.nome}</option>)}
+                </select>
+              </label>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--ps-space-3, 12px)' }}>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, color: 'var(--ps-estrutura)' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center' }}>Meta de entregas<AjudaCampo chave="pm.portal.meta_entregas" rota="/dashboard/pm/portal-cliente" /></span>
+                  <input type="number" min={0} step={1} value={metaEntregas} onChange={(e) => setMetaEntregas(e.target.value)} disabled={metaBusy}
+                         placeholder="ex.: 12"
+                         style={{ padding: '8px 10px', borderRadius: 'var(--ps-raio-2, 8px)', border: '1px solid var(--ps-borda)', background: 'var(--ps-fundo)', color: 'var(--ps-texto)', fontSize: 'var(--ps-fs-sm, 14px)' }} />
+                </label>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, color: 'var(--ps-estrutura)' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center' }}>Orçamento do mês (R$)<AjudaCampo chave="pm.portal.meta_orcamento" rota="/dashboard/pm/portal-cliente" /></span>
+                  <input type="number" min={0} step="0.01" value={metaOrcamento} onChange={(e) => setMetaOrcamento(e.target.value)} disabled={metaBusy}
+                         placeholder="ex.: 8000,00"
+                         style={{ padding: '8px 10px', borderRadius: 'var(--ps-raio-2, 8px)', border: '1px solid var(--ps-borda)', background: 'var(--ps-fundo)', color: 'var(--ps-texto)', fontSize: 'var(--ps-fs-sm, 14px)' }} />
+                </label>
+              </div>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, color: 'var(--ps-estrutura)' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center' }}>Observação (opcional)<AjudaCampo chave="pm.portal.meta_observacao" rota="/dashboard/pm/portal-cliente" /></span>
+                <input type="text" value={metaObs} onChange={(e) => setMetaObs(e.target.value)} disabled={metaBusy} maxLength={240}
+                       placeholder="ex.: mês com campanha de fim de ano"
+                       style={{ padding: '8px 10px', borderRadius: 'var(--ps-raio-2, 8px)', border: '1px solid var(--ps-borda)', background: 'var(--ps-fundo)', color: 'var(--ps-texto)', fontSize: 'var(--ps-fs-sm, 14px)' }} />
+              </label>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                <button type="button" onClick={() => void salvarMeta()} disabled={metaBusy}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 'var(--ps-raio-2, 8px)', border: 'none', background: 'var(--ps-destaque)', color: 'var(--ps-contraste, var(--ps-fundo))', fontWeight: 600, fontSize: 'var(--ps-fs-sm, 14px)', cursor: metaBusy ? 'wait' : 'pointer', opacity: metaBusy ? 0.6 : 1 }}>
+                  <Save size={15} aria-hidden /> {metaBusy ? 'Salvando…' : 'Salvar meta e orçamento'}
+                </button>
+                <AjudaCampo chave="pm.portal.meta_salvar" rota="/dashboard/pm/portal-cliente" />
+              </div>
+              {metaMsg && (
+                <p role="status" style={{ margin: 0, fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, color: metaMsg.tipo === 'erro' ? 'var(--ps-vermelho)' : 'var(--ps-verde)' }}>
+                  {metaMsg.texto}
+                </p>
+              )}
+            </div>
+
+            {/* Acompanhamento meta × realizado (indicadores com "?" nos títulos das colunas) */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 'var(--ps-space-2, 8px)', fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto-suave)' }}>
+              <span>Acompanhamento do mês</span>
+              <AjudaCampo chave="pm.portal.meta_realizado" rota="/dashboard/pm/portal-cliente" />
+              <AjudaCampo chave="pm.portal.meta_cumprimento" rota="/dashboard/pm/portal-cliente" />
+              <AjudaCampo chave="pm.portal.meta_alerta" rota="/dashboard/pm/portal-cliente" />
+            </div>
+            {carregando ? (
+              <Esqueleto linhas={3} />
+            ) : (
+              <TabelaPremium<MetaLinha>
+                colunas={colunasMeta}
+                linhas={metaLinhas}
+                chaveLinha={(l) => l.cliente_id}
+                vazio={
+                  <EstadoVazio
+                    titulo="Nenhuma meta definida neste mês"
+                    descricao="Escolha um cliente acima e informe a meta de entregas e o orçamento do mês. O acompanhamento meta × realizado aparece aqui."
+                    icone={<Target size={28} strokeWidth={1.75} />}
+                  />
+                }
+              />
             )}
           </section>
 

@@ -5,7 +5,8 @@
 // Cada componente vira um valor do mês: fixo mensal = valor; fixo por hora = valor × horas; produção = R$/unidade ×
 // volume médio; empreitada = valor × 30 ÷ dias da obra; diária = R$ × dias; comissão = % × base média; bônus = valor;
 // hora extra = horas × valor da hora (fixo ÷ 220, ou o informado) × (1 + adicional, 50% padrão); insalubridade = % do
-// salário mínimo; periculosidade = % (30) do fixo; noturno = horas × hora × % (20).
+// salário mínimo VIGENTE (RD-107: vem do banco, fn_salario_minimo_vigente — nunca número no código; sem ele a
+// insalubridade fica "a confirmar" e não é calculada); periculosidade = % (30) do fixo; noturno = horas × hora × % (20).
 // CLT/intermitente (pelas chaves de incidência de cada componente):
 //   DSR = fator (1/6) × Σ(gera DSR); provisões = (Σ entra em 13º/férias + DSR) × (13º + férias + 1/3);
 //   encargos = (Σ incide INSS/FGTS + DSR + provisões) × encargos %; rescisão = (Σ integra + DSR) × rescisão %.
@@ -62,6 +63,8 @@ export interface FichaCusto {
   prov_ferias_pct_ajuste?: number | null
   prov_rescisao_pct_ajuste?: number | null
   dsr_fator_ajuste?: number | null
+  // RD-107/EC 141 (Decreto 13.173/2026): divisor do salário-hora por vigência; ausente = 220 (número de hoje)
+  divisor_salario_hora?: number | null
 }
 
 /** Padrões da empresa para a ficha nova ("Configurar padrões"). */
@@ -76,7 +79,11 @@ export interface PadroesFicha {
   beneficio_epi: number
   dsr_fator: number
   rpa_inss_pct: number
-  salario_minimo: number
+  /** Base EFETIVA da insalubridade (outra base da empresa ou mínimo nacional vigente). null = a confirmar. */
+  salario_minimo: number | null
+  /** Outra base por convenção coletiva (null = automático, segue o mínimo nacional). */
+  salario_minimo_ref?: number | null
+  salario_minimo_motivo?: string | null
   incidencia: Record<string, ChavesIncidencia>
 }
 
@@ -97,9 +104,17 @@ export interface Encargos {
   prov_rescisao_pct: number
   encargos_folha_pct: number
   padroes?: Partial<PadroesFicha>
+  // RD-107 · base da insalubridade (fn_mao_obra_encargos_vigentes)
+  salario_minimo_efetivo?: number | null
+  salario_minimo_origem?: 'nacional' | 'empresa'
+  salario_minimo_base_legal?: string | null
+  salario_minimo_ano_coberto?: boolean
+  salario_minimo_vigencia_inicio?: string | null
+  salario_minimo_link?: string | null
+  salario_minimo_nacional?: number | null
 }
 
-export type AlertaCusto = 'diarista_mais_8_dias' | 'volume_estimado'
+export type AlertaCusto = 'diarista_mais_8_dias' | 'volume_estimado' | 'salario_minimo_a_confirmar'
 
 export interface ResultadoCusto {
   base: number
@@ -196,7 +211,7 @@ export function componentesDaFichaAntiga(f: Partial<FichaCusto>): Componente[] {
 }
 
 /** Valor do mês de um componente (precisa do fixo mensal e da hora-base da ficha). */
-export function valorMesComponente(c: Componente, ctx: { fixoMes: number; horaBase: number; salarioMinimo: number }): number {
+export function valorMesComponente(c: Componente, ctx: { fixoMes: number; horaBase: number; salarioMinimo: number | null }): number {
   const valor = num(c.valor), qtd = num(c.quantidade)
   switch (c.tipo) {
     case 'fixo': return (c.subtipo ?? 'mensal') === 'hora' ? valor * qtd : valor
@@ -208,13 +223,29 @@ export function valorMesComponente(c: Componente, ctx: { fixoMes: number; horaBa
     case 'hora_extra': return qtd * (valor > 0 ? valor : ctx.horaBase) * (1 + num(c.percentual, 50) / 100)
     case 'adicional':
       switch (c.subtipo ?? 'outro') {
-        case 'insalubridade': return num(c.percentual, 20) / 100 * ctx.salarioMinimo
+        case 'insalubridade': return ctx.salarioMinimo === null ? 0 : num(c.percentual, 20) / 100 * ctx.salarioMinimo  // sem base: a confirmar
         case 'periculosidade': return num(c.percentual, 30) / 100 * ctx.fixoMes
         case 'noturno': return qtd * ctx.horaBase * num(c.percentual, 20) / 100
         default: return valor
       }
     default: return 0
   }
+}
+
+/** Base efetiva da insalubridade vinda do banco (RD-107): padrão da empresa → salario_minimo_efetivo. Sem número
+ * válido devolve null ("a confirmar") — nunca um valor inventado. */
+export function salarioMinimoEfetivo(e: { padroes?: Partial<PadroesFicha>; salario_minimo_efetivo?: number | null } | null | undefined): number | null {
+  for (const x of [e?.padroes?.salario_minimo, e?.salario_minimo_efetivo]) {
+    const n = Number(x)
+    if (x !== null && x !== undefined && Number.isFinite(n) && n > 0) return n
+  }
+  return null
+}
+
+/** Ano (AAAA) da vigência do mínimo, para o texto "mínimo 2026". */
+export function anoVigenciaMinimo(e: { salario_minimo_vigencia_inicio?: string | null } | null | undefined): string | null {
+  const v = e?.salario_minimo_vigencia_inicio
+  return v && /^\d{4}/.test(v) ? v.slice(0, 4) : null
 }
 
 /** "Pelo menos um componente com valor" (mesma regra de fn__mao_obra_componentes_tem_valor). */
@@ -226,7 +257,7 @@ export function temComponenteComValor(comps: Componente[] | null | undefined): b
 
 export function calcularCustoMaoObra(
   f: Partial<FichaCusto>,
-  e: Pick<Encargos, 'prov_13_pct' | 'prov_ferias_pct' | 'prov_rescisao_pct' | 'encargos_folha_pct'> & { padroes?: Partial<PadroesFicha> },
+  e: Pick<Encargos, 'prov_13_pct' | 'prov_ferias_pct' | 'prov_rescisao_pct' | 'encargos_folha_pct'> & { padroes?: Partial<PadroesFicha>; salario_minimo_efetivo?: number | null },
 ): ResultadoCusto {
   const vinc = f.vinculo ?? 'clt'
   const pad = e.padroes ?? {}
@@ -237,16 +268,18 @@ export function calcularCustoMaoObra(
   const presc = aj(f.prov_rescisao_pct_ajuste, num(e.prov_rescisao_pct, 4)), encp = aj(f.encargos_folha_pct_ajuste, num(e.encargos_folha_pct, 36.8))
   const dsrf = aj(f.dsr_fator_ajuste, num(pad.dsr_fator, 1 / 6))
   const rpa = num(pad.rpa_inss_pct, 20)
-  const sm = num(pad.salario_minimo, 1518)
+  const sm = salarioMinimoEfetivo(e)
   const comps = f.componentes && f.componentes.length > 0 ? f.componentes : componentesDaFichaAntiga(f)
 
   let fixoMes = 0, horaFixa = 0
   for (const c of comps) if (c.tipo === 'fixo') { if ((c.subtipo ?? 'mensal') === 'hora') horaFixa += num(c.valor); else fixoMes += num(c.valor) }
-  const ctx = { fixoMes, horaBase: fixoMes / 220 + horaFixa, salarioMinimo: sm }
+  // RD-107/EC 141: divisor do salário-hora vem da ficha (parâmetro legal por vigência); fallback 220 = número de hoje
+  const divisorSh = num(f.divisor_salario_hora, 220) > 0 ? num(f.divisor_salario_hora, 220) : 220
+  const ctx = { fixoMes, horaBase: fixoMes / divisorSh + horaFixa, salarioMinimo: sm }
 
   let heH = 0, heV = 0
   let a = 0, sDsr = 0, s13 = 0, sEnc = 0, sInt = 0, vol = 0, diasDiaria = 0, estimado = false
-  let uni: string | null = null, valProd: number | null = null
+  let uni: string | null = null, valProd: number | null = null, semSm = false
   for (const c of comps) {
     const v = valorMesComponente(c, ctx)
     a += v
@@ -264,6 +297,7 @@ export function calcularCustoMaoObra(
     }
     if (c.tipo === 'diaria') diasDiaria += num(c.quantidade)
     if (c.estimado) estimado = true
+    if (c.tipo === 'adicional' && c.subtipo === 'insalubridade' && sm === null) semSm = true
   }
 
   let d = 0, p = 0, enc = 0, r = 0
@@ -286,6 +320,7 @@ export function calcularCustoMaoObra(
   const alertas: AlertaCusto[] = []
   if (vinc === 'diarista' && diasDiaria > 8) alertas.push('diarista_mais_8_dias')
   if (estimado) alertas.push('volume_estimado')
+  if (semSm) alertas.push('salario_minimo_a_confirmar')
 
   const unidade = vol > 0 ? (mensal === null ? null : mensal / vol) : valProd
   const ehM2 = (uni ?? 'm2') === 'm2'

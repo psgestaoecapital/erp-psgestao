@@ -9,6 +9,8 @@ import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { Lock } from 'lucide-react'
+import { JornadaEsocialLote } from '@/components/rh/JornadaEsocialLote'
+import { AvisoPontoEC141 } from '@/components/ponto/AvisoPontoEC141'
 
 const ROTA = '/dashboard/industrial/rh/quadro'
 const ESP = 'var(--ps-estrutura)', BG = 'var(--ps-fundo)', GOLD = 'var(--ps-destaque)', LINE = 'var(--ps-borda)', MUT = 'color-mix(in srgb, var(--ps-estrutura) 55%, transparent)'
@@ -93,7 +95,7 @@ export function QuadroPessoalView() {
     setLoading(true); setErro(null)
     const [q, comps, par, cg, st, jr] = await Promise.all([
       supabase.rpc('fn_rh_quadro_pessoas', { p_company_id: empresa, p_competencia: competencia || null }),
-      supabase.from('folha_competencia').select('competencia').eq('company_id', empresa),
+      supabase.rpc('fn_folha_competencias_resumo', { p_company_id: empresa }), // agregado no banco (sem corte de 1.000 linhas)
       supabase.from('rh_parametro_custo').select('encargos_pct, horas_mes, fonte_custo, competencia_ref').eq('company_id', empresa).maybeSingle(),
       supabase.from('prod_cargo').select('id, nome').eq('company_id', empresa).eq('ativo', true).order('nome'),
       supabase.from('prod_setor').select('id, nome').eq('company_id', empresa).eq('ativo', true).order('nome'),
@@ -189,6 +191,10 @@ export function QuadroPessoalView() {
 
   return (
     <Casca>
+      {/* RD-107 (Portaria MTE 2.041/2026, vig. 16/12): aqui se edita a jornada/escala; o sistema
+          ainda não aplica as regras novas (42h média, 2 repousos, 12x36, banco de horas) no cálculo.
+          Aviso visível para o cliente conferir com o RH/contador — nunca em silêncio. */}
+      <AvisoPontoEC141 />
       {msg && <div style={{ background: GREENBG, color: GREEN, padding: '9px 13px', borderRadius: 8, fontSize: 'var(--ps-fs-sm)' }}>{msg}</div>}
       {erro && <div style={{ background: REDBG, color: RED, padding: '9px 13px', borderRadius: 8, fontSize: 'var(--ps-fs-sm)' }}>{erro}</div>}
 
@@ -221,6 +227,11 @@ export function QuadroPessoalView() {
         </div>
         {!pode && <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, marginTop: 10, display: 'flex', alignItems: 'center', gap: 6 }}><Lock size={13} aria-hidden style={{ flexShrink: 0 }} />Salário, custo e CPF ocultos — visíveis só para o perfil de RH, diretoria ou admin (LGPD).</div>}
       </div>
+
+      {/* RD-107 · EC 141/2026: tipo de jornada (eSocial) em lote + sugestão pelo ponto — mesmo componente da lista do EHS */}
+      {aba === 'quadro' && (
+        <JornadaEsocialLote empresas={[{ id: empresa, nome: selInfo.nome || 'Empresa' }]} rota={ROTA} prefixoAjuda="rh.quadro.jornada_lote" />
+      )}
 
       {/* Abas */}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>

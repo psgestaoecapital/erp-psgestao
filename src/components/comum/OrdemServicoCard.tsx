@@ -1,6 +1,7 @@
 'use client'
 
 // FEAT-OS-ONDA4-O41-FICHA-GENERICA-v1
+import CarregandoPS from '@/components/comum/CarregandoPS'
 // Card de Ordem de Servico GENERICA (zero referencia a vertical).
 // Le erp_os por pedido_id · cria via fn_os_criar_de_pedido · edita via fn_os_salvar.
 // Mobile-first · touch 44px+ · linguagem CRIOU/ALTEROU.
@@ -185,7 +186,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
   const [reabrindo, setReabrindo] = useState(false)
   const [selo, setSelo] = useState<{ user_email?: string; quando?: string } | null>(null)
   // RD-41 · itens do diagnóstico (peças + serviços). A ficha reabria SEM eles → impresso zerado.
-  const [itensDiag, setItensDiag] = useState<Array<{ id?: string | null; tipo?: string; produto_id?: string | null; servico_fiscal_id?: string | null; descricao?: string; quantidade?: number | string | null; preco?: number | null; subtotal?: number | null; custo_unitario?: number | null; status_item?: string | null }>>([])
+  const [itensDiag, setItensDiag] = useState<Array<{ id?: string | null; tipo?: string; produto_id?: string | null; servico_fiscal_id?: string | null; descricao?: string; quantidade?: number | string | null; preco?: number | null; subtotal?: number | null; custo_unitario?: number | null; status_item?: string | null; desconto_valor?: number | null; valor_liquido?: number | null; desconto_percentual?: number | null; desconto_motivo?: string | null }>>([])
   // A2 Path 2 · substituir item texto-livre por peça do estoque (na tela de finalização, sem preço)
   const [substItem, setSubstItem] = useState<string | null>(null)
   const [substTermo, setSubstTermo] = useState('')
@@ -211,6 +212,13 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
   const [modoBaixaEstoque, setModoBaixaEstoque] = useState<string>('faturamento')
   const [baixandoEstoque, setBaixandoEstoque] = useState(false)
   const [baixadoPorNome, setBaixadoPorNome] = useState<string | null>(null)
+  // Desconto por ITEM (pedido Jordana): linha aberta + entrada em R$ OU % (sincronizados) + motivo opcional.
+  const [descItemAberto, setDescItemAberto] = useState<string | null>(null)   // id do item com o editor aberto
+  const [descItemInput, setDescItemInput] = useState('')
+  const [descItemModo, setDescItemModo] = useState<'valor' | 'pct'>('valor')
+  const [descItemMotivo, setDescItemMotivo] = useState('')
+  const [descItemAplicando, setDescItemAplicando] = useState(false)
+  const [descItemPrecisaAprovacao, setDescItemPrecisaAprovacao] = useState(false)
 
   const faturada = Boolean(os?.titulos_gerados) || os?.lancamento_id != null
   const podeFaturar = !faturada && ['pronta', 'entregue', 'concluida', 'concluída', 'finalizada'].includes(String(os?.status ?? ''))
@@ -295,6 +303,45 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
     }
     setDescInput(''); setDescPrecisaAprovacao(false)
     flash(valor > 0 ? `Desconto aplicado ✓ ${fmtBRL(valor)}` : 'Desconto removido ✓')
+    void carregar()
+  }
+
+  // Desconto por ITEM (pedido Jordana): R$ ou % (sobre o valor cheio do item) → fn_os_item_aplicar_desconto.
+  // Acima do teto (somando os descontos de item + o da OS) pede aprovação; valor 0 remove. Bloqueado se faturada.
+  function abrirDescItem(it: { id?: string | null; desconto_valor?: number | null; desconto_motivo?: string | null }) {
+    const aberto = descItemAberto === it.id
+    setDescItemAberto(aberto ? null : (it.id ?? null))
+    setErro(null); setDescItemPrecisaAprovacao(false); setDescItemModo('valor')
+    setDescItemInput(aberto ? '' : (it.desconto_valor && Number(it.desconto_valor) > 0 ? String(it.desconto_valor).replace('.', ',') : ''))
+    setDescItemMotivo(aberto ? '' : (it.desconto_motivo ?? ''))
+  }
+  async function aplicarDescontoItem(it: { id?: string | null; preco?: number | null; quantidade?: number | string | null }, aprovar = false, override?: number) {
+    if (!os || !it.id) return
+    const bruto = (Number(it.preco) || 0) * (it.quantidade != null && String(it.quantidade) !== '' ? Number(it.quantidade) : 1)
+    const raw = Number((descItemInput || '0').replace(',', '.')) || 0
+    const valor = override != null ? Math.round(override * 100) / 100
+      : descItemModo === 'pct' ? Math.round(bruto * raw) / 100 : Math.round(raw * 100) / 100
+    if (valor < 0) { setErro('Desconto não pode ser negativo.'); return }
+    if (valor > bruto) { setErro(`Desconto não pode ultrapassar o valor do item (${fmtBRL(bruto)}).`); return }
+    setDescItemAplicando(true); setErro(null)
+    let aprovadoPor: string | null = null
+    if (aprovar) { const { data: u } = await supabase.auth.getUser(); aprovadoPor = u?.user?.id ?? null }
+    const { data, error } = await supabase.rpc('fn_os_item_aplicar_desconto',
+      { p_item_id: it.id, p_desconto_valor: valor, p_aprovado_por: aprovadoPor, p_motivo: descItemMotivo.trim() || null })
+    setDescItemAplicando(false)
+    const r = data as { ok?: boolean; erro?: string; precisa_aprovacao?: boolean; teto_valor?: number } | null
+    if (error || r?.ok === false) {
+      if (r?.precisa_aprovacao) {
+        setDescItemPrecisaAprovacao(true)
+        setErro((isMaster || isBpo)
+          ? `Desconto acima do teto (máx ${fmtBRL(r.teto_valor ?? 0)} somando os descontos). Você tem alçada — confirme em "Aplicar com aprovação".`
+          : `Desconto acima do teto (máx ${fmtBRL(r.teto_valor ?? 0)} somando os descontos). Precisa de aprovação de quem tem alçada.`)
+        return
+      }
+      setErro(error?.message || r?.erro || 'Falha ao aplicar desconto no item'); return
+    }
+    setDescItemAberto(null); setDescItemInput(''); setDescItemMotivo(''); setDescItemPrecisaAprovacao(false)
+    flash(valor > 0 ? `Desconto no item aplicado ✓ ${fmtBRL(valor)}` : 'Desconto do item removido ✓')
     void carregar()
   }
 
@@ -826,7 +873,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
   }
 
   if (loading) {
-    return <p style={{ fontSize: 12, color: C.espressoM, fontStyle: 'italic', margin: 0 }}>Carregando…</p>
+    return <CarregandoPS tamanho={28} rotulo="Carregando" mostrarRotulo />
   }
 
   if (!os) {
@@ -1353,6 +1400,11 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
             const ehPeca = it.tipo === 'peca' || it.tipo === 'peça'
             const pecaLivre = ehPeca && !it.produto_id && !!it.id       // digitada, sem vínculo de estoque
             const pecaLigada = ehPeca && !!it.produto_id
+            // Desconto por ITEM (pedido Jordana): cheio riscado + líquido; botão só para quem lança valor e item precificado.
+            const descItem = Number(it.desconto_valor) || 0
+            const temDescItem = descItem > 0 && it.status_item !== 'recusado'
+            const liqItem = it.valor_liquido != null ? Number(it.valor_liquido) : (val != null ? Number(val) : null)
+            const podeDescItem = oficina.podePreco && !!it.id && it.status_item !== 'recusado' && val != null && os.status !== 'cancelada'
             return (
               <div key={it.id ?? i} style={{ borderTop: i ? '1px solid rgba(61,35,20,0.07)' : 'none' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 0', fontSize: 12.5 }}>
@@ -1371,11 +1423,26 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
                       🔍 estoque
                     </button>
                   )}
+                  {podeDescItem && (
+                    <button type="button" data-testid={`os-item-desconto-abrir-${i}`}
+                      onClick={() => { if (!faturada) abrirDescItem(it) }}
+                      disabled={faturada}
+                      title={faturada ? 'OS faturada — desconto do item travado (alterar exige estorno).' : (temDescItem ? 'Editar/remover desconto do item' : 'Dar desconto neste item')}
+                      style={{ fontSize: 10.5, fontWeight: 700, color: faturada ? C.espressoL : (temDescItem ? C.red : C.gold), background: 'none', border: `1px solid ${faturada ? C.border : (temDescItem ? C.red : C.gold)}`, borderRadius: 6, padding: '2px 7px', cursor: faturada ? 'not-allowed' : 'pointer', whiteSpace: 'nowrap', opacity: faturada ? 0.6 : 1 }}>
+                      {faturada ? '🔒' : '%'} desconto
+                    </button>
+                  )}
                   <span style={{ color: C.espressoL, whiteSpace: 'nowrap' }}>{qtd.toLocaleString('pt-BR', { maximumFractionDigits: 3 })}×</span>
                   {it.status_item === 'recusado'
                     ? <span style={{ fontSize: 11, fontWeight: 700, color: C.espressoL }}>recusado</span>
                     : val != null
-                      ? <span style={{ fontWeight: 700, color: C.espresso, whiteSpace: 'nowrap' }}>{fmtBRL(Number(val))}</span>
+                      ? (temDescItem
+                          ? <span style={{ display: 'inline-flex', alignItems: 'baseline', gap: 6, whiteSpace: 'nowrap' }} data-testid={`os-item-liquido-${i}`}>
+                              <s style={{ fontSize: 11, fontWeight: 600, color: C.espressoL }}>{fmtBRL(Number(val))}</s>
+                              <span style={{ fontSize: 10, fontWeight: 700, color: C.red }}>− {fmtBRL(descItem)}</span>
+                              <strong style={{ fontWeight: 800, color: C.espresso }}>{fmtBRL(Number(liqItem))}</strong>
+                            </span>
+                          : <span style={{ fontWeight: 700, color: C.espresso, whiteSpace: 'nowrap' }}>{fmtBRL(Number(val))}</span>)
                       : <span style={{ fontSize: 10.5, fontWeight: 700, color: C.amber, background: C.amberBg, borderRadius: 6, padding: '2px 6px', whiteSpace: 'nowrap' }}>precificar</span>}
                 </div>
                 {/* #ajuste2 · peça: custo (interno) e venda, unitário. O total da linha é o valor acima. Custo NÃO vai
@@ -1397,6 +1464,28 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
                 {/* SPEC3 · mecânico(s) por serviço — só quando a empresa liga "Comissão por serviço" e o item já existe */}
                 {mecanicoPorServico && it.tipo === 'servico' && it.id && os.company_id && (
                   <OSItemMecanicosInline itemId={it.id} osId={os.id} companyId={os.company_id} />
+                )}
+                {descItemAberto === it.id && !faturada && (
+                  <div data-testid={`os-item-desconto-editor-${i}`} style={{ padding: '2px 0 8px 26px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <div style={{ display: 'inline-flex', border: `1px solid ${C.border}`, borderRadius: 8, overflow: 'hidden' }}>
+                        <button type="button" onClick={() => setDescItemModo('valor')} style={{ padding: '6px 9px', border: 'none', fontSize: 11.5, cursor: 'pointer', fontWeight: 700, background: descItemModo === 'valor' ? C.gold : C.white, color: descItemModo === 'valor' ? C.white : C.espressoM }}>R$</button>
+                        <button type="button" onClick={() => setDescItemModo('pct')} style={{ padding: '6px 9px', border: 'none', fontSize: 11.5, cursor: 'pointer', fontWeight: 700, background: descItemModo === 'pct' ? C.gold : C.white, color: descItemModo === 'pct' ? C.white : C.espressoM }}>%</button>
+                      </div>
+                      <input value={descItemInput} onChange={(e) => { setDescItemInput(e.target.value); setDescItemPrecisaAprovacao(false) }} inputMode="decimal" placeholder={descItemModo === 'pct' ? 'ex: 10' : 'ex: 10,00'} data-testid={`os-item-desconto-input-${i}`} style={{ ...inp, flex: 1, minWidth: 110 }} />
+                      <AjudaCampo chave="os.item_desconto" rota="/dashboard/os" />
+                      <button type="button" onClick={() => void aplicarDescontoItem(it, false)} disabled={descItemAplicando} data-testid={`os-item-desconto-aplicar-${i}`} style={{ ...btnSec, minHeight: 40, borderColor: C.gold, color: C.goldD }}>{descItemAplicando ? 'Aplicando…' : 'Aplicar'}</button>
+                      {temDescItem && <button type="button" onClick={() => void aplicarDescontoItem(it, false, 0)} disabled={descItemAplicando} data-testid={`os-item-desconto-remover-${i}`} style={{ ...btnSec, minHeight: 40, color: C.red }}>Remover</button>}
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <input value={descItemMotivo} onChange={(e) => setDescItemMotivo(e.target.value)} placeholder="Motivo (opcional)" data-testid={`os-item-desconto-motivo-${i}`} style={{ ...inp, flex: 1, minWidth: 140 }} />
+                      <AjudaCampo chave="os.item_desconto_motivo" rota="/dashboard/os" />
+                    </div>
+                    {descItemPrecisaAprovacao && (isMaster || isBpo) && (
+                      <button type="button" onClick={() => void aplicarDescontoItem(it, true)} disabled={descItemAplicando} data-testid={`os-item-desconto-aprovar-${i}`} style={{ ...btnSec, minHeight: 38, borderColor: C.amber, color: C.goldD, background: C.amberBg }}>✓ Aplicar com aprovação (você tem alçada)</button>
+                    )}
+                    <span style={{ fontSize: 10, color: C.espressoL, fontStyle: 'italic' }}>Desconto só deste item · entrada em R$ ou % (sobre o valor cheio). Somado ao desconto da OS; acima do teto da empresa, exige aprovação de quem tem alçada.</span>
+                  </div>
                 )}
                 {substItem === it.id && (
                   <div style={{ padding: '2px 0 8px 26px' }}>
@@ -1429,7 +1518,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
             </div>
           )}
           {(() => {
-            const total = itensDiag.filter((it) => it.status_item !== 'recusado').reduce((a, it) => a + Number(it.subtotal ?? it.preco ?? 0), 0)
+            const total = itensDiag.filter((it) => it.status_item !== 'recusado').reduce((a, it) => a + Number(it.valor_liquido ?? it.subtotal ?? it.preco ?? 0), 0)
             return total > 0 ? (
               <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8, paddingTop: 8, borderTop: '1px solid rgba(61,35,20,0.12)', fontSize: 13, fontWeight: 800, color: C.espresso }}>
                 Total: {fmtBRL(total)}

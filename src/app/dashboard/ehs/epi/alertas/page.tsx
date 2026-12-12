@@ -134,7 +134,7 @@ export default function AlertasEpiPage() {
       <div style={{ maxWidth: 1100, margin: '0 auto', padding: '32px 24px' }}>
         <header style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', marginBottom: 24 }}>
           <div>
-            <p style={{ fontSize: 11, fontWeight: 600, letterSpacing: 1.5, textTransform: 'uppercase', opacity: 0.5, margin: 0 }}>EPI</p>
+            <p style={{ fontSize: 12, fontWeight: 600, letterSpacing: 1.5, textTransform: 'uppercase', opacity: 0.5, margin: 0 }}>EPI</p>
             <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 32, fontWeight: 400, margin: '4px 0 6px' }}>Alertas</h1>
             <p style={{ margin: 0, fontSize: 14, color: C.muted }}>{filtradas.length} alerta{filtradas.length === 1 ? '' : 's'} {filtroStatus || 'todos'}</p>
           </div>
@@ -173,7 +173,7 @@ export default function AlertasEpiPage() {
           </div>
         ) : (
           <>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap', fontSize: 11, color: C.muted, marginBottom: 2 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap', fontSize: 12, color: C.muted, marginBottom: 2 }}>
             <span style={{ display: 'inline-flex', alignItems: 'center' }}>Card de alerta <AjudaCampo chave="compliance.epi.alertas.card" rota={ROTA} /></span>
             <span style={{ display: 'inline-flex', alignItems: 'center' }}>Resolver <AjudaCampo chave="compliance.epi.alertas.acao_resolver" rota={ROTA} /></span>
             <span style={{ display: 'inline-flex', alignItems: 'center' }}>Ignorar <AjudaCampo chave="compliance.epi.alertas.acao_ignorar" rota={ROTA} /></span>
@@ -191,18 +191,18 @@ export default function AlertasEpiPage() {
                       </span>
                       {idx === 0 && <AjudaCampo chave="compliance.epi.alertas.conteudo" rota={ROTA} />}
                       {a.severidade && (
-                        <span style={{ fontSize: 10, padding: '2px 7px', borderRadius: 4, background: cor + '22', color: cor, fontWeight: 700, textTransform: 'uppercase' }}>
+                        <span style={{ fontSize: 12, padding: '2px 7px', borderRadius: 4, background: cor + '22', color: cor, fontWeight: 700, textTransform: 'uppercase' }}>
                           {a.severidade}
                         </span>
                       )}
                       {a.status !== 'ativo' && (
-                        <span style={{ fontSize: 10, padding: '2px 7px', borderRadius: 4, background: C.borderLt, color: C.espressoLt, fontWeight: 700, textTransform: 'uppercase' }}>
+                        <span style={{ fontSize: 12, padding: '2px 7px', borderRadius: 4, background: C.borderLt, color: C.espressoLt, fontWeight: 700, textTransform: 'uppercase' }}>
                           {a.status}
                         </span>
                       )}
                     </div>
                     {a.descricao && <p style={{ fontSize: 13, color: C.espressoLt, margin: '6px 0 0', lineHeight: 1.5 }}>{a.descricao}</p>}
-                    <div style={{ fontSize: 11, color: C.muted, marginTop: 6, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                    <div style={{ fontSize: 12, color: C.muted, marginTop: 6, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                       {a.funcionario_nome && a.funcionario_id && (
                         <Link href={`/dashboard/ehs/epi/ficha/${a.funcionario_id}`} style={{ color: C.espressoLt, textDecoration: 'underline' }}>
                           👤 {a.funcionario_nome}
@@ -247,6 +247,6 @@ function fmtDataHora(s: string | null | undefined): string {
 }
 
 const inputStyle: React.CSSProperties = { padding: '9px 12px', background: '#FAF7F2', border: '1px solid #ece3d2', borderRadius: 8, fontSize: 13, color: '#1a1a1a', outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit' }
-const labelMini: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 600, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 5 }
+const labelMini: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 5 }
 const btnSec: React.CSSProperties = { padding: '8px 12px', borderRadius: 8, border: '1px solid #ece3d2', background: '#FFFFFF', color: '#3D2314', fontSize: 12, fontWeight: 600, textDecoration: 'none', cursor: 'pointer' }
 const btnPri: React.CSSProperties = { padding: '8px 12px', borderRadius: 8, border: 'none', background: '#3D2314', color: '#FFFFFF', fontSize: 12, fontWeight: 600, cursor: 'pointer' }

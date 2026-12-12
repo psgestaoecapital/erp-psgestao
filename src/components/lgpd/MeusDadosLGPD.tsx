@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 
 interface EventoUser {
   tabela: string
@@ -80,9 +81,9 @@ export default function MeusDadosLGPD() {
               {data?.titular ?? '— não identificado —'}
             </div>
           </div>
-          <div>
-            <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 1, fontWeight: 700 }}>
-              Período consultado
+          <div data-ajuda="lgpd.meus_dados.periodo">
+            <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 1, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              Período consultado <AjudaCampo chave="lgpd.meus_dados.periodo" />
             </div>
             <select value={diasAtras} onChange={(e) => setDiasAtras(parseInt(e.target.value, 10))} style={{ ...inputStyle, marginTop: 4 }}>
               <option value={30}>Últimos 30 dias</option>

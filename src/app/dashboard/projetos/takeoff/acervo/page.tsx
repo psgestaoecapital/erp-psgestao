@@ -421,7 +421,7 @@ export default function AcervoTakeoffPage() {
                     <AjudaCampo chave="hub.takeoff.acervo.reabrir" />
                     {p.orcamento_id && (
                       <>
-                        <Link href={`/dashboard/orcamentos?id=${p.orcamento_id}`} data-testid="acervo-ver-orcamento" style={acaoLink}>
+                        <Link href={`/dashboard/projetos/orcamentos?id=${p.orcamento_id}`} data-testid="acervo-ver-orcamento" style={acaoLink}>
                           <Receipt size={13} /> Ver orçamento
                         </Link>
                         <AjudaCampo chave="hub.takeoff.acervo.ver_orcamento" />
@@ -478,7 +478,7 @@ export default function AcervoTakeoffPage() {
             <div style={{ fontSize: 16, fontWeight: 700, color: ESP, marginBottom: 8 }}>Excluir a planta &ldquo;{excluirPlanta.nome}&rdquo;?</div>
             <div style={{ fontSize: 13.5, color: ESP60, lineHeight: 1.5, marginBottom: 12 }}>Ela vai para a lixeira e fica auditável (quem, quando e por quê). Planta já confirmada (que virou orçamento) não pode ser excluída.</div>
             <label style={{ display: 'block', marginBottom: 16 }}>
-              <span style={{ display: 'block', fontSize: 11, color: ESP60, fontWeight: 700, marginBottom: 4 }}>Motivo da exclusão * (mín. 3 letras)</span>
+              <span style={{ display: 'block', fontSize: 11, color: ESP60, fontWeight: 700, marginBottom: 4 }}>Motivo da exclusão * (mín. 3 letras)<AjudaCampo chave="hub.takeoff.acervo.excluir_motivo" /></span>
               <textarea autoFocus value={motivoExcluir} onChange={(e) => setMotivoExcluir(e.target.value)} placeholder="Ex.: planta duplicada, enviada por engano…" data-testid="acervo-excluir-motivo" style={{ width: '100%', minHeight: 60, padding: '10px 12px', border: `1px solid ${LINE}`, borderRadius: 8, fontSize: 13, color: ESP, background: '#fff', boxSizing: 'border-box', resize: 'vertical' }} />
             </label>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>

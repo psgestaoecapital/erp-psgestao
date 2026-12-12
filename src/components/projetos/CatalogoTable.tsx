@@ -77,7 +77,7 @@ export function CatalogoTable<T>({
               <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2">
                 {camposCartao.map((col) => (
                   <div key={col.key} className="min-w-0">
-                    <dt className="text-[11px] uppercase tracking-wider text-[#3D2314]/50">{col.label}{col.ajuda && <AjudaCampo chave={col.ajuda} />}</dt>
+                    <dt className="text-[12px] uppercase tracking-wider text-[#3D2314]/50">{col.label}{col.ajuda && <AjudaCampo chave={col.ajuda} />}</dt>
                     <dd className="mt-0.5 break-words">{col.render(row)}</dd>
                   </div>
                 ))}

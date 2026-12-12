@@ -1,8 +1,8 @@
 'use client'
 // LEADS · CRM de entrada da agência (P&M). Funil sobre agency_leads, escopado por company_id (RD-45).
 // Etapas do kanban vêm de funil_etapa (fn_funil_etapas_listar) — configuráveis (add/editar/reordenar/excluir).
-// Cadastro rápido com autocomplete de clientes GE (fn_cliente_buscar) → grava erp_cliente_id (não cliente_id,
-// que tem FK p/ agency_clientes). Kanban (componente genérico QuadroFunil, o mesmo do PS CRM) arrasta card → etapa=chave. Ações Ganhar/Perder/Converter/Agendar.
+// Cadastro rápido com autocomplete de clientes GE (fn_cliente_buscar) -> grava erp_cliente_id (não cliente_id,
+// que tem FK p/ agency_clientes). Kanban (componente genérico QuadroFunil, o mesmo do PS CRM) arrasta card -> etapa=chave. Ações Ganhar/Perder/Converter/Agendar.
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
@@ -15,12 +15,13 @@ import QuadroFunil from '@/components/crm/QuadroFunil'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
-import { ListChecks, Settings, Check, Clock, Timer, Receipt, Trash2, FileText, Pencil, X, ArrowRight, Calendar, CalendarDays, Play, MessageCircle, MapPin } from 'lucide-react'
+import { ListChecks, Settings, Check, Clock, Timer, Receipt, Trash2, FileText, Pencil, X, ArrowRight, Calendar, CalendarDays, Play, MessageCircle, MapPin, Link2 } from 'lucide-react'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { cnpjValido, soDigitosCnpj } from '@/lib/documentos/cnpj'
 import { consultarCNPJ } from '@/lib/cadastros/buscarCNPJ'
 import PessoaForm from '@/components/cadastros/PessoaForm'
 import { TarefasLeadModal, MinhasTarefasModal, IconeTarefa, SELECT_TAREFA, tipoTarefa, quando, atrasada, whatsappHref, type Tarefa } from '@/components/pm/TarefasLead'
+import FormularioPublicoLeadModal from '@/components/pm/FormularioPublicoLeadModal'
 
 // RD-106 (CEO 28/11): paleta do chrome vinda do Padrão de Tela PS no banco (tokens --ps-*, publicados pelo
 // ThemeApplier a partir de fn_ui_padrao_vigente). Fundo branco é o padrão; semáforo (verde/vermelho) é FIXO.
@@ -79,6 +80,42 @@ function tempoCurto(iso: string | null): string {
 function diasDesde(iso: string | null): number { return iso ? (Date.now() - new Date(iso).getTime()) / 86400000 : 0 }
 // Data relevante do lead p/ o filtro de período: entrada/movimento (etapa_desde) ou, se vazia, criação.
 function dataLead(l: { etapa_desde: string | null; criado_em: string }): string { return (l.etapa_desde ?? l.criado_em ?? '').slice(0, 10) }
+
+// req 4313d344 (tela 126) · LEAD SCORING determinístico — SEM IA paga. Pontua de 0 a 100 a chance de o lead
+// avançar, só com o dado do próprio funil: ETAPA (quanto mais fundo, mais pontos), INTERAÇÃO (reunião agendada,
+// contato e valor informados), ORIGEM (intenção) e TEMPO PARADO na etapa (quanto mais parado, mais esfria).
+// A regra inteira fica aqui e é explicada no "?" (pm.leads.score). Pesos de origem com fallback neutro para
+// origens configuradas por empresa (agency_lead_origem) que não estejam na lista built-in.
+const ORIGEM_PESO: Record<string, number> = {
+  indicacao: 12, 'indicação': 12, recomendacao: 12, 'recomendação': 12, cliente: 12,
+  evento: 8, inbound: 8, parceiro: 8,
+  site: 6, formulario: 6, 'formulário': 6, landing: 6,
+  redes_sociais: 4, trafego_pago: 4, 'tráfego_pago': 4, anuncio: 4, 'anúncio': 4,
+  prospeccao: 2, 'prospecção': 2, outbound: 2, lista: 2, lista_fria: 0,
+}
+type LeadScore = { pontos: number; nivel: 'quente' | 'morno' | 'frio'; fatores: string[] }
+function scoreLead(
+  l: { origem: string; etapa: string; etapa_desde: string | null; criado_em: string; reuniao_agendada_em: string | null; valor_estimado: number | null; contato_email: string | null; contato_telefone: string | null },
+  idxEtapa: number, nAbertas: number,
+): LeadScore {
+  const fatores: string[] = []
+  const etapaPts = nAbertas > 0 && idxEtapa >= 0 ? Math.round(((idxEtapa + 1) / nAbertas) * 38) : 0 // 0..38
+  if (etapaPts > 0) fatores.push(`etapa do funil +${etapaPts}`)
+  const reuniaoPts = l.reuniao_agendada_em ? 22 : 0
+  if (reuniaoPts) fatores.push('reunião agendada +22')
+  const valorPts = l.valor_estimado && Number(l.valor_estimado) > 0 ? 10 : 0
+  if (valorPts) fatores.push('valor estimado +10')
+  const contatoPts = (l.contato_email || l.contato_telefone) ? 8 : 0
+  if (contatoPts) fatores.push('contato informado +8')
+  const origemPts = ORIGEM_PESO[l.origem] ?? 3 // neutro p/ origem custom
+  if (origemPts) fatores.push(`origem +${origemPts}`)
+  const diasParado = Math.floor(diasDesde(l.etapa_desde ?? l.criado_em))
+  const paradoPts = -Math.min(25, Math.max(0, diasParado)) // −1/dia na etapa, até −25
+  if (paradoPts < 0) fatores.push(`parado há ${diasParado} dias ${paradoPts}`)
+  const pontos = Math.max(0, Math.min(100, etapaPts + reuniaoPts + valorPts + contatoPts + origemPts + paradoPts))
+  const nivel: LeadScore['nivel'] = pontos >= 70 ? 'quente' : pontos >= 40 ? 'morno' : 'frio'
+  return { pontos, nivel, fatores }
+}
 type FormLead = {
   empresa: string; nome: string; contato_email: string; contato_telefone: string
   canal_contato: string; origem: string; valor_estimado: string; erp_cliente_id: string | null
@@ -93,7 +130,7 @@ type PropRef = { id: string; titulo: string; status: string; valor_total: number
 // #57/#59 · no lead o contrato é só comunicação: mostra a situação que está no contrato da Gestão Empresarial.
 const SITUACAO_CONTRATO: Record<string, string> = { solicitado: 'solicitado', em_elaboracao: 'em elaboração', aguardando_info: 'aguardando informação', em_revisao: 'em revisão', aguardando_aprovacao: 'aguardando aprovação', ativo: 'ativo' }
 function situacaoContrato(st: string | null | undefined) { return SITUACAO_CONTRATO[st ?? ''] ?? (st ?? '—') }
-// #59 PDOIS · contrato de fee por cliente (erp_contratos.cliente_id = lead.erp_cliente_id) → "Ver contrato".
+// #59 PDOIS · contrato de fee por cliente (erp_contratos.cliente_id = lead.erp_cliente_id) -> "Ver contrato".
 type ContratoRef = { id: string; numero: string | null; status: string | null }
 type PropCascata = { id: string; titulo: string; status: string; valor_total: number | null; criterio: string }
 
@@ -124,7 +161,7 @@ export default function LeadsPage() {
   const [solicitarCli, setSolicitarCli] = useState<{ cliId: string | null } | null>(null)
   const [reuniaoLead, setReuniaoLead] = useState<Lead | null>(null) // modal de agendamento de reunião
   const [cadCliente, setCadCliente] = useState(false) // CEO 18/11: "cadastrar cliente" abre o cadastro COMPLETO do GE (PessoaForm)
-  const [detalheLead, setDetalheLead] = useState<Lead | null>(null) // detalhe da reunião (clique no 📅)
+  const [detalheLead, setDetalheLead] = useState<Lead | null>(null) // detalhe da reunião (clique no (calendário))
   const [reunioesMap, setReunioesMap] = useState<Record<string, { data: string; hora: string | null; link: string | null; local: string | null }>>({})
   // #97/#98 Pdois · tarefas do lead (no lugar do registro de reunião) + "Minhas tarefas"
   const [tarefas, setTarefas] = useState<Tarefa[]>([])
@@ -139,10 +176,14 @@ export default function LeadsPage() {
   // RD-106: exclusão por MODAL com motivo (nada de window.prompt).
   const [excluirAlvo, setExcluirAlvo] = useState<Lead | null>(null)
   const [motivoExcl, setMotivoExcl] = useState('')
+  const [ganharAlvo, setGanharAlvo] = useState<Lead | null>(null) // RD-106: confirmação no modal do kit (sem confirm() nativo)
+  const [perderAlvo, setPerderAlvo] = useState<Lead | null>(null) // RD-106: motivo da perda no modal do kit (sem prompt() nativo)
+  const [motivoPerda, setMotivoPerda] = useState('')
   const [cfgOpen, setCfgOpen] = useState(false)
   const [origemCfgOpen, setOrigemCfgOpen] = useState(false)
+  const [formPublicoOpen, setFormPublicoOpen] = useState(false)
   const [origens, setOrigens] = useState<Origem[]>([])
-  // PM-1 · semáforo unificado (fn_crm_leads_tempo): lead_id → 'verde'|'amarelo'|'vermelho'
+  // PM-1 · semáforo unificado (fn_crm_leads_tempo): lead_id -> 'verde'|'amarelo'|'vermelho'
   const [semaforoMap, setSemaforoMap] = useState<Record<string, string>>({})
   // PM-2 · propostas fortes por lead (chip) + seletor quando há várias / match fraco por título
   const [propMap, setPropMap] = useState<Record<string, PropRef[]>>({})
@@ -168,7 +209,7 @@ export default function LeadsPage() {
     const { data } = await supabase.from('agency_leads').select('*').eq('company_id', empresa).is('deleted_at', null).order('criado_em', { ascending: false })
     const rows = (data ?? []) as Lead[]
     setLeads(rows)
-    // PM-2 · propostas da empresa → mapa por lead (critérios fortes: lead_id ou erp_cliente_id) p/ o chip
+    // PM-2 · propostas da empresa -> mapa por lead (critérios fortes: lead_id ou erp_cliente_id) p/ o chip
     const { data: props } = await supabase.from('agency_propostas')
       .select('id, titulo, status, valor_total, lead_id, erp_cliente_id')
       .eq('company_id', empresa).is('deleted_at', null)
@@ -200,7 +241,7 @@ export default function LeadsPage() {
     for (const s of (sems ?? []) as { lead_id: string; semaforo: string }[]) sm[s.lead_id] = s.semaforo
     setSemaforoMap(sm)
     // PM-QW #14 · nomes via RPC do tenant (RD-26): from('users') direto vem VAZIO p/ não-admin (RLS)
-    // → o nome do responsável nunca aparecia. fn_usuarios_da_empresa é SECURITY DEFINER e resolve.
+    // -> o nome do responsável nunca aparecia. fn_usuarios_da_empresa é SECURITY DEFINER e resolve.
     const { data: us } = await supabase.rpc('fn_usuarios_da_empresa', { p_company_id: empresa })
     const m: Record<string, string> = {}
     // #56: nome de exibição = full_name; fallback = e-mail INTEIRO (nunca a parte antes do "@").
@@ -208,7 +249,7 @@ export default function LeadsPage() {
       m[u.id] = nomeUsuario(u)
     }
     setRespMap(m)
-    // reuniões vinculadas (erp_agendamento comercial · dados.lead_id) → mapa por lead (a mais recente)
+    // reuniões vinculadas (erp_agendamento comercial · dados.lead_id) -> mapa por lead (a mais recente)
     const { data: ags } = await supabase.from('erp_agendamento')
       .select('data, hora_inicio, link_reuniao, local, dados')
       .eq('company_id', empresa).eq('origem_modulo', 'comercial')
@@ -219,7 +260,7 @@ export default function LeadsPage() {
       if (lid && !rm[lid]) rm[lid] = { data: a.data, hora: a.hora_inicio, link: a.link_reuniao, local: a.local }
     }
     setReunioesMap(rm)
-    // #97/#98 · tarefas da empresa (RLS por empresa) → por lead e "Minhas tarefas".
+    // #97/#98 · tarefas da empresa (RLS por empresa) -> por lead e "Minhas tarefas".
     // A fazer vem INTEIRO; o histórico (feita/cancelada) só as 500 mais recentes. Numa consulta só, o teto de 1000
     // linhas da API cortava as tarefas a fazer de datas futuras quando o histórico crescia ("Minhas tarefas" sumia
     // com a tarefa nova — causa da @pos-migration vermelha, run 306).
@@ -252,6 +293,13 @@ export default function LeadsPage() {
 
   const etapaCfg = useCallback((chave: string) => etapas.find((e) => e.chave === chave) ?? { id: chave, chave, rotulo: chave, ordem: 999, cor: OFFWHITE, tipo_etapa: 'normal', ativo: true }, [etapas])
   const fechadas = useMemo(() => new Set(etapas.filter((e) => e.tipo_etapa !== 'normal').map((e) => e.chave)), [etapas])
+  // req 4313d344 · lead scoring: ordem das etapas ABERTAS do funil (chave -> posição), base do peso de etapa.
+  const etapasAbertasOrdem = useMemo(() => {
+    const abertas = etapas.filter((e) => e.tipo_etapa === 'normal' && e.ativo).sort((a, b) => a.ordem - b.ordem)
+    const idx: Record<string, number> = {}
+    abertas.forEach((e, i) => { idx[e.chave] = i })
+    return { idx, total: abertas.length }
+  }, [etapas])
   const ganhoChaves = useMemo(() => new Set(etapas.filter((e) => e.tipo_etapa === 'ganho').map((e) => e.chave)), [etapas])
   const perdaChave = useMemo(() => etapas.find((e) => e.tipo_etapa === 'perda')?.chave ?? 'perdido', [etapas])
 
@@ -337,7 +385,7 @@ export default function LeadsPage() {
         pCpfCnpj = dig
         extra.email = emailFb || r.dados.email
         extra.telefone = telFb || r.dados.telefone
-        // endereço do cadastro (BrasilAPI) → cliente completo
+        // endereço do cadastro (BrasilAPI) -> cliente completo
         extra.logradouro = r.dados.logradouro; extra.numero = r.dados.numero; extra.bairro = r.dados.bairro
         extra.cidade = r.dados.cidade; extra.uf = r.dados.uf; extra.cep = r.dados.cep
       } else {
@@ -376,24 +424,32 @@ export default function LeadsPage() {
     setLeads((arr) => arr.map((x) => (x.id === l.id ? { ...x, etapa } : x)))   // otimista
     setToast(`Movido para ${etapaCfg(etapa).rotulo}.`)
   }
-  async function ganhar(l: Lead) {
-    if (!confirm(`Marcar "${l.nome}" como GANHO?\nCria o cliente na agência e usa a proposta já feita no lead (ou GERA uma, se não houver).`)) return
+  function ganhar(l: Lead) { setGanharAlvo(l) } // abre o modal de confirmação (kit)
+  async function confirmarGanhar() {
+    const l = ganharAlvo
+    if (!l) return
     setBusy(true)
     const { data, error } = await supabase.rpc('fn_agency_lead_ganhar', { p_lead_id: l.id })
     setBusy(false)
     const j = data as { ok?: boolean; erro?: string } | null
     if (error || !j?.ok) { setToast(erroAmigavel(error, 'Não foi possível concluir a ação. Tente de novo.')); return }
-    setToast('GANHOU → proposta pronta.'); void carregar()
+    setGanharAlvo(null)
+    setToast('GANHOU · proposta pronta.'); void carregar()
     setTimeout(() => router.push('/dashboard/pm/propostas'), 700)
   }
-  async function perder(l: Lead) {
-    const motivo = prompt('Motivo da perda (obrigatório):', '')
-    if (motivo === null) return
-    if (!motivo.trim()) { setToast('Informe o motivo da perda.'); return }
-    await supabase.from('agency_leads').update({ etapa: perdaChave, motivo_perda: motivo.trim(), atualizado_em: new Date().toISOString() }).eq('id', l.id)
+  function perder(l: Lead) { setMotivoPerda(''); setPerderAlvo(l) } // abre o modal com o motivo (kit)
+  async function confirmarPerder() {
+    const l = perderAlvo
+    if (!l) return
+    if (!motivoPerda.trim()) { setToast('Informe o motivo da perda.'); return }
+    setBusy(true)
+    const { error } = await supabase.from('agency_leads').update({ etapa: perdaChave, motivo_perda: motivoPerda.trim(), atualizado_em: new Date().toISOString() }).eq('id', l.id)
+    setBusy(false)
+    if (error) { setToast(erroAmigavel(error, 'Não foi possível marcar como perdido. Tente de novo.')); return }
+    setPerderAlvo(null); setMotivoPerda('')
     setToast('Marcado como PERDIDO.'); void carregar()
   }
-  // Converter: liga/cria um cadastro GE (erp_clientes) → erp_cliente_id (não cliente_id/FK agency) e vai às Propostas.
+  // Converter: liga/cria um cadastro GE (erp_clientes) -> erp_cliente_id (não cliente_id/FK agency) e vai às Propostas.
   async function converter(l: Lead) {
     if (!empresa) return
     setBusy(true)
@@ -407,13 +463,13 @@ export default function LeadsPage() {
         cid = novoCid
         if (cid) await supabase.from('agency_leads').update({ erp_cliente_id: cid, atualizado_em: new Date().toISOString() }).eq('id', l.id)
       }
-      setToast('Cliente ligado ao lead → Propostas.'); void carregar()
+      setToast('Cliente ligado ao lead · Propostas.'); void carregar()
       setTimeout(() => router.push('/dashboard/pm/propostas'), 700)
     } finally { setBusy(false) }
   }
 
-  // PM-2 · Proposta: resolve o destino no SERVIDOR por cascata (lead_id → erp_cliente_id → título).
-  //  1 forte → abre direto · várias → seletor · só título → lista com aviso · nenhuma → cria pré-preenchida.
+  // PM-2 · Proposta: resolve o destino no SERVIDOR por cascata (lead_id -> erp_cliente_id -> título).
+  //  1 forte -> abre direto · várias -> seletor · só título -> lista com aviso · nenhuma -> cria pré-preenchida.
   function abrirProposta(id: string) { router.push(`/dashboard/pm/propostas?proposta=${id}&from=leads`) }
   // #59 PDOIS · abre a aba "Solicitações & Fee" já no contrato (ContratosFeePanel aceita ?c=<id>).
   function verContrato(id: string) { router.push(`/dashboard/contratos?tab=fee&c=${id}`) }
@@ -437,10 +493,10 @@ export default function LeadsPage() {
       const lista = (r?.ok && r.propostas) ? r.propostas : []
       const fortes = lista.filter((p) => p.criterio === '1_lead' || p.criterio === '2_cliente')
       const fracas = lista.filter((p) => p.criterio === '3_titulo')
-      if (fortes.length === 1) { abrirProposta(fortes[0].id); return }             // 1 forte → abre direto
-      if (fortes.length > 1) { setSeletor({ lead: l, propostas: fortes, fraco: false }); return }  // várias → seletor
-      if (fracas.length > 0) { setSeletor({ lead: l, propostas: fracas, fraco: true }); return }    // só título → aviso
-      await criarPropostaDoLead(l)                                                  // nenhuma → cria pré-preenchida
+      if (fortes.length === 1) { abrirProposta(fortes[0].id); return }             // 1 forte -> abre direto
+      if (fortes.length > 1) { setSeletor({ lead: l, propostas: fortes, fraco: false }); return }  // várias -> seletor
+      if (fracas.length > 0) { setSeletor({ lead: l, propostas: fracas, fraco: true }); return }    // só título -> aviso
+      await criarPropostaDoLead(l)                                                  // nenhuma -> cria pré-preenchida
     } finally { setBusy(false) }
   }
 
@@ -488,6 +544,7 @@ export default function LeadsPage() {
             </button>
             <button onClick={() => setCfgOpen(true)} style={btnGhost} data-testid="funil-config" title="Configurar etapas do funil"><Settings size={15} aria-hidden /> Configurar funil</button>
             <button onClick={() => setOrigemCfgOpen(true)} style={btnGhost} data-testid="origem-config" title="Configurar origens do lead"><Settings size={15} aria-hidden /> Origens</button>
+            <button onClick={() => setFormPublicoOpen(true)} style={btnGhost} data-testid="form-publico-abrir" title="Link público para captar leads sem login"><Link2 size={15} aria-hidden /> Formulário público</button>
             <button onClick={() => { setForm(FORM0); setCliTermo(''); setCliSug([]); setNovo(true) }} style={btnPri} data-testid="lead-novo">+ Novo lead</button>
           </div>
         </header>
@@ -574,11 +631,26 @@ export default function LeadsPage() {
               const dEtapa = Math.floor(diasDesde(l.etapa_desde))
               const sem = fim ? 'verde' : (semaforoMap[l.id] ?? 'verde')
               const corEtapa = sem === 'vermelho' ? RED : sem === 'amarelo' ? DOURADO : TEXTM
+              // req 4313d344 · lead scoring determinístico (só no lead ABERTO; lead ganho/perdido não pontua).
+              const score = fim ? null : scoreLead(l, etapasAbertasOrdem.idx[l.etapa] ?? -1, etapasAbertasOrdem.total)
+              const scoreCor = score?.nivel === 'quente' ? GREEN : score?.nivel === 'morno' ? DOURADO : TEXTM
+              const scoreBg = score?.nivel === 'quente' ? GREEN_TINT
+                : score?.nivel === 'morno' ? 'color-mix(in srgb, var(--ps-destaque) 16%, var(--ps-superficie))'
+                : 'color-mix(in srgb, var(--ps-texto-suave) 12%, var(--ps-superficie))'
               return (
                 <>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                             <strong style={{ fontSize: 'var(--ps-fs-sm, 14px)' }}>{l.empresa || l.nome}</strong>
                             {(l.erp_cliente_id || l.cliente_id) && <span title="Cliente cadastrado na GE" style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: GREEN, background: GREEN_TINT, borderRadius: 999, padding: '1px 6px' }}><Check size={11} aria-hidden /> cliente</span>}
+                            {score && (
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                                <span data-testid="lead-score" title={`Chance de avançar: ${score.pontos}/100 (${score.nivel}). ${score.fatores.join(' · ')}`}
+                                  style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: scoreCor, background: scoreBg, borderRadius: 999, padding: '1px 7px' }}>
+                                  {score.pontos} · {score.nivel}
+                                </span>
+                                <AjudaCampo chave="pm.leads.score" />
+                              </span>
+                            )}
                           </div>
                           {l.empresa && l.nome && l.nome !== l.empresa && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>{l.nome}</div>}
                           <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 3 }}>
@@ -589,7 +661,7 @@ export default function LeadsPage() {
                           {l.criado_por && l.criado_por !== l.responsavel_id && respMap[l.criado_por] && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>criado por: {respMap[l.criado_por]}</div>}
                           <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 3, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }} title={new Date(l.criado_em).toLocaleString('pt-BR')}><Clock size={11} aria-hidden /> criado há {tempoCurto(l.criado_em)}</span>
-                            {!fim && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: corEtapa, fontWeight: sem === 'verde' ? 400 : 700 }} title={sem === 'vermelho' ? 'Lead parado além do limite (config. em Configurações → Alertas)' : sem === 'amarelo' ? 'Atenção: tempo elevado nesta etapa' : undefined}><Timer size={11} aria-hidden /> {dEtapa} {dEtapa === 1 ? 'dia' : 'dias'} nesta etapa</span>}
+                            {!fim && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: corEtapa, fontWeight: sem === 'verde' ? 400 : 700 }} title={sem === 'vermelho' ? 'Lead parado além do limite (config. em Configurações · Alertas)' : sem === 'amarelo' ? 'Atenção: tempo elevado nesta etapa' : undefined}><Timer size={11} aria-hidden /> {dEtapa} {dEtapa === 1 ? 'dia' : 'dias'} nesta etapa</span>}
                           </div>
                           {l.reuniao_agendada_em && (
                             <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: DOURADO, marginTop: 2, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -810,7 +882,7 @@ export default function LeadsPage() {
       {solicitarCli && empresa && (
         <SolicitarContratoModal companyId={empresa} clienteId={solicitarCli.cliId}
           onClose={() => setSolicitarCli(null)}
-          onSolicitado={(r) => { setSolicitarCli(null); setToast(`Contrato solicitado${r.numero ? ` (nº ${r.numero})` : ''}. Veja em Contratos → Solicitações & Fee.`); void carregar() /* #59 · recarrega p/ o botão virar "Ver contrato" */ }} />
+          onSolicitado={(r) => { setSolicitarCli(null); setToast(`Contrato solicitado${r.numero ? ` (nº ${r.numero})` : ''}. Veja em Contratos · Solicitações & Fee.`); void carregar() /* #59 · recarrega p/ o botão virar "Ver contrato" */ }} />
       )}
 
       {cadCliente && empresa && (
@@ -858,6 +930,49 @@ export default function LeadsPage() {
           <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>Fica registrado na auditoria (quem, quando e por quê).</span>
         </label>
       </Modal>
+
+      <Modal
+        open={!!ganharAlvo}
+        onClose={() => setGanharAlvo(null)}
+        title={`Marcar "${ganharAlvo?.empresa || ganharAlvo?.nome || ''}" como GANHO?`}
+        subtitle="Cria o cliente na agência e usa a proposta já feita no lead (ou gera uma, se não houver)."
+        footer={<>
+          <button disabled={busy} onClick={() => setGanharAlvo(null)} style={btnGhost}>Cancelar</button>
+          <button disabled={busy} onClick={() => void confirmarGanhar()} style={{ ...btnPri, background: GREEN }} data-testid="lead-ganhar-confirmar">Marcar como ganho</button>
+        </>}
+      >
+        <p style={{ margin: 0, fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM }}>
+          Ao confirmar, o lead entra como cliente da agência e você segue para as Propostas.
+        </p>
+      </Modal>
+
+      <Modal
+        open={!!perderAlvo}
+        onClose={() => { setPerderAlvo(null); setMotivoPerda('') }}
+        title={`Marcar "${perderAlvo?.empresa || perderAlvo?.nome || ''}" como PERDIDO?`}
+        subtitle="O lead sai do funil ativo e o motivo fica registrado."
+        footer={<>
+          <button disabled={busy} onClick={() => { setPerderAlvo(null); setMotivoPerda('') }} style={btnGhost}>Cancelar</button>
+          <button disabled={busy || !motivoPerda.trim()} onClick={() => void confirmarPerder()} style={{ ...btnPri, background: RED }} data-testid="lead-perder-confirmar">Marcar como perdido</button>
+        </>}
+      >
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 600 }}>
+            Motivo da perda (obrigatório)<AjudaCampo chave="pm.leads.motivo_perda" />
+          </span>
+          <textarea
+            value={motivoPerda}
+            onChange={(e) => setMotivoPerda(e.target.value)}
+            rows={3}
+            autoFocus
+            placeholder="Ex.: preço acima do orçamento, escolheu outra agência, projeto adiado…"
+            style={{ ...inp, resize: 'vertical', minHeight: 72 }}
+            data-testid="lead-perder-motivo"
+          />
+        </label>
+      </Modal>
+      <FormularioPublicoLeadModal open={formPublicoOpen} onClose={() => setFormPublicoOpen(false)} companyId={empresa} />
+
       {toast && <div style={toastStyle}>{toast}</div>}
     </div>
   )
@@ -874,6 +989,7 @@ function ConfigFunil({ empresa, etapas, leads, onClose, onChange, setToast }: {
   const [novoTipo, setNovoTipo] = useState('normal')
   const [busy, setBusy] = useState(false)
   const [drag, setDrag] = useState<string | null>(null)
+  const [excluirAlvo, setExcluirAlvo] = useState<Etapa | null>(null)
   useEffect(() => { setRows(etapas) }, [etapas])
 
   const contagem = useCallback((chave: string) => leads.filter((l) => l.etapa === chave).length, [leads])
@@ -901,10 +1017,15 @@ function ConfigFunil({ empresa, etapas, leads, onClose, onChange, setToast }: {
     setNovoRot(''); setNovoCor('#F0E9DE'); setNovoTipo('normal')
     setToast('Etapa ADICIONADA.'); await onChange()
   }
-  async function excluir(e: Etapa) {
+  // RD-106: abre o modal de confirmação (sem window.confirm); a exclusão real é confirmarExcluir().
+  function excluir(e: Etapa) {
     const n = contagem(e.chave)
     if (n > 0) { setToast(`Mova os ${n} lead(s) antes de excluir "${e.rotulo}".`); return }
-    if (!confirm(`Excluir a etapa "${e.rotulo}"?`)) return
+    if (!busy) setExcluirAlvo(e)
+  }
+  async function confirmarExcluir() {
+    const e = excluirAlvo
+    if (!e || busy) return
     setBusy(true)
     const { data, error } = await supabase.rpc('fn_funil_etapa_excluir', { p_id: e.id })
     setBusy(false)
@@ -914,9 +1035,10 @@ function ConfigFunil({ empresa, etapas, leads, onClose, onChange, setToast }: {
       else setToast(erroAmigavel(error, 'Não foi possível concluir a ação. Tente de novo.'))
       return
     }
+    setExcluirAlvo(null)
     setToast('Etapa EXCLUÍDA.'); await onChange()
   }
-  // reordenar por arrasto → reescreve ordem (índice*10) e persiste as que mudaram
+  // reordenar por arrasto -> reescreve ordem (índice*10) e persiste as que mudaram
   async function soltarSobre(alvo: Etapa) {
     if (!drag || drag === alvo.id) { setDrag(null); return }
     const arr = rows.slice()
@@ -942,9 +1064,10 @@ function ConfigFunil({ empresa, etapas, leads, onClose, onChange, setToast }: {
 
   return (
     <div style={overlay} onClick={onClose}>
-      <div style={{ ...modal, maxWidth: 640 }} onClick={(e) => e.stopPropagation()}>
+      {/* RD-95: um "?" no título cobre os campos do editor (cor, rótulo, tipo da etapa); data-ajuda marca o grupo para a régua. */}
+      <div data-ajuda="pm.leads.config_etapas" style={{ ...modal, maxWidth: 640 }} onClick={(e) => e.stopPropagation()}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-          <h2 style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, margin: 0 }}>Configurar funil</h2>
+          <h2 style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, margin: 0, display: 'inline-flex', alignItems: 'center', gap: 4 }}>Configurar funil<AjudaCampo chave="pm.leads.config_etapas" /></h2>
           <button onClick={onClose} style={btnSec}>Fechar</button>
         </div>
         <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, margin: '0 0 12px' }}>Arraste para reordenar. Etapas “Ganho”/“Perda” fecham o lead. Não dá para excluir etapa com leads.</p>
@@ -980,6 +1103,21 @@ function ConfigFunil({ empresa, etapas, leads, onClose, onChange, setToast }: {
           <button disabled={busy} onClick={() => void adicionar()} style={{ ...btnPri, minHeight: 34, padding: '6px 12px' }}>+ Add</button>
         </div>
       </div>
+
+      <Modal
+        open={!!excluirAlvo}
+        onClose={() => setExcluirAlvo(null)}
+        title={`Excluir a etapa "${excluirAlvo?.rotulo ?? ''}"?`}
+        subtitle="A etapa sai do funil. Só é possível quando nenhum lead está nela."
+        footer={<>
+          <button disabled={busy} onClick={() => setExcluirAlvo(null)} style={btnGhost}>Cancelar</button>
+          <button disabled={busy} onClick={() => void confirmarExcluir()} style={{ ...btnPri, background: RED }} data-testid="etapa-excluir-confirmar">Excluir etapa</button>
+        </>}
+      >
+        <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, margin: 0, lineHeight: 1.5 }}>
+          Tem certeza que quer excluir esta etapa do funil? Ela deixa de aparecer no Kanban.
+        </p>
+      </Modal>
     </div>
   )
 }
@@ -993,6 +1131,7 @@ function ConfigOrigens({ empresa, origens, leads, onClose, onChange, setToast }:
   const [rows, setRows] = useState<Origem[]>(origens)
   const [novo, setNovo] = useState('')
   const [busy, setBusy] = useState(false)
+  const [excluirAlvo, setExcluirAlvo] = useState<Origem | null>(null)
 
   const recarregar = useCallback(async () => {
     const { data } = await supabase.from('agency_lead_origem').select('id, chave, nome, ordem, ativo')
@@ -1027,10 +1166,15 @@ function ConfigOrigens({ empresa, origens, leads, onClose, onChange, setToast }:
     if (error || !j?.ok) { setToast(erroAmigavel(error, 'Não foi possível concluir a ação. Tente de novo.')); return }
     setNovo(''); setToast('Origem ADICIONADA.'); await recarregar(); await onChange()
   }
-  async function excluir(o: Origem) {
+  // RD-106: abre o modal de confirmação (sem window.confirm); a exclusão real é confirmarExcluir().
+  function excluir(o: Origem) {
     const n = contagem(o.chave)
     if (n > 0) { setToast(`${n} lead(s) usam "${o.nome}". Desative em vez de excluir.`); return }
-    if (!confirm(`Excluir a origem "${o.nome}"?`)) return
+    if (!busy) setExcluirAlvo(o)
+  }
+  async function confirmarExcluir() {
+    const o = excluirAlvo
+    if (!o || busy) return
     setBusy(true)
     const { data, error } = await supabase.rpc('fn_agency_origem_excluir', { p_id: o.id })
     setBusy(false)
@@ -1040,14 +1184,16 @@ function ConfigOrigens({ empresa, origens, leads, onClose, onChange, setToast }:
       else setToast(erroAmigavel(error, 'Não foi possível concluir a ação. Tente de novo.'))
       return
     }
+    setExcluirAlvo(null)
     setToast('Origem EXCLUÍDA.'); await recarregar(); await onChange()
   }
 
   return (
     <div style={overlay} onClick={onClose}>
-      <div style={{ ...modal, maxWidth: 560 }} onClick={(e) => e.stopPropagation()}>
+      {/* RD-95: um "?" no título cobre os campos do editor (nome da origem); data-ajuda marca o grupo para a régua. */}
+      <div data-ajuda="pm.leads.config_origens" style={{ ...modal, maxWidth: 560 }} onClick={(e) => e.stopPropagation()}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-          <h2 style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, margin: 0 }}>Origens do lead</h2>
+          <h2 style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, margin: 0, display: 'inline-flex', alignItems: 'center', gap: 4 }}>Origens do lead<AjudaCampo chave="pm.leads.config_origens" /></h2>
           <button onClick={onClose} style={btnSec}>Fechar</button>
         </div>
         <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, margin: '0 0 12px' }}>De onde os leads chegam. Desative uma origem para escondê-la sem apagar histórico. Origem em uso não pode ser excluída.</p>
@@ -1073,11 +1219,26 @@ function ConfigOrigens({ empresa, origens, leads, onClose, onChange, setToast }:
           <button disabled={busy} onClick={() => void adicionar()} style={{ ...btnPri, minHeight: 34, padding: '6px 12px' }}>+ Add</button>
         </div>
       </div>
+
+      <Modal
+        open={!!excluirAlvo}
+        onClose={() => setExcluirAlvo(null)}
+        title={`Excluir a origem "${excluirAlvo?.nome ?? ''}"?`}
+        subtitle="Só é possível quando nenhum lead usa esta origem."
+        footer={<>
+          <button disabled={busy} onClick={() => setExcluirAlvo(null)} style={btnGhost}>Cancelar</button>
+          <button disabled={busy} onClick={() => void confirmarExcluir()} style={{ ...btnPri, background: RED }} data-testid="origem-excluir-confirmar">Excluir origem</button>
+        </>}
+      >
+        <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, margin: 0, lineHeight: 1.5 }}>
+          Para manter o histórico, você pode <b>desativar</b> a origem em vez de excluí-la.
+        </p>
+      </Modal>
     </div>
   )
 }
 
-// ── Detalhe da reunião (clique no 📅 do card): hora/local + ▶ Entrar + Ver na Agenda + Reagendar ──
+// ── Detalhe da reunião (clique no (calendário) do card): hora/local + > Entrar + Ver na Agenda + Reagendar ──
 function ReuniaoDetalheModal({ lead, info, onClose, onVerAgenda, onReagendar }: {
   lead: Lead; info: { data: string; hora: string | null; link: string | null; local: string | null } | null
   onClose: () => void; onVerAgenda: (data: string) => void; onReagendar: () => void
@@ -1137,7 +1298,7 @@ function ReuniaoModal({ lead, empresa, uid, reuniaoChave, onClose, onSaved, setT
     await supabase.from('agency_leads').update({
       reuniao_agendada_em: iso, etapa: reuniaoChave ? reuniaoChave : lead.etapa, atualizado_em: new Date().toISOString(),
     }).eq('id', lead.id)
-    // cria o evento na Agenda (comercial) com local + link (via dados → colunas)
+    // cria o evento na Agenda (comercial) com local + link (via dados -> colunas)
     const { error } = await supabase.rpc('fn_agendamento_criar', {
       p_company_id: empresa, p_origem: 'comercial', p_titulo: titulo.trim() || `Reunião · ${nomeLead}`,
       p_cliente_id: lead.erp_cliente_id ?? null, p_cliente_nome: lead.empresa || lead.nome || null,
@@ -1158,17 +1319,17 @@ function ReuniaoModal({ lead, empresa, uid, reuniaoChave, onClose, onSaved, setT
           <h2 style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, margin: 0 }}><Calendar size={18} aria-hidden /> Agendar reunião</h2>
           <button onClick={onClose} style={btnSec}>Fechar</button>
         </div>
-        <label style={lbl}>Título<input style={inp} value={titulo} onChange={(e) => setTitulo(e.target.value)} /></label>
+        <label style={lbl}>Título<AjudaCampo chave="pm.agenda.evento_titulo" /><input style={inp} value={titulo} onChange={(e) => setTitulo(e.target.value)} /></label>
         <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr 1fr', gap: 10 }}>
-          <label style={lbl}>Data<input type="date" style={inp} value={data} onChange={(e) => setData(e.target.value)} /></label>
-          <label style={lbl}>Início<input type="time" style={inp} value={hIni} onChange={(e) => setHIni(e.target.value)} /></label>
-          <label style={lbl}>Fim<input type="time" style={inp} value={hFim} onChange={(e) => setHFim(e.target.value)} /></label>
+          <label style={lbl}>Data<AjudaCampo chave="pm.agenda.evento_data" /><input type="date" style={inp} value={data} onChange={(e) => setData(e.target.value)} /></label>
+          <label style={lbl}>Início<AjudaCampo chave="pm.agenda.evento_inicio" /><input type="time" style={inp} value={hIni} onChange={(e) => setHIni(e.target.value)} /></label>
+          <label style={lbl}>Fim<AjudaCampo chave="pm.agenda.evento_fim" /><input type="time" style={inp} value={hFim} onChange={(e) => setHFim(e.target.value)} /></label>
         </div>
-        <label style={lbl}>Local (endereço, sala ou &quot;Online&quot;)<input style={inp} value={local} onChange={(e) => setLocal(e.target.value)} placeholder="Online / Sala 2 / Rua X" /></label>
-        <label style={lbl}>Link da reunião (Meet/Zoom/Teams — opcional)
+        <label style={lbl}>Local (endereço, sala ou &quot;Online&quot;)<AjudaCampo chave="pm.agenda.evento_local" /><input style={inp} value={local} onChange={(e) => setLocal(e.target.value)} placeholder="Online / Sala 2 / Rua X" /></label>
+        <label style={lbl}>Link da reunião (Meet/Zoom/Teams — opcional)<AjudaCampo chave="pm.agenda.evento_link" />
           <input style={{ ...inp, borderColor: linkOk ? BORDA : RED }} value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://meet.google.com/..." />
         </label>
-        <label style={lbl}>Observação<input style={inp} value={obs} onChange={(e) => setObs(e.target.value)} /></label>
+        <label style={lbl}>Observação<AjudaCampo chave="pm.agenda.evento_obs" /><input style={inp} value={obs} onChange={(e) => setObs(e.target.value)} /></label>
         {erro && <div style={{ background: RED_TINT, color: RED, padding: '7px 10px', borderRadius: 6, fontSize: 'var(--ps-fs-xs, 12px)', marginTop: 8 }}>{erro}</div>}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
           <button onClick={onClose} style={btnGhost}>Cancelar</button>
@@ -1210,20 +1371,20 @@ function EditarLeadModal({ lead, empresa, origens, onClose, onSaved }: {
           <h2 style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, margin: 0 }}>Editar lead</h2>
           <button onClick={onClose} style={btnSec}>Fechar</button>
         </div>
-        <label style={lbl}>Empresa<input style={inp} value={f.empresa} onChange={(e) => setF({ ...f, empresa: e.target.value })} /></label>
-        <label style={lbl}>Contato (nome)<input style={inp} value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></label>
+        <label style={lbl}>Empresa<AjudaCampo chave="pm.leads.novo_empresa" /><input style={inp} value={f.empresa} onChange={(e) => setF({ ...f, empresa: e.target.value })} /></label>
+        <label style={lbl}>Contato (nome)<AjudaCampo chave="pm.leads.novo_contato_nome" /><input style={inp} value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></label>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-          <label style={lbl}>Email<input style={inp} value={f.contato_email} onChange={(e) => setF({ ...f, contato_email: e.target.value })} /></label>
-          <label style={lbl}>Telefone<input style={inp} value={f.contato_telefone} onChange={(e) => setF({ ...f, contato_telefone: e.target.value })} /></label>
+          <label style={lbl}>Email<AjudaCampo chave="pm.leads.novo_contato_email" /><input style={inp} value={f.contato_email} onChange={(e) => setF({ ...f, contato_email: e.target.value })} /></label>
+          <label style={lbl}>Telefone<AjudaCampo chave="pm.leads.novo_contato_telefone" /><input style={inp} value={f.contato_telefone} onChange={(e) => setF({ ...f, contato_telefone: e.target.value })} /></label>
         </div>
-        <label style={lbl}>Origem do Lead
+        <label style={lbl}>Origem do Lead<AjudaCampo chave="pm.leads.novo_origem" />
           <select style={inp} value={f.origem} onChange={(e) => setF({ ...f, origem: e.target.value })}>
             {!origens.some((o) => o.chave === f.origem) && f.origem && <option value={f.origem}>{f.origem}</option>}
             {origens.map((o) => <option key={o.chave} value={o.chave}>{o.nome}</option>)}
           </select>
         </label>
-        <label style={lbl}>Valor Total Estimado do Contrato (R$)<CampoMoeda style={inp} value={f.valor_estimado} onChange={(v) => setF({ ...f, valor_estimado: v })} placeholder="R$ 0,00" /></label>
-        <label style={lbl}>Observações<input style={inp} value={f.observacoes} onChange={(e) => setF({ ...f, observacoes: e.target.value })} /></label>
+        <label style={lbl}>Valor Total Estimado do Contrato (R$)<AjudaCampo chave="pm.leads.novo_valor_estimado" /><CampoMoeda style={inp} value={f.valor_estimado} onChange={(v) => setF({ ...f, valor_estimado: v })} placeholder="R$ 0,00" /></label>
+        <label style={lbl}>Observações<AjudaCampo chave="pm.leads.novo_observacoes" /><input style={inp} value={f.observacoes} onChange={(e) => setF({ ...f, observacoes: e.target.value })} /></label>
         {erro && <div style={{ background: RED_TINT, color: RED, padding: '7px 10px', borderRadius: 6, fontSize: 'var(--ps-fs-xs, 12px)', marginTop: 8 }}>{erro}</div>}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
           <button onClick={onClose} style={btnGhost}>Cancelar</button>

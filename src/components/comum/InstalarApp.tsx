@@ -149,7 +149,7 @@ export default function InstalarApp({
   const card: React.CSSProperties = { background: '#fff', border: `1px solid ${LINE}`, borderRadius: 16 }
   // Realce "seu aparelho" no card da plataforma detectada.
   const destaque: React.CSSProperties = { borderColor: GOLD, boxShadow: `0 0 0 1px ${GOLD}` }
-  const selo = <span className="text-[10px] font-semibold rounded-full px-2 py-0.5" style={{ background: '#FFF3D6', color: '#7A5A0B' }}>seu aparelho</span>
+  const selo = <span className="text-xs font-semibold rounded-full px-2 py-0.5" style={{ background: '#FFF3D6', color: '#7A5A0B' }}>seu aparelho</span>
 
   return (
     <div style={{ background: BG, minHeight: '100%', color: ESP }} className="p-4 sm:p-6 pb-28 sm:pb-10" data-testid="instalar-app">

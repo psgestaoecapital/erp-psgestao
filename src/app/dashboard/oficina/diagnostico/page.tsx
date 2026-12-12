@@ -111,6 +111,8 @@ export default function DiagnosticoPage() {
   // DVI (Onda 2): a foto pendente pode estar ligada a um ITEM do diagnóstico (a foto do item converte +19%)
   const [fotoZoom, setFotoZoom] = useState<{ url: string; anotacao?: unknown } | null>(null)   // lightbox (com anotação por cima)
   const [anotarFoto, setAnotarFoto] = useState<FotoDiag | null>(null)   // DVI (Onda 2) · editor de anotação da foto
+  const [fotoExcluir, setFotoExcluir] = useState<FotoDiag | null>(null)   // RD-106 · confirmação de exclusão em modal do produto (sem window.confirm)
+  const [excluindoFoto, setExcluindoFoto] = useState(false)
   // DVI (Onda 2) · enviar orçamento ao cliente por link público (WhatsApp, RD-42 · custo zero)
   const [enviandoLink, setEnviandoLink] = useState(false)
   const [linkPub, setLinkPub] = useState<string | null>(null)
@@ -236,19 +238,21 @@ export default function DiagnosticoPage() {
   }
   // exclui a foto (pedido Gean) — RPC com guard de company; a foto some do histórico/impressão, então confirma.
   // A RPC apaga a linha e devolve foto_path; o arquivo do storage é removido no mesmo bucket do upload.
-  const excluirFoto = async (f: FotoDiag) => {
-    if (!companyId || !osSel) return
-    if (!confirm('Excluir esta foto?\n\nEla sai do histórico fotográfico da OS (some também da impressão).')) return
+  const excluirFoto = async () => {
+    const f = fotoExcluir
+    if (!companyId || !osSel || !f) return
+    setExcluindoFoto(true)
     const { data, error } = await supabase.rpc('fn_os_foto_excluir', { p_id: f.id })
     const r = data as { sucesso?: boolean; erro?: string; foto_path?: string } | null
     if (error || !r?.sucesso) {
       const m = r?.erro === 'sem_acesso' ? 'Sem permissão para excluir esta foto.'
         : r?.erro === 'foto_inexistente' ? 'Foto já removida.'
         : erroAmigavel(error, codigoAmigavel(r?.erro, 'Falha ao excluir a foto.'))
-      setMsg('❌ ' + m); return
+      setMsg('❌ ' + m); setExcluindoFoto(false); setFotoExcluir(null); return
     }
     setFotosDiag((prev) => prev.filter((x) => x.id !== f.id)) // some da tela na hora
     if (r.foto_path) { await supabase.storage.from(BUCKET).remove([r.foto_path]) } // remove o arquivo (a RPC só apaga a linha)
+    setExcluindoFoto(false); setFotoExcluir(null)
     setMsg('🗑 Foto excluída')
   }
 
@@ -507,7 +511,7 @@ export default function DiagnosticoPage() {
                   <button onClick={() => delItem(i)} style={{ background: 'none', border: 'none', color: RED, cursor: 'pointer', padding: 4 }}><Trash2 size={16} /></button>
                 </div>
               </div>
-              <input value={it.descricao} onChange={(e) => setItem(i, { descricao: e.target.value })} placeholder={it.tipo === 'peca' ? 'Qual peça?' : 'Qual serviço?'} style={{ ...inp, marginBottom: 8 }} />
+              <Campo l={it.tipo === 'peca' ? 'Qual peça?' : 'Qual serviço?'} ajuda="oficina.diagnostico.item_descricao"><input value={it.descricao} onChange={(e) => setItem(i, { descricao: e.target.value })} placeholder={it.tipo === 'peca' ? 'Qual peça?' : 'Qual serviço?'} style={{ ...inp, marginBottom: 8 }} /></Campo>
               <div style={{ display: 'grid', gridTemplateColumns: it.tipo === 'peca' ? '1fr' : '1fr 1fr', gap: 8, marginBottom: 8 }}>
                 {it.tipo === 'peca'
                   ? <Campo l="Qtd" ajuda="oficina.diagnostico.quantidade"><input value={it.quantidade} onChange={(e) => setItem(i, { quantidade: e.target.value.replace(/[^\d.,]/g, '') })} inputMode="decimal" data-testid="diag-item-qtd" style={inp} /></Campo>
@@ -590,7 +594,7 @@ export default function DiagnosticoPage() {
               {fotosDiag.map((f) => (
                 <div key={f.id} style={{ position: 'relative', border: `1px solid ${LINE}`, borderRadius: 10, overflow: 'hidden', background: '#fff' }}>
                   <button
-                    onClick={() => void excluirFoto(f)}
+                    onClick={() => setFotoExcluir(f)}
                     title="Excluir foto" aria-label="Excluir foto"
                     style={{ position: 'absolute', top: 4, right: 4, zIndex: 2, width: 22, height: 22, borderRadius: 999, border: 'none', background: 'rgba(61,35,20,0.62)', color: '#fff', fontSize: 13, lineHeight: 1, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0 }}
                   >
@@ -757,6 +761,22 @@ export default function DiagnosticoPage() {
         <AnotarModal fotoId={anotarFoto.id} url={anotarFoto._url ?? null} anotacaoInicial={anotarFoto.anotacao}
           onFechar={() => setAnotarFoto(null)}
           onSalvo={() => { setMsg('✏️ Anotação salva'); if (osSel) void carregarFotos(osSel.id) }} />
+      )}
+      {/* RD-106 · confirmação de exclusão de foto em modal do produto (substitui window.confirm) */}
+      {fotoExcluir && (
+        <div onClick={() => { if (!excluindoFoto) setFotoExcluir(null) }}
+          style={{ position: 'fixed', inset: 0, zIndex: 65, background: 'rgba(61,35,20,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+          <div onClick={(e) => e.stopPropagation()}
+            style={{ background: '#fff', border: `1px solid ${LINE}`, borderRadius: 14, padding: 18, width: '100%', maxWidth: 400 }}>
+            <div style={{ fontSize: 15, fontWeight: 700, color: ESP, marginBottom: 6 }}>Excluir esta foto?</div>
+            <div style={{ fontSize: 13, color: ESP60, marginBottom: 16 }}>Ela sai do histórico fotográfico da OS — some também da impressão. Não dá para desfazer.</div>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button type="button" onClick={() => setFotoExcluir(null)} disabled={excluindoFoto} style={btnLine}>Cancelar</button>
+              <button type="button" onClick={() => void excluirFoto()} disabled={excluindoFoto}
+                style={{ ...btnGold, background: RED, color: '#fff', opacity: excluindoFoto ? 0.6 : 1 }}>{excluindoFoto ? 'Excluindo…' : 'Excluir foto'}</button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   )

@@ -1,0 +1,119 @@
+name: Prova da migration (Postgres efêmero)
+
+# ANTI-RETRABALHO P0 (CEO 09/12 18:51): 34 conserto-main em 7 dias, vários por migration que só falhou NA MAIN (JSON
+# inválido, ON CONFLICT sem alvo, DROP CONSTRAINT, permissão, versão duplicada). Causa: desde 08/12 o banco de testes
+# está DESLIGADO (aceitacao-pr.yml), então nenhuma migration de PR era aplicada em lugar nenhum antes do merge. Aqui a
+# PR que toca supabase/migrations/** aplica suas migrations NOVAS num Postgres EFÊMERO (imagem pública supabase/postgres,
+# major 17, com os papéis anon/authenticated/service_role) sobre o ESQUEMA de produção (schema-only, SEM dado — LGPD),
+# com ON_ERROR_STOP=1. Falhou = check vermelho com a linha do erro no resumo do job, antes do merge. Custo zero (Actions).
+#
+# Este check só vira OBRIGATÓRIO depois de 2 dias verdes (quem liga a proteção é o CEO). Até lá roda informativo.
+
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/**'
+
+permissions:
+  contents: read
+
+# Eng. Chefe 10/12: NÃO cancela run em andamento — cancelar no meio do `supabase db dump` deixava a sessão do dump ÓRFÃ na
+# produção ("idle in transaction", ~1.500 travas, sem timeout) e derrubava o deploy-migrations (14:57Z). O run novo da
+# mesma PR espera a vez (no máximo 1 rodando + 1 pendente por PR).
+concurrency:
+  group: prova-migration-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prova:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        # major 17 = igual à produção (engine 17). Traz anon/authenticated/service_role e os schemas do supabase.
+        image: supabase/postgres:17.4.1.078
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 30
+    env:
+      PGURL: postgresql://postgres:postgres@localhost:5432/postgres
+      ESQUEMA: /tmp/schema-prod.sql
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # precisa do histórico para achar as migrations NOVAS da PR (diff contra a base)
+
+      # Client 17 (pg_dump exige client >= server; o ubuntu-24.04 traz o 16). Usado para dump e para aplicar.
+      # Pula a instalação quando o pg_dump 17 já existe no runner (economiza minutos). O gpg roda com
+      # --batch --yes: sem terminal no runner, sobrescrever o chaveiro já existente pedia confirmação em
+      # /dev/tty e falhava ("gpg: cannot open '/dev/tty'"), deixando toda PR com migration vermelha (CEO 10/12).
+      - name: Instalar postgresql-client-17
+        run: |
+          if [ -x /usr/lib/postgresql/17/bin/pg_dump ]; then
+            echo "pg_dump 17 já presente no runner — pula a instalação"
+            echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+            exit 0
+          fi
+          sudo install -d /usr/share/postgresql-common/pgdg
+          curl -fsS https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --batch --yes --dearmor -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg] http://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+
+      # Cache do dump por 1 h (chave = hora UTC): um pg_dump por hora, não por PR. O dump é SÓ esquema, nenhum dado.
+      - name: Hora do cache
+        id: hora
+        run: echo "h=$(date -u +%Y%m%d%H)" >> "$GITHUB_OUTPUT"
+      - name: Cache do esquema de produção (1 h)
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.ESQUEMA }}
+          key: schema-prod-${{ steps.hora.outputs.h }}
+
+      # Dump do esquema de produção: SÓ esquema (o `supabase db dump` sem --data-only/--role-only é schema-only: nenhum
+      # dado, nenhum papel — LGPD), COM grants e policies (para pegar erro de permissão). Conecta EXATAMENTE como o
+      # deploy-migrations.yml (supabase CLI 2.118.0 + `supabase link --project-ref`, SUPABASE_ACCESS_TOKEN +
+      # SUPABASE_DB_PASSWORD): o CLI resolve o pooler certo do projeto pela API. O pg_dump direto no pooler fixo
+      # aws-0-sa-east-1 falhava "tenant/user postgres.horsymhsinqcimflrtjo not found" (o projeto não está nesse pooler)
+      # e deixava vermelha toda PR com migration (CEO 10/12). O dump FICA só no runner e no cache do Actions; NUNCA é
+      # subido como artifact (repo público).
+      - uses: supabase/setup-cli@v1
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          version: 2.118.0
+      - name: supabase link (com retry)
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          SUPABASE_PROJECT_ID: horsymhsinqcimflrtjo
+        run: |
+          for i in 1 2 3 4; do
+            supabase link --project-ref $SUPABASE_PROJECT_ID && exit 0
+            [ "$i" -lt 4 ] && { echo "::warning::supabase link falhou (tentativa $i/4); aguardando"; sleep $((5 * 2 ** (i - 1))); }
+          done
+          exit 1
+      - name: Dump do esquema de produção (schema-only, supabase CLI linkado)
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: |
+          [ -n "${SUPABASE_DB_PASSWORD:-}" ] || { echo "::error::SUPABASE_DB_PASSWORD ausente — não dá para dumpar o esquema de produção"; exit 1; }
+          supabase db dump --linked -f "$ESQUEMA"
+          echo "dump schema-only gerado ($(wc -l < "$ESQUEMA") linhas) — nenhum dado, não vai como artifact"
+
+      # Restaura o esquema (tolerante: 'já existe' de extensão/role/schema do supabase não é falha da migration) e
+      # aplica SÓ as migrations NOVAS da PR (diff contra a base), em ordem, com ON_ERROR_STOP=1. Mesmo script do gate.
+      - name: Aplicar migrations novas da PR no Postgres efêmero
+        env:
+          SCHEMA_SQL: ${{ env.ESQUEMA }}
+          BASE_SHA: origin/${{ github.base_ref }}
+        run: |
+          git fetch -q origin "${{ github.base_ref }}" || true
+          bash scripts/ci/prova-migration-aplicar.sh
