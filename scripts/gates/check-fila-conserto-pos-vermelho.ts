@@ -55,39 +55,53 @@ if (!temBash || !m) {
   const corpo = m[0]
   const consertoPj = JSON.stringify({ labels: [{ name: 'conserto-main' }, { name: 'revisao-eng-chefe' }] })
   const comumPj = JSON.stringify({ labels: [{ name: 'revisao-eng-chefe' }] })
-  // cada cenário define DEPLOY_RET ("status conclusion") e POS_RET (conclusion do 1º run completed) via stub de api_rodada.
-  const run = (pj: string, deployRet: string, posConc: string): string => {
+  // run helper: DEPLOY_RET = "status conclusion" do deploy; POS_RUNS = JSON {workflow_runs:[...]} (passa pelo jq REAL,
+  // do mais recente para o mais antigo). O stub de api_rodada roteia por URL e aplica o --jq que a função passar.
+  const posRuns = (concls: Array<string | null>): string =>
+    JSON.stringify({ workflow_runs: concls.map((c) => ({ status: c === 'pending' ? 'in_progress' : 'completed', conclusion: c === 'pending' ? null : c })) })
+  const run = (pj: string, deployRet: string, posJson: string): string => {
     const stub = `
 REPO=x
 api_rodada() {
-  case "$1" in
+  local url="$1"; shift
+  local jqexpr=""
+  while [ $# -gt 0 ]; do if [ "$1" = --jq ]; then jqexpr="$2"; shift 2; continue; fi; shift; done
+  case "$url" in
     *deploy-migrations*) printf '%s' "$DEPLOY_RET" ;;
-    *aceitacao-pos-migration*) printf '%s' "$POS_CONC" ;;
+    *aceitacao-pos-migration*) printf '%s' "$POS_RUNS" | jq -r "$jqexpr" ;;
   esac
 }
 ${corpo}
 corrige_pos_vermelho "$1" "$2"
 `
     const r = spawnSync('bash', ['-c', stub, '_', '8970', pj], {
-      env: { ...process.env, DEPLOY_RET: deployRet, POS_CONC: posConc },
+      env: { ...process.env, DEPLOY_RET: deployRet, POS_RUNS: posJson },
       encoding: 'utf8',
     })
     return (r.stdout || '').trim()
   }
-  // conserto-main + deploy verde + @pos vermelho → 1 (destrava o deadlock — o caso do #8970)
-  ok(run(consertoPj, 'completed success', 'failure') === '1', 'conserto-main + deploy verde + @pos VERMELHO → 1 (destrava)')
+  // conserto-main + deploy verde + @pos vermelho (mais recente terminal = failure) → 1 (destrava o deadlock — caso #8970)
+  ok(run(consertoPj, 'completed success', posRuns(['failure'])) === '1', 'conserto-main + deploy verde + @pos VERMELHO → 1 (destrava)')
   // conserto-main + deploy verde + @pos verde → 0 (não precisa)
-  ok(run(consertoPj, 'completed success', 'success') === '0', 'conserto-main + deploy verde + @pos VERDE → 0')
-  // conserto-main + deploy verde + @pos cancelado → 0 (cancelado re-roda, não é deadlock)
-  ok(run(consertoPj, 'completed success', 'cancelled') === '0', 'conserto-main + @pos CANCELADO → 0')
-  // conserto-main + deploy verde + @pos sem run completed (só pending) → 0 (em andamento ainda decide)
-  ok(run(consertoPj, 'completed success', '') === '0', 'conserto-main + @pos em andamento (sem completed) → 0')
+  ok(run(consertoPj, 'completed success', posRuns(['success'])) === '0', 'conserto-main + deploy verde + @pos VERDE → 0')
+  // *** O BUG DO INCIDENTE 12/12 19:15Z: mais recente(s) CANCELADO(S), veredito terminal anterior = failure → 1 (destrava).
+  // A rajada de merges cancela os @pos por concorrência; o failure real fica soterrado sob cancelados. Antes isso dava 0.
+  ok(run(consertoPj, 'completed success', posRuns(['cancelled', 'cancelled', 'failure'])) === '1',
+    'conserto-main + @pos: cancelado(s) recente(s) + failure anterior → 1 (pula o cancelado, acha o failure — fix do deadlock)')
+  // mais recente cancelado, veredito terminal anterior = success → 0 (o @pos de verdade está verde)
+  ok(run(consertoPj, 'completed success', posRuns(['cancelled', 'success', 'failure'])) === '0',
+    'conserto-main + @pos: cancelado recente + success anterior → 0 (o @pos verdadeiro está VERDE)')
+  // conserto-main + @pos só cancelados/pending (sem veredito terminal) → 0 (ainda vai decidir)
+  ok(run(consertoPj, 'completed success', posRuns(['pending', 'cancelled', 'cancelled'])) === '0',
+    'conserto-main + @pos só pending/cancelado (sem veredito terminal) → 0')
+  // conserto-main + @pos sem run nenhum → 0
+  ok(run(consertoPj, 'completed success', posRuns([])) === '0', 'conserto-main + @pos sem run → 0')
   // conserto-main + deploy VERMELHO → 0 (caso do corrige_deploy_vermelho, não deste)
-  ok(run(consertoPj, 'completed failure', 'failure') === '0', 'conserto-main + deploy VERMELHO → 0 (é do corrige_deploy)')
+  ok(run(consertoPj, 'completed failure', posRuns(['failure'])) === '0', 'conserto-main + deploy VERMELHO → 0 (é do corrige_deploy)')
   // conserto-main + deploy em andamento → 0
-  ok(run(consertoPj, 'in_progress ', 'failure') === '0', 'conserto-main + deploy em andamento → 0')
+  ok(run(consertoPj, 'in_progress ', posRuns(['failure'])) === '0', 'conserto-main + deploy em andamento → 0')
   // NÃO conserto-main + deploy verde + @pos vermelho → 0 (crítica comum continua esperando)
-  ok(run(comumPj, 'completed success', 'failure') === '0', 'crítica comum (sem conserto-main) + @pos vermelho → 0 (continua esperando)')
+  ok(run(comumPj, 'completed success', posRuns(['failure'])) === '0', 'crítica comum (sem conserto-main) + @pos vermelho → 0 (continua esperando)')
 }
 
 if (falhas) { console.error(`\n${falhas} falha(s) no gate check-fila-conserto-pos-vermelho`); process.exit(1) }
