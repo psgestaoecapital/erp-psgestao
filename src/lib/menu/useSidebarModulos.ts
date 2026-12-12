@@ -139,6 +139,8 @@ const SECAO_LABEL_OVERRIDE: Record<string, string> = {
   INICIO: 'Início',
   RECEPCAO_CURRAL: 'Recepção e curral',
   PRODUCAO: 'Produção',
+  // Produção · P6 (CEO 07/12): as telas de detalhe (mapa, tarefas, ficha de tempos, árvore, postos) saem da frente.
+  PRODUCAO_AVANCADO: 'Produção · modo avançado',
   INSPECAO_SIF: 'Inspeção SIF',
   TIPIFICACAO: 'Tipificação',
   CAMARAS_ESTOQUE: 'Câmaras e estoque',
