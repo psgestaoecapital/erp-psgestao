@@ -12,8 +12,10 @@ import { useOficinaRamo } from '@/lib/oficina/ramo'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 
-const ESP = '#3D2314'; const BG = '#FAF7F2'; const GOLD = '#C8941A'; const LINE = '#E7DECF'; const ESP60 = 'rgba(61,35,20,0.55)'
-const OK = '#166534'; const RED = '#A32D2D'
+// RD-106: cores pelos tokens do kit (ui_padrao_tela), sem hex/rgba cravado. ESP = cor estrutural; OK/RED escurecidos
+// (color-mix com o texto) para leitura AA sobre superfície clara, mantendo a semântica verde/vermelho.
+const ESP = 'var(--ps-estrutura)'; const BG = 'var(--ps-fundo)'; const GOLD = 'var(--ps-destaque)'; const LINE = 'var(--ps-borda)'; const ESP60 = 'var(--ps-texto-suave)'
+const OK = 'color-mix(in srgb, var(--ps-verde) 55%, var(--ps-texto))'; const RED = 'color-mix(in srgb, var(--ps-vermelho) 55%, var(--ps-texto))'
 const CHECK_ITENS = ['Pneus', 'Estepe', 'Faróis / lanternas', 'Retrovisores', 'Vidros', 'Documentos', 'Tapetes / objetos']
 const COMBUSTIVEL = [{ v: 'vazio', l: 'Vazio' }, { v: '1_4', l: '1/4' }, { v: 'meio', l: '1/2' }, { v: '3_4', l: '3/4' }, { v: 'cheio', l: 'Cheio' }]
 
@@ -348,7 +350,7 @@ export default function RecepcaoPage() {
         </h1>
 
         {/* OFIC-B (#11) · modo "Somente orçamento" — cria um orçamento (sem OS/pátio) e vai pro editor. */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: somenteOrcamento ? '#FBF4E4' : '#fff', border: `1px solid ${somenteOrcamento ? GOLD : LINE}`, borderRadius: 10, padding: '10px 12px', marginBottom: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: somenteOrcamento ? 'color-mix(in srgb, var(--ps-destaque) 12%, var(--ps-superficie))' : 'var(--ps-superficie)', border: `1px solid ${somenteOrcamento ? GOLD : LINE}`, borderRadius: 10, padding: '10px 12px', marginBottom: 12 }}>
           <input id="somente-orcamento" type="checkbox" checked={somenteOrcamento} onChange={(e) => setSomenteOrcamento(e.target.checked)} style={{ width: 20, height: 20, accentColor: GOLD }} />
           <label htmlFor="somente-orcamento" style={{ fontSize: 13, color: ESP, fontWeight: 700, cursor: 'pointer' }} className="inline-flex items-center">
             🧾 Somente orçamento <span style={{ fontWeight: 400, color: ESP60 }}>· sem carro no pátio — não cria OS</span>
@@ -368,7 +370,7 @@ export default function RecepcaoPage() {
             {historico && <div style={{ fontSize: 12, color: historico.startsWith('Veículo novo') ? GOLD : OK, marginTop: 6, fontWeight: 600 }}>{historico}</div>}
             {/* OFIC-B (#12) · orçamentos ABERTOS desta placa → converter em OS (chegada). */}
             {orcamentosPlaca.length > 0 && (
-              <div style={{ marginTop: 10, background: '#FBF4E4', border: `1px solid ${GOLD}`, borderRadius: 10, padding: '10px 12px' }}>
+              <div style={{ marginTop: 10, background: 'color-mix(in srgb, var(--ps-destaque) 12%, var(--ps-superficie))', border: `1px solid ${GOLD}`, borderRadius: 10, padding: '10px 12px' }}>
                 <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: GOLD, fontWeight: 700, marginBottom: 6 }}>🧾 Orçamento em aberto p/ esta placa</div>
                 {orcamentosPlaca.map((o) => (
                   <div key={o.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '6px 0', borderTop: `1px solid ${LINE}` }}>
@@ -400,10 +402,10 @@ export default function RecepcaoPage() {
             </div>
             {buscandoNome && <div style={selMut}>buscando…</div>}
             {cliNomeOpts.length > 0 && (
-              <div style={{ marginTop: 4, border: `1px solid ${LINE}`, borderRadius: 10, overflow: 'hidden', background: '#fff' }}>
+              <div style={{ marginTop: 4, border: `1px solid ${LINE}`, borderRadius: 10, overflow: 'hidden', background: 'var(--ps-superficie)' }}>
                 {cliNomeOpts.map((o) => (
                   <button key={o.cliente_id} type="button" onClick={() => escolherClienteNome(o)}
-                    style={{ display: 'block', width: '100%', textAlign: 'left', border: 'none', borderBottom: `1px solid ${LINE}`, background: '#fff', padding: '10px 12px', cursor: 'pointer', fontFamily: 'inherit' }}>
+                    style={{ display: 'block', width: '100%', textAlign: 'left', border: 'none', borderBottom: `1px solid ${LINE}`, background: 'var(--ps-superficie)', padding: '10px 12px', cursor: 'pointer', fontFamily: 'inherit' }}>
                     <div style={{ fontSize: 14, fontWeight: 600, color: ESP }}>{o.nome}</div>
                     <div style={{ fontSize: 11, color: ESP60 }}>{[o.cnpj_cpf, o.cidade].filter(Boolean).join(' · ') || 'sem documento/cidade'}</div>
                   </button>
@@ -486,7 +488,7 @@ export default function RecepcaoPage() {
               </div>
               {/* Onda 6 · KM em destaque. Exigir de leve (RD-51): avisa quando tem placa e sem km, mas não trava.
                   "KM não disponível" é explícito → separa "esqueceu" (NULL) de "não deu pra ler o painel" (flag). */}
-              <div style={{ marginTop: 8, padding: 10, border: `1px solid ${kmIndisponivel ? LINE : (placa.trim() && !km ? GOLD : LINE)}`, borderRadius: 10, background: '#fff' }}>
+              <div style={{ marginTop: 8, padding: 10, border: `1px solid ${kmIndisponivel ? LINE : (placa.trim() && !km ? GOLD : LINE)}`, borderRadius: 10, background: 'var(--ps-superficie)' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <span style={{ fontSize: 12, fontWeight: 700, color: ESP60, minWidth: 64 }} className="inline-flex items-center">KM atual<AjudaCampo chave="oficina.recepcao.km" /></span>
                   <input value={km} disabled={kmIndisponivel}
@@ -551,7 +553,7 @@ export default function RecepcaoPage() {
                 <button key={m.id} type="button" onClick={() => { setMecanico(m.nome); setMecSelId(m.id) }}
                   style={{ minHeight: 40, padding: '0 12px', borderRadius: 999, cursor: 'pointer', fontSize: 13, fontWeight: 700,
                     border: `1px solid ${mecSelId === m.id ? ESP : LINE}`,
-                    background: mecSelId === m.id ? ESP : '#fff', color: mecSelId === m.id ? '#fff' : ESP }}>
+                    background: mecSelId === m.id ? ESP : 'var(--ps-superficie)', color: mecSelId === m.id ? 'var(--ps-superficie)' : ESP }}>
                   {m.nome}{m.papel === 'OFICINA_DONO' ? ' · dono' : ''}
                 </button>
               ))}
@@ -571,7 +573,7 @@ export default function RecepcaoPage() {
             <div style={{ display: 'flex', gap: 10, marginBottom: 10, flexWrap: 'wrap', alignItems: 'center' }}>
               <span style={{ fontSize: 12, color: ESP60 }}>Combustível:</span>
               {COMBUSTIVEL.map((c) => (
-                <button key={c.v} onClick={() => setCombustivel(c.v)} style={{ ...chip, background: combustivel === c.v ? ESP : '#fff', color: combustivel === c.v ? '#fff' : ESP }}>{c.l}</button>
+                <button key={c.v} onClick={() => setCombustivel(c.v)} style={{ ...chip, background: combustivel === c.v ? ESP : 'var(--ps-superficie)', color: combustivel === c.v ? 'var(--ps-superficie)' : ESP }}>{c.l}</button>
               ))}
             </div>
             {CHECK_ITENS.map((item) => {
@@ -579,7 +581,7 @@ export default function RecepcaoPage() {
               return (
                 <button key={item} onClick={() => toggleCheck(item)} style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '11px 12px', marginBottom: 6, borderRadius: 10, cursor: 'pointer', minHeight: 46,
                   border: `1px solid ${st === 'avaria' ? RED : st === 'ok' ? OK : LINE}`,
-                  background: st === 'avaria' ? 'rgba(163,45,45,0.07)' : st === 'ok' ? 'rgba(22,101,52,0.06)' : '#fff' }}>
+                  background: st === 'avaria' ? 'color-mix(in srgb, var(--ps-vermelho) 10%, var(--ps-superficie))' : st === 'ok' ? 'color-mix(in srgb, var(--ps-verde) 10%, var(--ps-superficie))' : 'var(--ps-superficie)' }}>
                   <span style={{ fontSize: 14, fontWeight: st ? 600 : 400 }}>{item}</span>
                   <span style={{ fontSize: 12, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4, color: st === 'avaria' ? RED : st === 'ok' ? OK : ESP60 }}>
                     {st === 'avaria' ? <><X size={14} /> Avaria</> : st === 'ok' ? <><Check size={14} /> OK</> : 'toque p/ marcar'}
@@ -600,16 +602,16 @@ export default function RecepcaoPage() {
           {fotos.length > 0 && (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(96px, 1fr))', gap: 10, marginTop: 12 }}>
               {fotos.map((f, i) => (
-                <div key={f.path} style={{ border: `1px solid ${LINE}`, borderRadius: 10, overflow: 'hidden', background: '#fff' }}>
+                <div key={f.path} style={{ border: `1px solid ${LINE}`, borderRadius: 10, overflow: 'hidden', background: 'var(--ps-superficie)' }}>
                   {f.url
                     ? <img src={f.url} alt={f.legenda || 'foto'} style={{ width: '100%', height: 72, objectFit: 'cover', display: 'block' }} />
-                    : <div style={{ width: '100%', height: 72, background: '#F0EADE', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, color: ESP60 }}>enviando…</div>}
+                    : <div style={{ width: '100%', height: 72, background: 'color-mix(in srgb, var(--ps-borda) 45%, var(--ps-superficie))', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, color: ESP60 }}>enviando…</div>}
                   <div style={{ display: 'flex', alignItems: 'center', borderTop: `1px solid ${LINE}` }}>
                     <input value={f.legenda} onChange={(e) => setLegenda(i, e.target.value)} placeholder="Legenda…"
                       style={{ flex: 1, minWidth: 0, border: 'none', padding: '6px 8px', fontSize: 11, color: ESP, outline: 'none', fontFamily: 'inherit' }} />
                     <AjudaCampo chave="oficina.recepcao.foto_legenda" testid={`foto-legenda-${i}`} />
                   </div>
-                  <button onClick={() => removerFoto(i)} style={{ width: '100%', border: 'none', borderTop: `1px solid ${LINE}`, background: '#fff', color: RED, fontSize: 11, fontWeight: 700, padding: '5px 0', cursor: 'pointer' }}>remover</button>
+                  <button onClick={() => removerFoto(i)} style={{ width: '100%', border: 'none', borderTop: `1px solid ${LINE}`, background: 'var(--ps-superficie)', color: RED, fontSize: 11, fontWeight: 700, padding: '5px 0', cursor: 'pointer' }}>remover</button>
                 </div>
               ))}
             </div>
@@ -619,12 +621,12 @@ export default function RecepcaoPage() {
       </div>
 
       {/* barra fixa de salvar (mobile) */}
-      <div style={{ position: 'fixed', bottom: 0, left: 0, right: 0, background: '#fff', borderTop: `1px solid ${LINE}`, padding: '10px 14px', display: 'flex', justifyContent: 'center' }}>
+      <div style={{ position: 'fixed', bottom: 0, left: 0, right: 0, background: 'var(--ps-superficie)', borderTop: `1px solid ${LINE}`, padding: '10px 14px', display: 'flex', justifyContent: 'center' }}>
         <button onClick={salvar} disabled={salvando} style={{ ...btnGold, maxWidth: 560, width: '100%', fontSize: 15, minHeight: 48 }}>
           {salvando ? (somenteOrcamento ? 'Criando…' : 'Registrando…') : (somenteOrcamento ? '🧾 Criar orçamento' : 'Registrar recepção → Pátio')}
         </button>
       </div>
-      {msg && <div style={{ position: 'fixed', bottom: 74, left: '50%', transform: 'translateX(-50%)', background: ESP, color: '#fff', padding: '10px 16px', borderRadius: 999, fontSize: 13, zIndex: 70, maxWidth: '92%', textAlign: 'center' }}>{msg}</div>}
+      {msg && <div style={{ position: 'fixed', bottom: 74, left: '50%', transform: 'translateX(-50%)', background: ESP, color: 'var(--ps-superficie)', padding: '10px 16px', borderRadius: 999, fontSize: 13, zIndex: 70, maxWidth: '92%', textAlign: 'center' }}>{msg}</div>}
 
       {/* RD-41 · assinatura "ciente do checklist" (entrada). Pode pular ("Agora não"). */}
       {assinarOsId && (
@@ -655,7 +657,7 @@ export default function RecepcaoPage() {
         </>}
       >
         <Campo l="Nome / Razão social *" ajuda="oficina.recepcao.cad_nome"><input value={cadNome} onChange={(e) => setCadNome(e.target.value)} style={inp} autoFocus /></Campo>
-        <Campo l="Documento" ajuda="oficina.recepcao.cad_documento"><input value={clienteCnpj} readOnly style={{ ...inp, background: '#F0EADE', color: ESP60 }} /></Campo>
+        <Campo l="Documento" ajuda="oficina.recepcao.cad_documento"><input value={clienteCnpj} readOnly style={{ ...inp, background: 'color-mix(in srgb, var(--ps-borda) 45%, var(--ps-superficie))', color: ESP60 }} /></Campo>
         <Campo l="Telefone (opcional)" ajuda="oficina.recepcao.cad_telefone"><input value={cadTelefone} onChange={(e) => setCadTelefone(e.target.value)} inputMode="tel" style={inp} /></Campo>
         {isCnpj && (
           <button type="button" onClick={() => void enriquecerCnpj()} disabled={cadEnriq} style={{ ...btnGold, width: 'auto', opacity: cadEnriq ? 0.6 : 1 }}>
@@ -674,7 +676,7 @@ export default function RecepcaoPage() {
 
 function Sec({ titulo, children, ajuda }: { titulo: string; children: React.ReactNode; ajuda?: string }) {
   return (
-    <div style={{ background: '#fff', border: `1px solid ${LINE}`, borderRadius: 14, padding: 14, marginBottom: 12 }}>
+    <div style={{ background: 'var(--ps-superficie)', border: `1px solid ${LINE}`, borderRadius: 14, padding: 14, marginBottom: 12 }}>
       <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: ESP60, fontWeight: 700, marginBottom: 10 }} className="inline-flex items-center">{titulo}{ajuda && <AjudaCampo chave={ajuda} />}</div>
       {children}
     </div>
@@ -683,11 +685,11 @@ function Sec({ titulo, children, ajuda }: { titulo: string; children: React.Reac
 function Campo({ l, children, ajuda }: { l: string; children: React.ReactNode; ajuda?: string }) {
   return <div style={{ marginBottom: 10 }}><div style={{ fontSize: 11, color: ESP60, marginBottom: 4 }} className="inline-flex items-center">{l}{ajuda && <AjudaCampo chave={ajuda} />}</div>{children}</div>
 }
-const inp: CSSProperties = { width: '100%', padding: '11px 12px', border: `1px solid ${LINE}`, borderRadius: 10, fontSize: 15, background: '#fff', color: ESP, outline: 'none', fontFamily: 'inherit' }
-const btnGold: CSSProperties = { background: GOLD, color: '#3D2314', border: 'none', borderRadius: 10, padding: '11px 16px', fontSize: 14, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }
+const inp: CSSProperties = { width: '100%', padding: '11px 12px', border: `1px solid ${LINE}`, borderRadius: 10, fontSize: 15, background: 'var(--ps-superficie)', color: ESP, outline: 'none', fontFamily: 'inherit' }
+const btnGold: CSSProperties = { background: GOLD, color: 'var(--ps-estrutura)', border: 'none', borderRadius: 10, padding: '11px 16px', fontSize: 14, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }
 const chip: CSSProperties = { border: `1px solid ${LINE}`, borderRadius: 999, padding: '5px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer' }
 const selOk: CSSProperties = { fontSize: 12, color: OK, marginTop: 6, fontWeight: 600 }
-const selWarn: CSSProperties = { fontSize: 12, color: '#854F0B', marginTop: 6, fontWeight: 600, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }
+const selWarn: CSSProperties = { fontSize: 12, color: 'color-mix(in srgb, var(--ps-destaque) 60%, var(--ps-texto))', marginTop: 6, fontWeight: 600, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }
 const selMut: CSSProperties = { fontSize: 12, color: ESP60, marginTop: 6 }
-const miniBtn: CSSProperties = { background: ESP, color: '#fff', border: 'none', borderRadius: 8, padding: '5px 10px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }
-const btnGhost: CSSProperties = { background: '#fff', color: ESP, border: `1px solid ${LINE}`, borderRadius: 10, padding: '9px 14px', fontSize: 14, fontWeight: 600, cursor: 'pointer' }
+const miniBtn: CSSProperties = { background: ESP, color: 'var(--ps-superficie)', border: 'none', borderRadius: 8, padding: '5px 10px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }
+const btnGhost: CSSProperties = { background: 'var(--ps-superficie)', color: ESP, border: `1px solid ${LINE}`, borderRadius: 10, padding: '9px 14px', fontSize: 14, fontWeight: 600, cursor: 'pointer' }
