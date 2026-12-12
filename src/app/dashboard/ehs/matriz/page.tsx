@@ -379,24 +379,38 @@ export default function MatrizPage() {
         <div onClick={() => setGavetaAberta(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 150, display: 'flex', alignItems: 'flex-end' }}>
           <div data-testid="matriz-gaveta" onClick={(e) => e.stopPropagation()} style={{ background: 'white', width: '100%', borderRadius: '14px 14px 0 0', padding: 16, display: 'grid', gap: 10, boxSizing: 'border-box' }}>
             <div style={{ fontWeight: 700, color: C.espresso }}>Filtros</div>
-            <select aria-label="Tomadora" value={fTomadora} onChange={(e) => setFTomadora(e.target.value)} style={{ ...selectStyle(), width: '100%', padding: '9px 10px', fontSize: 14 }}>
-              <option value="">Todas as tomadoras</option>
-              {opcoesTomadora.map((x: string) => (<option key={x} value={x}>{x}</option>))}
-            </select>
-            <select aria-label="Obra" value={fObra} onChange={(e) => setFObra(e.target.value)} style={{ ...selectStyle(), width: '100%', padding: '9px 10px', fontSize: 14 }}>
-              <option value="">Todas as obras</option>
-              {opcoesObra.map((x: string) => (<option key={x} value={x}>{x}</option>))}
-            </select>
-            <select aria-label="Setor" value={fSetor} onChange={(e) => setFSetor(e.target.value)} style={{ ...selectStyle(), width: '100%', padding: '9px 10px', fontSize: 14 }}>
-              <option value="">Todos os setores</option>
-              {opcoesSetor.map((x: string) => (<option key={x} value={x}>{x}</option>))}
-            </select>
-            <select aria-label="Cargo" value={fCargo} onChange={(e) => setFCargo(e.target.value)} style={{ ...selectStyle(), width: '100%', padding: '9px 10px', fontSize: 14 }}>
-              <option value="">Todos os cargos</option>
-              {opcoesCargo.map((x: string) => (<option key={x} value={x}>{x}</option>))}
-            </select>
+            {/* RD-95: cada filtro da gaveta (celular) tem o "?" ao lado, reaproveitando as chaves já cadastradas da barra do computador. */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <select aria-label="Tomadora" value={fTomadora} onChange={(e) => setFTomadora(e.target.value)} style={{ ...selectStyle(), flex: 1, padding: '9px 10px', fontSize: 14 }}>
+                <option value="">Todas as tomadoras</option>
+                {opcoesTomadora.map((x: string) => (<option key={x} value={x}>{x}</option>))}
+              </select>
+              <AjudaCampo chave="ehs.matriz.filtro_tomadora" />
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <select aria-label="Obra" value={fObra} onChange={(e) => setFObra(e.target.value)} style={{ ...selectStyle(), flex: 1, padding: '9px 10px', fontSize: 14 }}>
+                <option value="">Todas as obras</option>
+                {opcoesObra.map((x: string) => (<option key={x} value={x}>{x}</option>))}
+              </select>
+              <AjudaCampo chave="ehs.matriz.filtro_obra" />
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <select aria-label="Setor" value={fSetor} onChange={(e) => setFSetor(e.target.value)} style={{ ...selectStyle(), flex: 1, padding: '9px 10px', fontSize: 14 }}>
+                <option value="">Todos os setores</option>
+                {opcoesSetor.map((x: string) => (<option key={x} value={x}>{x}</option>))}
+              </select>
+              <AjudaCampo chave="ehs.matriz.filtro_setor" />
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <select aria-label="Cargo" value={fCargo} onChange={(e) => setFCargo(e.target.value)} style={{ ...selectStyle(), flex: 1, padding: '9px 10px', fontSize: 14 }}>
+                <option value="">Todos os cargos</option>
+                {opcoesCargo.map((x: string) => (<option key={x} value={x}>{x}</option>))}
+              </select>
+              <AjudaCampo chave="ehs.matriz.filtro_cargo" />
+            </div>
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: C.espresso }}>
               <input type="checkbox" checked={mostrarOpcionais} onChange={(e) => setMostrarOpcionais(e.target.checked)} /> Mostrar documentos opcionais
+              <AjudaCampo chave="ehs.matriz.opcionais" />
             </label>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
               <button onClick={() => { setFTomadora(''); setFObra(''); setFSetor(''); setFCargo('') }} style={btnSecModal()}>Limpar</button>
