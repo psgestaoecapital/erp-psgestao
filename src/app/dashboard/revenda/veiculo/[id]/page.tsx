@@ -987,7 +987,7 @@ function ReservaModal({ companyId, veiculoId, onClose, onSaved, onErro }: { comp
         <select value={f.forma_sinal} onChange={(e) => setF({ ...f, forma_sinal: e.target.value })} style={inp}>
           <option value="pix">pix</option><option value="dinheiro">dinheiro</option><option value="cartao">cartão</option><option value="transferencia">transferência</option>
         </select>
-        <label style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>reservado até<input type="date" value={f.reservado_ate} onChange={(e) => setF({ ...f, reservado_ate: e.target.value })} style={{ ...inp, marginLeft: 4 }} /></label>
+        <label style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>reservado até <AjudaCampo chave="revenda.veiculo.reserva.reservado_ate" rota="/dashboard/revenda/veiculo" /><input type="date" value={f.reservado_ate} onChange={(e) => setF({ ...f, reservado_ate: e.target.value })} style={{ ...inp, marginLeft: 4 }} /></label>
         <label style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
           <input type="checkbox" checked={f.gerar} onChange={(e) => setF({ ...f, gerar: e.target.checked })} /> lançar sinal em contas a receber
         </label>
@@ -1316,7 +1316,7 @@ function LancarPagarModal({ custo, onClose, onSaved, onErro }: { custo: Custo; o
       {erro && <div style={{ background: C.redBg, color: C.red, padding: '8px 12px', borderRadius: 8, fontSize: 'var(--ps-fs-xs)', marginBottom: 10 }}>{erro}</div>}
       <div style={{ display: 'grid', gap: 8 }}>
         <input value={f.fornecedor_nome} onChange={(e) => setF({ ...f, fornecedor_nome: e.target.value })} placeholder="fornecedor" style={inp} />
-        <label style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>vencimento *<input type="date" value={f.vencimento} onChange={(e) => setF({ ...f, vencimento: e.target.value })} style={{ ...inp, marginLeft: 6, ...estiloBordaInput(erro && !f.vencimento ? 'x' : null) }} /></label>
+        <label style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>vencimento * <AjudaCampo chave="revenda.veiculo.custo.vencimento" rota="/dashboard/revenda/veiculo" /><input type="date" value={f.vencimento} onChange={(e) => setF({ ...f, vencimento: e.target.value })} style={{ ...inp, marginLeft: 6, ...estiloBordaInput(erro && !f.vencimento ? 'x' : null) }} /></label>
       </div>
       <div style={{ display: 'flex', gap: 8, marginTop: 14, justifyContent: 'flex-end' }}>
         <button onClick={onClose} style={{ padding: '8px 14px', border: `1px solid ${C.border}`, borderRadius: 8, background: C.white, color: C.espM, cursor: 'pointer' }}>Cancelar</button>
@@ -1370,7 +1370,7 @@ function NovoCusto({ veiculoId, onSaved, onErro }: { veiculoId: string; onSaved:
         <label style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
           <input type="checkbox" checked={f.gerar} onChange={(e) => setF({ ...f, gerar: e.target.checked })} /> gerar título em contas a pagar
         </label>
-        {f.gerar && <label style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>venc.<input type="date" value={f.vencimento} onChange={(e) => setF({ ...f, vencimento: e.target.value })} style={{ ...inp, marginLeft: 4, ...estiloBordaInput(campo === 'vencimento' ? 'x' : null) }} /></label>}
+        {f.gerar && <label style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>venc. <AjudaCampo chave="revenda.veiculo.custo.vencimento" rota="/dashboard/revenda/veiculo" /><input type="date" value={f.vencimento} onChange={(e) => setF({ ...f, vencimento: e.target.value })} style={{ ...inp, marginLeft: 4, ...estiloBordaInput(campo === 'vencimento' ? 'x' : null) }} /></label>}
         <button disabled={!podeEnviar} onClick={() => void salvar()} style={{ padding: '8px 14px', border: 'none', borderRadius: 8, background: podeEnviar ? C.gold : C.espL, color: C.white, fontWeight: 700, cursor: podeEnviar ? 'pointer' : 'not-allowed' }}>{busy ? 'Salvando…' : '+ Custo'}</button>
       </div>
       {erro && <div style={{ background: C.redBg, color: C.red, padding: '6px 10px', borderRadius: 7, fontSize: 'var(--ps-fs-xs)', marginTop: 6, display: 'inline-block' }}>{erro}</div>}
@@ -2064,7 +2064,7 @@ function PreparacaoModal({ veiculoId, onClose, onSaved, onErro }: { veiculoId: s
             <option value="baixa">baixa</option><option value="normal">normal</option><option value="alta">alta</option><option value="urgente">urgente</option>
           </select>
         </label>
-        <label style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>prazo&nbsp;<input type="date" value={f.data_prevista} onChange={(e) => setF({ ...f, data_prevista: e.target.value })} style={inp} /></label>
+        <label style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>prazo&nbsp;<AjudaCampo chave="revenda.veiculo.os.prazo" rota="/dashboard/revenda/veiculo" /><input type="date" value={f.data_prevista} onChange={(e) => setF({ ...f, data_prevista: e.target.value })} style={inp} /></label>
       </div>
       <div style={{ display: 'flex', gap: 8, marginTop: 14, justifyContent: 'flex-end' }}>
         <button onClick={onClose} style={{ padding: '8px 14px', border: `1px solid ${C.border}`, borderRadius: 8, background: C.white, color: C.espM, cursor: 'pointer' }}>Cancelar</button>
