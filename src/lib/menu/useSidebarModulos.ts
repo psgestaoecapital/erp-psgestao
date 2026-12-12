@@ -185,10 +185,24 @@ const SECAO_LABEL_OVERRIDE_PM: Record<string, string> = {
   NOTAS_FISCAIS: 'Notas fiscais',
 }
 
+// Prefixo redundante da área: quando TODOS os módulos da área repetem o mesmo "<Palavra> · " no
+// nome (ex.: Revenda "Revenda · Pátio", "Revenda · Vendas"…), ele é ruído — o usuário já está na
+// área, e ainda corta no menu estreito. Tiramos só na EXIBIÇÃO (dado do banco intacto), de forma
+// genérica para qualquer vertical. Exige >=2 módulos todos com o MESMO prefixo (senão não é "da área").
+function prefixoRedundanteArea(rows: RpcRow[]): string | null {
+  const nomes = rows.map((r) => r.nome).filter((n): n is string => !!n)
+  if (nomes.length < 2) return null
+  const m = nomes[0].match(/^[^·]+ · /)
+  if (!m) return null
+  const pref = m[0]
+  return nomes.every((n) => n.startsWith(pref)) ? pref : null
+}
+
 function rpcRowsToModulos(rows: RpcRow[], isPS: boolean, areaSlug: string, labelOverride?: Record<string, string>): SidebarModuleNode[] {
   // RPC ja vem ordenada (secao_ordem, ordem). Agrupar preservando a ordem
   // de aparicao da secao na lista (1a ocorrencia define a posicao).
   const grupos = new Map<string, { label: string; items: SidebarSubItemNode[] }>()
+  const prefixoArea = prefixoRedundanteArea(rows)
 
   for (const r of rows) {
     const secaoKey = r.secao ?? 'outros'
@@ -206,9 +220,10 @@ function rpcRowsToModulos(rows: RpcRow[], isPS: boolean, areaSlug: string, label
     // seções 2–4 parecerem subordinadas. Padroniza o comportamento com P&M (que não
     // tem módulo id === area). Vale pra qualquer área com landing homônimo.
     const ehLanding = r.modulo_id === areaSlug
+    const nomeExib = prefixoArea && r.nome.startsWith(prefixoArea) ? r.nome.slice(prefixoArea.length) : r.nome
     grp.items.push({
       id: r.modulo_id,
-      label: labelOverride?.[r.modulo_id] ?? r.nome,
+      label: labelOverride?.[r.modulo_id] ?? nomeExib,
       href: r.rota ?? '#',
       status: statusFromRpc(r.status),
       ...(ehLanding ? { exact: true } : {}),
