@@ -209,7 +209,20 @@ export function MaoObraTela({ contexto = "hub" }: { contexto?: "hub" | "industri
   }
 
   if (!companyId) {
-    return <div className="p-6 text-[13px] text-[#3D2314]/70">Escolha uma empresa no seletor para ver a mão de obra.</div>;
+    // Sem empresa escolhida (modo consolidado/grupo) a tela mostrava só um texto solto, sem título (h1) nem
+    // orientação do que fazer — o cabeçalho e o h1 só existiam depois de escolher a empresa. Agora o título
+    // vem sempre e o estado vazio diz o próximo passo (RD-95/RD-98: estado vazio orienta a ação).
+    return (
+      <div className="p-4 md:p-6 space-y-4 text-[#3D2314]" data-testid="mao-obra-page">
+        <header>
+          <h1 className="text-2xl font-medium flex items-center gap-2"><HardHat size={22} /> {industria ? "Pessoas e custo" : "Mão de obra"}</h1>
+          <p className="text-sm text-[#3D2314]/60">{industria ? "custo por hora e custo mensal de cada pessoa e função, a partir das fichas conferidas." : "custo da hora de cada função, a partir da equipe conferida (média do grupo de empresas)."}</p>
+        </header>
+        <div className="rounded-lg border border-[#3D2314]/15 bg-white p-6 text-[13px] text-[#3D2314]/70" data-testid="mao-obra-sem-empresa">
+          Escolha uma empresa no seletor do topo para ver a mão de obra. No modo consolidado ou de grupo, a mão de obra é apurada por empresa.
+        </div>
+      </div>
+    );
   }
   const enc = dados?.encargos;
 
