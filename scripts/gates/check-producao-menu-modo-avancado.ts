@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 let falhas = 0
 const ok = (c: boolean, m: string) => { if (!c) { falhas++; console.error('✗', m) } else console.log('✓', m) }
 
-const mig = readFileSync('supabase/migrations/20261209191145_prod_menu_modo_avancado.sql', 'utf8')
+const mig = readFileSync('supabase/migrations/20261214042745_prod_menu_modo_avancado.sql', 'utf8')
 const ordem = ['producao_montar_produto', 'producao_medir', 'producao_custo_produto', 'producao_utilidades', 'producao_bi_produtividade']
 ordem.forEach((id, i) => ok(new RegExp(`\\('${id}', ${i}\\)`).test(mig), `Produção: ${id} na posição ${i}`))
 for (const id of ['produtividade_mapa', 'produtividade_tarefas', 'produtividade_ficha_tempos', 'produtividade_produtos', 'produtividade'])
