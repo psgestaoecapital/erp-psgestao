@@ -6,7 +6,7 @@
 // 🚫 SEM R$ — margem aqui é em HORAS. Custo/preço é da GE.
 import React, { useEffect, useState, useRef, useCallback, type CSSProperties } from 'react'
 import { useRouter } from 'next/navigation'
-import { Timer, ChevronLeft, Play, Square } from 'lucide-react'
+import { Timer, ChevronLeft, Play, Square, Wrench } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { PlacaInline } from '../_components/PlacaInline'
@@ -161,7 +161,7 @@ export default function ApontamentoPage() {
     })
     setBusy(null)
     const j = data as { ok?: boolean; erro?: string } | null
-    if (error || j?.ok === false) { setMsg('❌ ' + erroAmigavel(error, codigoAmigavel(j?.erro, 'Não foi possível iniciar o apontamento.'))); return }
+    if (error || j?.ok === false) { setMsg(erroAmigavel(error, codigoAmigavel(j?.erro, 'Não foi possível iniciar o apontamento.'))); return }
     await carregarOS(osSel)
   }
 
@@ -177,11 +177,11 @@ export default function ApontamentoPage() {
     })
     setBusy(null)
     const j = data as { ok?: boolean; erro?: string; tempo_real_h?: number; execucao_gravada?: boolean } | null
-    if (error || j?.ok === false) { setMsg('❌ ' + erroAmigavel(error, codigoAmigavel(j?.erro, 'Não foi possível concluir o apontamento.'))); return }
+    if (error || j?.ok === false) { setMsg(erroAmigavel(error, codigoAmigavel(j?.erro, 'Não foi possível concluir o apontamento.'))); return }
     setTempoManual((p) => { const n = { ...p }; delete n[it.item_id]; return n })
     setObs((p) => { const n = { ...p }; delete n[it.item_id]; return n })
     setAjustando((p) => { const n = new Set(p); n.delete(it.item_id); return n })
-    setMsg(`✅ ${fmtH(j?.tempo_real_h)} registradas${j?.execucao_gravada ? ' (alimenta o tempário)' : ''}.`)
+    setMsg(`${fmtH(j?.tempo_real_h)} registradas${j?.execucao_gravada ? ' (alimenta o tempário)' : ''}.`)
     await carregarOS(osSel)
   }
 
@@ -193,7 +193,7 @@ export default function ApontamentoPage() {
     <div style={{ background: BG, minHeight: '100vh', color: ESP }}>
       <div style={{ maxWidth: 560, margin: '0 auto', padding: '16px 14px 40px' }}>
         <button onClick={() => router.push('/dashboard/oficina/patio')} style={linkBtn}><ChevronLeft size={16} /> Pátio</button>
-        <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700, marginTop: 6 }}>🔧 Oficina · Apontamento</div>
+        <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700, marginTop: 6, display: 'flex', alignItems: 'center', gap: 4 }}><Wrench size={12} /> Oficina · Apontamento</div>
         <h1 style={{ fontSize: 24, fontWeight: 700, margin: '2px 0 12px', display: 'flex', alignItems: 'center', gap: 8 }}><Timer size={22} /> {ramo.automotivo ? 'Em qual carro você vai trabalhar?' : 'Em qual trabalho você vai atuar?'}</h1>
         {eu && <div style={{ fontSize: 13, color: ESP60, marginBottom: 10 }}>Você entrou como <b style={{ color: ESP }}>{eu.nome}</b> — o tempo entra no seu nome.</div>}
         {lista.length === 0 && (
@@ -231,7 +231,7 @@ export default function ApontamentoPage() {
     <div style={{ background: BG, minHeight: '100vh', color: ESP }}>
       <div style={{ maxWidth: 560, margin: '0 auto', padding: '16px 14px 96px' }}>
         <button onClick={() => setOsSel(null)} style={linkBtn}><ChevronLeft size={16} /> Trocar {ramo.objetoLabelCurto}</button>
-        <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700, marginTop: 6 }}>🔧 Oficina · Apontamento · {osSel.numero}</div>
+        <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700, marginTop: 6, display: 'flex', alignItems: 'center', gap: 4 }}><Wrench size={12} /> Oficina · Apontamento · {osSel.numero}</div>
         <h1 style={{ fontSize: 22, fontWeight: 700, margin: '2px 0 10px' }}>{osSel.placa} · {osSel.marca} {osSel.modelo}</h1>
 
         {/* 3.4 · Executor (quem trabalha) — eu por padrão; trocar por 1 toque; digitar é exceção */}
@@ -292,7 +292,7 @@ export default function ApontamentoPage() {
                     {/* cronômetro grande ao vivo */}
                     <div style={{ textAlign: 'center', margin: '2px 0 12px' }}>
                       <div style={{ fontSize: 40, fontWeight: 800, letterSpacing: 1, color: ESP, fontVariantNumeric: 'tabular-nums', lineHeight: 1.1 }}>{fmtRelogio(ap!.iniciado_em)}</div>
-                      <div style={{ fontSize: 12, color: GOLD, fontWeight: 700 }}>⏱ em andamento</div>
+                      <div style={{ fontSize: 12, color: GOLD, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}><Timer size={12} /> em andamento</div>
                     </div>
                     {/* observação por voz (opcional) */}
                     <VozNota valor={obs[it.item_id] ?? ''} onChange={(v) => setObs((p) => ({ ...p, [it.item_id]: v }))} />
