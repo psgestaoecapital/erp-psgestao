@@ -427,3 +427,49 @@ export function podeQuarentenar(spec: string, arquivosDaPrPrimeiroVermelho: stri
   if (prTocaAreaDoSpec(arquivosDaPrPrimeiroVermelho, spec)) return { ok: false, motivo: 'a PR do 1º vermelho tocou a área do spec — é regressão da PR, não quarentena' }
   return { ok: true, motivo: 'sem relação com a PR do 1º vermelho e não-crítico' }
 }
+
+// ── SAÍDA da quarentena só COM PROVA (RD-109, Eng. Chefe 12/12/2026) ────────────────────────────────────────────
+// Incidente que criou a regra: a #8911 (desenvolvedor_5_g, 11:50Z) TIROU pauta-p2.spec.ts da quarentena afirmando o
+// conserto SEM prova de repetição; o spec voltou a flakar na MESMA linha :85 e re-derrubou o portão @pos da main
+// (re-quarentena #8966; lição licao_esteira 12/12). Regra do Eng. Chefe: "toda [LIÇÃO ESTEIRA] nasce junto com o gate
+// que impede a repetição". Aqui a repetição é impedida assim: um spec só SAI da quarentena (sua entrada removida de
+// QUARENTENA) COM PROVA de >= MIN_VERDES_SAIDA @pos-migration da main VERDES e CONSECUTIVOS desse spec, registrada
+// abaixo em QUARENTENA_RESOLVIDA (append-only, rastro de quem removeu). O gate
+// scripts/gates/check-quarentena-saida-provada.ts cobra isso NA PR, dentro do build-pr (compara QUARENTENA com a main:
+// todo spec removido precisa de uma entrada com a prova). Nunca apaga o arquivo do spec — só o tira da execução.
+export const MIN_VERDES_SAIDA = 3
+
+export type QuarentenaResolvida = {
+  spec: string          // o MESMO caminho da entrada que saiu de QUARENTENA
+  provas: number[]      // run ids dos >= MIN_VERDES_SAIDA @pos-migration da main VERDES e CONSECUTIVOS do spec
+  resolvido_em: string  // ISO 8601 de quando saiu
+  por: string           // identificador do Code/pessoa que removeu (rastro, nunca em branco)
+  obs?: string          // nota opcional (o que foi consertado)
+}
+
+// Ledger append-only das saídas provadas. Uma entrada aqui = autorização para o spec NÃO estar mais em QUARENTENA.
+export const QUARENTENA_RESOLVIDA: QuarentenaResolvida[] = [
+  /* resolvida:inicio */
+  /* resolvida:fim */
+]
+
+// Prova de saída válida: >= MIN_VERDES_SAIDA run ids, todos inteiros positivos e DISTINTOS (3 @pos verdes
+// consecutivos são 3 runs DIFERENTES — repetir o mesmo id não prova estabilidade).
+export function provaSaidaOk(provas: unknown): boolean {
+  return Array.isArray(provas)
+    && provas.every((n) => Number.isInteger(n) && (n as number) > 0)
+    && new Set(provas as number[]).size >= MIN_VERDES_SAIDA
+}
+
+export function specsResolvidos(): string[] {
+  return QUARENTENA_RESOLVIDA.map((r) => r.spec)
+}
+
+// Extrai os caminhos de spec da lista QUARENTENA de um TEXTO de e2e/quarentena.ts (para o gate comparar com a versão
+// da main sem importar a outra árvore). Lê só o bloco entre os marcadores quarentena:inicio/fim.
+export function specsQuarentenaDoTexto(texto: string): string[] {
+  const ini = texto.indexOf('quarentena:inicio')
+  const fim = texto.indexOf('quarentena:fim')
+  const bloco = ini >= 0 && fim > ini ? texto.slice(ini, fim) : ''
+  return [...bloco.matchAll(/spec:\s*'([^']+\.spec\.ts)'/g)].map((m) => m[1])
+}
