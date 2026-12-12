@@ -286,7 +286,6 @@ export default function ContratosPage(){
     setMsg(`✅ Contrato ${numero} criado com sucesso`);
     setShowNovo(false); setServicoSel("");
     setNovoContrato({cliente_id:'',cliente_nome:'',cliente_cnpj:'',cliente_email:'',tipo:'bpo_financeiro',nome:'',descricao:'',escopo:'',valor_mensal:0,data_inicio:hoje(),data_fim:'',dia_vencimento:10,periodicidade:'mensal',tipo_reajuste:'ipca',reajuste_percentual:'',mes_reajuste:1,forma_pagamento:'boleto'});
-    setBuscaCli("");
     refetchAll();
     setTimeout(()=>setMsg(""),3000);
   };
@@ -306,7 +305,6 @@ export default function ContratosPage(){
       tipo_reajuste:c.tipo_reajuste||'ipca', reajuste_percentual:c.reajuste_percentual!=null?String(c.reajuste_percentual):'', mes_reajuste:c.mes_reajuste||1,
       forma_pagamento:c.forma_pagamento||'boleto',
     });
-    setBuscaCli("");
     setShowDetalhe(null);
     setShowNovo(true);
     setMsg('Revise os dados e clique em "Incluir contrato" para criar uma cópia nova deste contrato.');
