@@ -46,6 +46,16 @@ export type SpecQuarentenado = {
 export const QUARENTENA: SpecQuarentenado[] = [
   /* quarentena:inicio */
   {
+    spec: 'e2e/jornadas/aceitacao/pauta-p2.spec.ts',
+    area: 'pauta',
+    motivo:
+      'RE-QUARENTENA (saída prematura). @pos-migration da main VERMELHO: pauta-p2.spec.ts:85 [celular] derrubou o portão em 3 dos 4 @pos desde 15:40Z (runs 48991667309 head 28288e0, 48992580178 head 1c0f95d, 48993710233 head 47577850). RD-38: NENHUM commit desde f5808ca (#8941, 15:35Z) tocou a pauta/P&M → não é regressão de PR (a kgf-taxa-cartao, causa anterior, foi resolvida pela #8941). ORIGEM da recorrência: a #8911 (desenvolvedor_5_g, 11:50Z) REMOVEU a quarentena deste spec afirmando o conserto SEM prova de repetição; o spec voltou a flakar na MESMA linha :85. NÃO-CRÍTICO (pauta/P&M; fora de financeiro/fiscal/RLS/permissão/NR-36/LGPD/Wealth). P&M está PAUSADA até a demo de 17/12 (ordem do CEO). Ordem direta do Eng. Chefe (msg 1bf52e9b, 16:19Z): re-quarentena já. Dono desenvolvedor_5_g: estabilizar o caso [celular] (timing/emulação na DEMO P&M), SEM tocar nos expects, e só remover esta entrada COM prova de 3 @pos verdes seguidos do spec (prevenção RD-109 em PR seguinte).',
+    desde: '2026-12-12T15:40:37Z',
+    runs: [48992580178, 48993710233], // 2 @pos consecutivos da main vermelhos neste spec em heads DIFERENTES e ATUAIS (1c0f95d, 47577850) -> prova não-regressão (há 3 na sequência desde 15:40Z)
+    ate: '2026-12-21', // Eng. Chefe (msg 1bf52e9b): ate 2026-12-21; spec em testIgnore (não roda). Dono desenvolvedor_5_g estabiliza e remove COM prova de 3 verdes.
+    code: 'desenvolvedor_5_g',
+  },
+  {
     spec: 'e2e/jornadas/aceitacao/pm-social.spec.ts',
     area: 'pm-social',
     motivo:
