@@ -33,3 +33,21 @@ UPDATE public.system_screens
 UPDATE public.system_screens
    SET titulo = 'PS EHS · Documentos da empresa', descricao_funcional = 'Documentos de SST por empresa'
  WHERE id = 'dashboard.compliance_empresa' AND titulo = 'Compliance Empresa';
+
+-- Varredura completa (CEO 12/12 11:56: "onde tiver compliance, substitui por EHS"):
+-- plano contratado (chip "Áreas contratadas (planos)" do Admin) e a ajuda do botão do ponto.
+UPDATE public.plan_catalog
+   SET nome = 'PS EHS'
+ WHERE id = 'v15_compliance' AND nome = 'Compliance';
+
+UPDATE public.plan_catalog
+   SET description_v15 = replace(description_v15, 'Compliance', 'PS EHS')
+ WHERE id = 'v15_gestao_empresarial_pro' AND description_v15 LIKE '%Compliance%';
+
+UPDATE public.erp_ajuda_campo
+   SET rotulo = replace(rotulo, 'Importar pro Compliance', 'Importar para o PS EHS'),
+       o_que_preencher = replace(o_que_preencher, 'Compliance', 'PS EHS'),
+       para_que_serve = replace(para_que_serve, 'Compliance', 'PS EHS'),
+       exemplo = replace(exemplo, 'Compliance', 'PS EHS')
+ WHERE chave = 'ponto.importar_compliance'
+   AND (rotulo LIKE '%Compliance%' OR o_que_preencher LIKE '%Compliance%' OR para_que_serve LIKE '%Compliance%' OR exemplo LIKE '%Compliance%');

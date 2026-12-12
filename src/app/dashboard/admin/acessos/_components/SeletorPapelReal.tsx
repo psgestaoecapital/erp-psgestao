@@ -14,7 +14,7 @@ const CAMADAS: { v: string; l: string }[] = [
   { v: "supervisao", l: "Supervisão" }, { v: "especialista", l: "Especialista" }, { v: "operacao", l: "Operação" },
 ];
 const AREA_LBL: Record<string, string> = {
-  producao: "Produção", comercial: "Comercial", rh: "RH", compliance: "Compliance / SST", administrativo: "Administrativo",
+  producao: "Produção", comercial: "Comercial", rh: "RH", compliance: "PS EHS (SST)", administrativo: "Administrativo",
   ti: "TI", financeiro: "Financeiro", compras: "Compras", obras: "Obras", orcamentos: "Orçamentos", campo: "Campo",
   portal: "Portal do cliente", criacao: "Criação", atendimento: "Atendimento", midia: "Mídia",
 };
