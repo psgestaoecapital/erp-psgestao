@@ -1,7 +1,7 @@
 // Gate · Aprovação pelos sócios (CEO 06/11/2026 — "nada deve ficar parado; deve fluir com OK de qualquer um de nós").
 // Sem rede. Confere: (1) só aprovador LOGADO decide (fn__aprovador_pr_assert com auth.uid) e a autoria é auth.uid();
 // (2) as funções do workflow só pelo canal de serviço; (3) RLS ligada nas 3 tabelas, sem policy recursiva;
-// (4) a decisão é presa à versão (patch-id) e exige justificativa; (5) o workflow só põe `ceo-aprovado` em decisão
+// (4) a decisão é presa à versão (patch-id) — a justificativa é OPCIONAL desde o CEO 12/12 10:43; (5) o workflow só põe `ceo-aprovado` em decisão
 // APROVADA, comenta quem decidiu e não faz checkout de PR; (6) a tela lê só as RPCs e tem "?" com chave cadastrada.
 import { readFileSync, readdirSync } from 'node:fs'
 import { itemDaBandeja, patchIdDe } from '../dev/bandeja-socios.mjs'
@@ -35,7 +35,13 @@ for (const f of ['fn_pr_bandeja_sincronizar(jsonb)', 'fn_pr_aprovacao_pendentes(
 ok((sql.match(/PERFORM public\.fn__agente_assert_servico\(\)/g) || []).length === 3, 'funções do workflow conferem o canal de serviço')
 for (const t of ['erp_aprovador_pr', 'erp_pr_bandeja', 'erp_pr_aprovacao']) ok(sql.includes(`ALTER TABLE public.${t} ENABLE ROW LEVEL SECURITY`), `RLS ligada: ${t}`)
 ok((sql.match(/USING \(public\.fn__eh_aprovador_pr\(\)\)/g) || []).length === 3 && !/USING \(EXISTS \(SELECT 1 FROM public\.erp_aprovador_pr/.test(sql), 'policies sem recursão')
-ok(/'versao_mudou'/.test(sql) && /'justificativa_curta'/.test(sql), 'decisão presa à versão e com justificativa')
+ok(/'versao_mudou'/.test(sql), 'decisão presa à versão (patch-id)')
+// CEO 12/12 10:43: justificativa opcional — a definição VIGENTE não pode voltar a exigir texto mínimo
+const vig = readdirSync('supabase/migrations').filter((f) => f.endsWith('.sql')).sort()
+  .map((f) => readFileSync(`supabase/migrations/${f}`, 'utf8'))
+  .filter((t) => /FUNCTION public\.fn_pr_bandeja_aprovar\(/.test(t)).pop() ?? ''
+ok(!/justificativa_curta/.test(vig.replace(/--.*$/gm, '')), 'justificativa opcional na definição vigente (CEO 12/12)')
+ok(!/justificativa_curta/.test(tela), 'tela não exige justificativa')
 ok(/'jordana-code', u\.id, 'code-jordana', true/.test(sql), 'Jordana com escopo de chamados')
 ok(!/\bDELETE\s+FROM\b|\bTRUNCATE\b|\bDROP\s+(TABLE|FUNCTION|COLUMN)\b/i.test(sql), 'nada apagado')
 ok(!/ref: \$\{\{ github\.event\.pull_request/.test(wf) && /default_branch/.test(wf), 'workflow roda o código da main, sem checkout de PR')
