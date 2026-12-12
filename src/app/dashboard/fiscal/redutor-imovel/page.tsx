@@ -21,6 +21,7 @@ import { TabelaPremium, type ColunaTabela, type AcaoLinha } from '@/components/c
 import { FormularioLateral } from '@/components/comum/FormularioLateral'
 import { EstadoVazio } from '@/components/comum/EstadosTela'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { AnexosRedutor } from './AnexosRedutor'
 
 const ROTA = '/dashboard/fiscal/redutor-imovel'
 
@@ -131,6 +132,8 @@ export default function RedutorImovelPage() {
   const [rascunho, setRascunho] = useState<Rascunho>(rascunhoVazio())
   const [salvando, setSalvando] = useState(false)
   const [erroForm, setErroForm] = useState<string | null>(null)
+
+  const [anexoDe, setAnexoDe] = useState<Item | null>(null)
 
   const [excluir, setExcluir] = useState<Item | null>(null)
   const [motivoExcluir, setMotivoExcluir] = useState('')
@@ -261,6 +264,7 @@ export default function RedutorImovelPage() {
   ]
 
   const acoes: AcaoLinha<Item>[] = [
+    { rotulo: 'Anexos', onClick: (i) => setAnexoDe(i) },
     { rotulo: 'Editar', onClick: (i) => abrirEdicao(i) },
     { rotulo: 'Excluir', destrutiva: true, onClick: (i) => { setErroExcluir(null); setMotivoExcluir(''); setExcluir(i) } },
   ]
@@ -474,6 +478,13 @@ export default function RedutorImovelPage() {
           </div>
         </div>
       ) : null}
+
+      <AnexosRedutor
+        aberto={anexoDe != null}
+        aoFechar={() => setAnexoDe(null)}
+        redutorId={anexoDe?.id ?? null}
+        redutorDescricao={anexoDe?.descricao ?? ''}
+      />
     </PaginaPremium>
   )
 }
