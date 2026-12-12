@@ -392,7 +392,7 @@ export default function AnalisesPage(){
             </div>
           </div>
         </div>
-        <div style={{display:"flex",alignItems:"center",gap:6}}>
+        <div data-ajuda="analises.filtro_empresa" style={{display:"flex",alignItems:"center",gap:6}}>
           {grupoEmpresas.length>1&&(
             <select className={isDemoMode?"ps-blur":""} value={empresaSel} onChange={e=>setEmpresaSel(e.target.value)} style={{background:BG3,border:`1px solid ${BD}`,color:GOL,borderRadius:6,padding:"4px 8px",fontSize:12,fontWeight:600,maxWidth:200}}>
               <option value="consolidado">📊 Todas ({dbCompanies.length})</option>
