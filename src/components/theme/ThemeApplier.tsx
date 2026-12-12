@@ -7,18 +7,22 @@ import { supabase } from '@/lib/supabase'
 import { aplicarTema } from '@/theme/aplicar-tema'
 import { MODO_DEFAULT, type ModoTema, TEMA_DEFAULT } from '@/theme/theme-presets'
 import { aplicarPadraoUi, buscarPadraoUi, sanitizarCoresUsuario, type UiPadraoOverride } from '@/theme/ui-padrao'
+import { aplicarEstiloPremium, ESTILO_PADRAO, sanitizarEstilo } from '@/theme/estilo-premium'
 
 export default function ThemeApplier() {
   useEffect(() => {
     // RD-106: publica o padrão de tela (--ps-*) na hora com os defaults (= seed), sem piscar, e reaplica ao ler a RPC.
     aplicarPadraoUi(null)
     aplicarTema(TEMA_DEFAULT, MODO_DEFAULT)
+    // Estilo ultra premium (CEO 12/12): barra, ouro e paleta interna por cima do padrão — o da casa na hora, o do usuário
+    // ao ler a preferência. Sempre por ÚLTIMO, porque aplicarPadraoUi/aplicarTema regravam as mesmas variáveis.
+    aplicarEstiloPremium(ESTILO_PADRAO)
     let vivo = true
     ;(async () => {
       let padrao: UiPadraoOverride | null = null
       try {
         padrao = await buscarPadraoUi()
-        if (vivo && padrao) aplicarPadraoUi(padrao)
+        if (vivo && padrao) { aplicarPadraoUi(padrao); aplicarEstiloPremium(ESTILO_PADRAO) }
       } catch { /* RPC ausente (pré-migration) → segue nos defaults */ }
       try {
         const { data } = await supabase.from('erp_usuario_preferencia').select('tema, modo, cores').maybeSingle()
@@ -32,6 +36,7 @@ export default function ThemeApplier() {
             const base = padrao ?? {}
             aplicarPadraoUi({ ...base, cores: { ...(base.cores ?? {}), ...coresUsuario } })
           }
+          aplicarEstiloPremium(sanitizarEstilo((data.cores as { estilo?: unknown } | null)?.estilo))
         }
       } catch { /* sem preferência → segue no default */ }
     })()

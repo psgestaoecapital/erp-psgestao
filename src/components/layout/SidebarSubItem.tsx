@@ -18,29 +18,30 @@ export default function SidebarSubItem({ item, isActive, onNavigate }: Props) {
     <Link
       href={item.href}
       onClick={onNavigate}
+      aria-current={isActive ? 'page' : undefined}
       className={[
         'flex items-center justify-between',
-        'pl-7 pr-4 py-2 text-[12.5px]',
+        'pl-3 pr-3 py-2 text-[12.5px] mx-1.5 rounded-md',
         'transition-colors',
-        'border-l-[3px]',
         isActive
-          ? 'bg-[#C8941A]/15 text-[#FAF7F2] font-medium border-[#C8941A]'
-          : 'text-[#FAF7F2]/75 hover:bg-white/8 hover:text-[#FAF7F2] border-transparent',
+          ? 'bg-white/10 text-[var(--ps-estrutura-texto)] font-semibold'
+          : 'text-[var(--ps-estrutura-texto)]/75 hover:bg-white/8 hover:text-[var(--ps-estrutura-texto)]',
         emBreve ? 'opacity-60' : '',
       ].join(' ')}
     >
       <span className="flex items-center gap-2 min-w-0">
+        {/* subitem da tela atual: ponto de ouro antes do nome (CEO 12/12) */}
+        <span aria-hidden className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${isActive ? 'bg-[var(--ps-ouro,#C8941A)]' : 'bg-transparent'}`} />
         <span className="truncate">{item.label}</span>
         {item.badge && (
-          <span className="text-[9px] px-1.5 py-0.5 bg-[#C8941A]/30 text-[#FAF7F2] rounded uppercase tracking-wider flex-shrink-0" data-testid="menu-selo">
+          <span className="text-[9px] px-1.5 py-0.5 bg-[var(--ps-ouro,#C8941A)]/30 text-[var(--ps-estrutura-texto)] rounded uppercase tracking-wider flex-shrink-0" data-testid="menu-selo">
             {item.badge}
           </span>
         )}
         {ps && emBreve && (
-          <span className="text-[9px] text-[#FAF7F2]/40 italic flex-shrink-0">em breve</span>
+          <span className="text-[9px] text-[var(--ps-estrutura-texto)]/40 italic flex-shrink-0">em breve</span>
         )}
       </span>
-      {isActive && <span className="text-[#C8941A] text-[9px]">●</span>}
     </Link>
   )
 }

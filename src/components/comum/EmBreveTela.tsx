@@ -32,7 +32,7 @@ export type EmBreveTelaProps = ConteudoEmBreveProps & {
 
 const card: CSSProperties = {
   background: 'var(--ps-superficie, #FFFFFF)',
-  border: '1px solid var(--ps-borda, #ECE7E1)',
+  border: '1px solid var(--ps-moldura, var(--ps-borda, #ECE7E1))',
   borderRadius: 'var(--ps-raio-cartao, 12px)',
   padding: 'var(--ps-space-5, 24px)',
 }
@@ -135,7 +135,7 @@ export function ConteudoEmBreve({ resumo, vaiExistir, hoje, previsao, icone: Ico
                   className="flex items-start"
                   style={{
                     gap: 'var(--ps-space-2, 8px)',
-                    border: '1px solid var(--ps-borda, #ECE7E1)',
+                    border: '1px solid var(--ps-moldura, var(--ps-borda, #ECE7E1))',
                     borderRadius: 'var(--ps-raio-cartao, 12px)',
                     padding: 'var(--ps-space-4, 16px)',
                     textDecoration: 'none',
