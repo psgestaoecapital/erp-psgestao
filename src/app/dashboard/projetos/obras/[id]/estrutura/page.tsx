@@ -7,6 +7,7 @@ import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import { ehUuid, erroAmigavel } from '@/lib/erroAmigavel'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { CampoDecimal } from '@/components/comum/CampoDecimal'
 
 const ROTA = '/dashboard/projetos/obras/[id]/estrutura'
 const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', LINE = '#E7DED3', MUT = 'rgba(61,35,20,0.55)', VERM = '#B91C1C'
@@ -153,9 +154,9 @@ export default function EstruturaObraPage({ params }: { params: Promise<{ id: st
           <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: GOLD, fontWeight: 700 }}>Áreas (m²) e vagas</div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
             <label style={lbl}><span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>Área privativa (m²) <AjudaCampo chave={AJUDA_AREA.priv} rota={ROTA} /></span>
-              <input type="number" step="0.01" min="0" data-testid="area-privativa" style={campoNum} value={areaDraft.area_privativa_m2 ?? ''} onChange={(e) => setAreaDraft((s) => ({ ...s, area_privativa_m2: toNum(e.target.value) }))} /></label>
+              <CampoDecimal step="0.01" min={0} testId="area-privativa" style={campoNum} value={areaDraft.area_privativa_m2} onChange={(n) => setAreaDraft((s) => ({ ...s, area_privativa_m2: n }))} /></label>
             <label style={lbl}><span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>Área comum (m²) <AjudaCampo chave={AJUDA_AREA.comum} rota={ROTA} /></span>
-              <input type="number" step="0.01" min="0" data-testid="area-comum" style={campoNum} value={areaDraft.area_comum_m2 ?? ''} onChange={(e) => setAreaDraft((s) => ({ ...s, area_comum_m2: toNum(e.target.value) }))} /></label>
+              <CampoDecimal step="0.01" min={0} testId="area-comum" style={campoNum} value={areaDraft.area_comum_m2} onChange={(n) => setAreaDraft((s) => ({ ...s, area_comum_m2: n }))} /></label>
             <label style={lbl}><span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>Vagas simples <AjudaCampo chave={AJUDA_AREA.vs} rota={ROTA} /></span>
               <input type="number" step="1" min="0" data-testid="vagas-simples" style={campoNum} value={areaDraft.vagas_simples ?? ''} onChange={(e) => setAreaDraft((s) => ({ ...s, vagas_simples: toNum(e.target.value) }))} /></label>
             <label style={lbl}><span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>Vagas duplas <AjudaCampo chave={AJUDA_AREA.vd} rota={ROTA} /></span>
