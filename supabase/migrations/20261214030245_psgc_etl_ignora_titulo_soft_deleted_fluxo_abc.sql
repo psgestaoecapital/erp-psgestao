@@ -254,6 +254,32 @@ $function$;
 -- Reprocessa (re-enfileira) os jobs de dinheiro que estavam em erro, para os read-models
 -- (fluxo/ABC/DRE) voltarem ao estado correto com as funções corrigidas.
 -- Idempotente: só toca jobs status='erro' destes três tipos.
+--
+-- CONSERTO-MAIN (auditor_pdca_2, deploy-migrations vermelho 12/12 03:46): o UPDATE original
+-- flipava TODAS as linhas 'erro' de uma vez; como há centenas de tentativas fracassadas por
+-- (company_id,tipo,ano,mes) (DEMO GE: 1747 'erro' em só 3 chaves), elas colapsavam na MESMA chave
+-- e violavam o índice parcial único idx_jobs_dedup (ativo só p/ status 'pendente'/'processando').
+-- Correção: reativar APENAS UMA linha 'erro' por chave de dedup, e só quando não há job ativo dela.
+-- As demais linhas 'erro' ficam como estão (não entram no índice parcial). Basta 1 job por período
+-- para o worker recomputar o read-model daquela chave. Sem mudança de dado de cliente nem de dinheiro.
+WITH ativos AS (
+  SELECT company_id, tipo, COALESCE(ano, 0) AS a, COALESCE(mes, 0) AS m
+  FROM public.psgc_job_queue
+  WHERE status IN ('pendente', 'processando')
+    AND tipo IN ('recalcular_fluxo', 'recalcular_abc', 'recalcular_dre_mes')
+),
+cand AS (
+  SELECT DISTINCT ON (j.company_id, j.tipo, COALESCE(j.ano, 0), COALESCE(j.mes, 0)) j.id
+  FROM public.psgc_job_queue j
+  WHERE j.status = 'erro'
+    AND j.tipo IN ('recalcular_fluxo', 'recalcular_abc', 'recalcular_dre_mes')
+    AND NOT EXISTS (
+      SELECT 1 FROM ativos a
+      WHERE a.company_id = j.company_id AND a.tipo = j.tipo
+        AND a.a = COALESCE(j.ano, 0) AND a.m = COALESCE(j.mes, 0)
+    )
+  ORDER BY j.company_id, j.tipo, COALESCE(j.ano, 0), COALESCE(j.mes, 0), j.id
+)
 UPDATE public.psgc_job_queue
    SET status = 'pendente', tentativas = 0, erro_mensagem = NULL, completed_at = NULL, started_at = NULL
- WHERE status = 'erro' AND tipo IN ('recalcular_fluxo','recalcular_abc','recalcular_dre_mes');
+ WHERE id IN (SELECT id FROM cand);
