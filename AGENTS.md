@@ -676,3 +676,26 @@ Registro: `erp_contexto_projeto` 2965e4a6. Tela: `/dashboard/conformidade-legal`
 
 **ORDEM DA FILA (todos os Codes):** acrescente **`a0) item de legislação (tag radar/RD-107) vem ANTES de P0 de feature`** — ou
 seja, legislação é o primeiro item de toda fila, antes mesmo dos P0 de funcionalidade; só a main vermelha vem antes.
+
+# RD-108 — Chamado de cliente vira PRODUTO, nunca personalização (CEO 12/12/2026 10:15, INEGOCIÁVEL — todos os Codes)
+Registro: `erp_contexto_projeto` (RD-108). Vale junto com a RD-107 (legislação primeiro) e as RD-95/96/100.
+1. **Genérico sempre.** Todo pedido de cliente é resolvido como funcionalidade do ERP para TODAS as empresas e verticais
+   onde fizer sentido — nunca um ajuste que só serve àquela empresa. A PR diz, no corpo, **em quais outras verticais a
+   solução vale** (linha `Vale para: <verticais>`). Diferença legítima entre empresas é **configuração no banco** (parâmetro
+   por `company_id`, com "?" explicando), nunca código.
+2. **Proibido:** id de empresa cravado no código (gate `scripts/gates/check-sem-empresa-cravada.ts`), `if` por nome/CNPJ de
+   cliente, tela ou campo que só aparece para um cliente, texto com nome de cliente, leiaute copiado do sistema anterior
+   do cliente ou de concorrente (RD-96/100). Dado de demonstração só nas empresas DEMO (`b0700000-…`).
+3. **Não piorar outra vertical.** Antes de abrir a PR, confira que a mudança não quebra nem polui a tela de outra vertical
+   que usa o mesmo componente/função (abra a tela equivalente em outra DEMO). Mudança em componente comum = prova em 2 DEMO.
+4. **Escopo do blueprint.** Chamado que já é requisito → `Atende: req <id>` na PR. Cabe no escopo e não existe → peça ao
+   Eng. Chefe o requisito novo (rascunho de blueprint) antes de construir. Fora do escopo do produto → não construa:
+   rascunho de resposta ao cliente explicando, que sai só com o OK do CEO/sócio dono.
+5. **Leitura e distribuição dos chamados.** Todo chamado aberto (`sugestoes` nova/em_analise) tem UMA tarefa aberta na
+   caixa do Dev dono da vertical — distribuído pelo roteador (`fn_chamados_rotear`, cron a cada 20 min, dono por vertical em
+   `fn_chamado_dev_por_vertical`, nunca Code pausado). Bug de cliente real antes de melhoria; chamado com norma = RD-107.
+   Chamado recusado mais de 3 vezes é decidido pelo Eng. Chefe no mesmo dia (nunca re-roteado igual).
+6. **Auditoria diária (dimensão K do protocolo):** confere todo dia que (a) nenhum chamado aberto está sem tarefa, (b) o
+   roteador e os demais crons críticos rodaram com sucesso nas últimas 24 h — rodada falhando = achado CRÍTICO no mesmo
+   dia, (c) nenhuma PR publicada nas últimas 24 h criou algo específico de uma empresa (gate + leitura do diff das PRs de
+   chamado).
