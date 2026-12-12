@@ -87,6 +87,8 @@ export const PENDENCIA_TEXTO: Record<string, string> = {
   sem_kg_peca: 'Falta o kg por peça do produto: informe o peso aproximado no cadastro.',
   sem_custo_mp: 'Falta o custo da matéria-prima: informe o R$/kg da origem.',
   sem_utilidades: 'Utilidades sem dado: cadastre energia, frio e água em Utilidades para completar o custo.',
+  utilidades_sem_leitura: 'Utilidades cadastradas, mas sem mês calculado: lance as leituras e toque em Recalcular em Utilidades.',
+  utilidades_mes_anterior: 'Utilidades do último mês calculado (o mês escolhido ainda não tem leitura ou volume).',
   comuns_nao_alocados: 'O que falta: cadastrar os outros cortes desta origem (ex.: a bola toda). Enquanto só alguns cortes estão cadastrados, parte dos passos comuns fica "não distribuída" — ela não entra no custo deste corte.',
 }
 
