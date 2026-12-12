@@ -16,12 +16,27 @@ export function codeDoCorpo(corpo) {
   return m ? m[1].toLowerCase() : null
 }
 
+// Gráfico "Verticais rumo a 95%" (CEO 12/12/2026 09:15): o Code declara no corpo da PR quais requisitos ESSENCIAIS do
+// blueprint a PR entrega por inteiro — linha "Atende: req 1a2b3c4d, req 5e6f7a8b" (prefixo de 8 hex do id do
+// requisito, ou o uuid inteiro). Na publicação, o banco registra a cobertura 'atendido' desses requisitos e o anel da
+// vertical avança na hora. Fatia parcial NÃO entra no "Atende:" (a reauditoria diária confere e desfaz o que não estiver).
+export function atendeDoCorpo(corpo) {
+  const out = new Set()
+  for (const linha of String(corpo ?? '').split('\n')) {
+    const m = /^[ \t>*_-]*Atende:[ \t*_]*(.+)$/i.exec(linha)
+    if (!m) continue
+    for (const r of m[1].matchAll(/req[\s#:]*([0-9a-f]{8}(?:-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?)/gi)) out.add(r[1].toLowerCase())
+  }
+  return [...out]
+}
+
 export function viaDaPr(pr) {
   return (pr?.labels ?? []).some((l) => (typeof l === 'string' ? l : l?.name) === 'revisao-eng-chefe') ? 'revisada' : 'rapida'
 }
 
 function base(pr, code) {
-  return { pr_numero: pr.number, titulo: String(pr.title ?? ''), code: code || SEM_CODE, via: viaDaPr(pr), url: pr.html_url ?? null }
+  return { pr_numero: pr.number, titulo: String(pr.title ?? ''), code: code || SEM_CODE, via: viaDaPr(pr), url: pr.html_url ?? null,
+    atende_req: atendeDoCorpo(pr.body) }
 }
 
 // Linhas a gravar para um evento do webhook (pull_request_target). `code` já resolvido.
@@ -77,9 +92,18 @@ export async function resolverCode(pr) {
 
 export async function gravar(linhas) {
   if (!linhas.length) return 0
-  await supa('erp_dev_entrega?on_conflict=pr_numero,evento,sha', {
-    method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(linhas),
+  const enviar = (ls) => supa('erp_dev_entrega?on_conflict=pr_numero,evento,sha', {
+    method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(ls),
   })
+  try {
+    await enviar(linhas)
+  } catch (e) {
+    // a coluna atende_req chega pela migration do mesmo merge; se o registrar rodar antes do deploy-migrations, grava sem ela
+    // (a próxima carga — a cada push na main e a cada 20 min — completa o campo e o gatilho registra a cobertura).
+    if (!/atende_req/.test(String(e?.message))) throw e
+    console.log('::warning::coluna atende_req ainda não existe no banco — gravando sem ela nesta rodada')
+    await enviar(linhas.map(({ atende_req, ...resto }) => resto))
+  }
   return linhas.length
 }
 
