@@ -23,7 +23,8 @@ test.describe('BOM · estoque real + local + EPI + manual @pos-migration', () =>
       servicoId = serv.id
       p1 = (await dbInsert<{ id: string }>('erp_produtos', { company_id: DEMO_REVENDA, codigo: `P1-${tag}`, nome: 'Produto Material Teste', unidade: 'un', preco_custo: 10, ativo: true })).id
       p2 = (await dbInsert<{ id: string }>('erp_produtos', { company_id: DEMO_REVENDA, codigo: `P2-${tag}`, nome: 'Luva Nitrílica Teste', unidade: 'par', preco_custo: 8, ativo: true })).id
-      moId = (await dbInsert<{ id: string }>('projetos_mao_obra', { company_id: DEMO_REVENDA, funcao: `Pedreiro Teste ${tag}`, custo_hora: 30, ativo: true })).id
+      // encargos_pct: 0 → custo_hora cru (a F1 #8937 passou a aplicar custo_hora × (1 + encargos_pct/100); default da coluna = 80)
+      moId = (await dbInsert<{ id: string }>('projetos_mao_obra', { company_id: DEMO_REVENDA, funcao: `Pedreiro Teste ${tag}`, custo_hora: 30, encargos_pct: 0, ativo: true })).id
 
       // material via produto do estoque (2 × 10 = 20)
       bomIds.push((await dbInsert<{ id: string }>('projetos_servicos_bom', { servico_id: servicoId, tipo: 'insumo', produto_id: p1, quantidade: 2, perda_pct: 0, ordem: 1 })).id)
