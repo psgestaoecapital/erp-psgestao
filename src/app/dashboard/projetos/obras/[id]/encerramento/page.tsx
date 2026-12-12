@@ -520,7 +520,7 @@ export default function EncerramentoObraPage({ params }: { params: Promise<{ id:
                     <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
                       {visiveis.map((row) => (
                         <li key={row.id} style={{ background: BG, border: `0.5px solid ${LINE}`, borderRadius: 8, padding: '10px 12px', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                          <span style={{ fontSize: 10.5, fontWeight: 700, color: GOLD, textTransform: 'uppercase', letterSpacing: 0.5, minWidth: 92 }}>{tipoLabel(row.tipo)}</span>
+                          <span style={{ fontSize: 12, fontWeight: 700, color: GOLD, textTransform: 'uppercase', letterSpacing: 0.5, minWidth: 92 }}>{tipoLabel(row.tipo)}</span>
                           <div style={{ flex: 1, minWidth: 160 }}>
                             <div style={{ fontSize: 13, color: ESP, fontWeight: 500, wordBreak: 'break-word' }}>{row.nome_arquivo}</div>
                             <div style={{ fontSize: 11, color: MUT, marginTop: 2 }}>{fmtTamanho(row.tamanho_bytes)} · enviado em {fmtData(row.enviado_em)}</div>
