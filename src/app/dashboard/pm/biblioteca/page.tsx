@@ -5,7 +5,7 @@
 // com o cliente e o job de origem e o link de nuvem como fonte. Busca por texto e marcação por IA vêm na fatia 09.
 // RD-106: casco PaginaPremium + kit (TabelaPremium, EstadoVazio, Esqueleto) + tokens --ps-*. RD-95: "?" nos campos.
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
-import { Images, ExternalLink, CheckCircle2, Tag, Sparkles } from 'lucide-react'
+import { Images, ExternalLink, CheckCircle2, Tag, Sparkles, Film, FileText, Palette } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
@@ -43,6 +43,45 @@ function normaliza(s: string): string {
     .replace(/[̀-ͯ]/g, '')
     .toLowerCase()
     .trim()
+}
+
+// Biblioteca de ATIVOS (req 34215aaf): o acervo é de fotos, vídeos e artes — então cada peça mostra o TIPO de
+// mídia (lido pela extensão do arquivo ou do link), e a foto ganha uma miniatura de verdade. Sem rede extra e
+// sem campo novo: usa o arquivo/link que já vêm da RPC. Link quebrado ou não-imagem cai no ícone do tipo.
+type Midia = { rotulo: string; tipo: 'foto' | 'video' | 'documento' | 'arte' | 'arquivo' }
+function tipoMidia(arquivo: string, link: string): Midia {
+  const base = (arquivo || link || '').toLowerCase()
+  const ext = base.split('?')[0].split('#')[0].match(/\.([a-z0-9]+)$/)?.[1] ?? ''
+  if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'heic', 'bmp'].includes(ext)) return { rotulo: 'Foto', tipo: 'foto' }
+  if (['mp4', 'mov', 'webm', 'mkv', 'avi', 'm4v'].includes(ext)) return { rotulo: 'Vídeo', tipo: 'video' }
+  if (['pdf', 'doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx', 'txt'].includes(ext)) return { rotulo: 'Documento', tipo: 'documento' }
+  if (['ai', 'psd', 'fig', 'sketch', 'xd', 'eps', 'indd', 'cdr'].includes(ext)) return { rotulo: 'Arte', tipo: 'arte' }
+  return { rotulo: 'Arquivo', tipo: 'arquivo' }
+}
+
+// Miniatura da peça: foto com link válido vira preview de verdade; o resto (e foto com link quebrado) mostra o
+// ícone do tipo, para a biblioteca ficar visual (fotos/vídeos/artes) sem depender da rede.
+function MidiaThumb({ peca }: { peca: Peca }) {
+  const midia = tipoMidia(peca.arquivo_nome, peca.link_nuvem)
+  const [falhou, setFalhou] = useState(false)
+  const Icone = midia.tipo === 'video' ? Film : midia.tipo === 'documento' ? FileText : midia.tipo === 'arte' ? Palette : Images
+  const mostrarFoto = midia.tipo === 'foto' && !!peca.link_nuvem && !falhou
+  return (
+    <div style={thumbTile} aria-hidden="true">
+      {mostrarFoto ? (
+        <img
+          src={peca.link_nuvem}
+          alt=""
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onError={() => setFalhou(true)}
+          style={thumbImg}
+        />
+      ) : (
+        <Icone size={18} strokeWidth={1.75} style={{ color: 'var(--ps-icone)' }} />
+      )}
+    </div>
+  )
 }
 
 export default function BibliotecaPage() {
@@ -164,15 +203,21 @@ export default function BibliotecaPage() {
       chave: 'peca',
       titulo: 'Peça',
       ajudaChave: 'pm.biblioteca.col_peca',
-      render: (p) => (
-        <div>
-          <div style={{ fontWeight: 600, color: 'var(--ps-texto)' }}>{p.titulo}</div>
-          <div style={{ fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-texto-suave)' }}>
-            versão {p.versao}
-            {p.arquivo_nome ? ` · ${p.arquivo_nome}` : ''}
+      render: (p) => {
+        const midia = tipoMidia(p.arquivo_nome, p.link_nuvem)
+        return (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--ps-space-2, 8px)' }}>
+            <MidiaThumb peca={p} />
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontWeight: 600, color: 'var(--ps-texto)' }}>{p.titulo}</div>
+              <div style={{ fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-texto-suave)' }}>
+                versão {p.versao} · {midia.rotulo}
+                {p.arquivo_nome ? ` · ${p.arquivo_nome}` : ''}
+              </div>
+            </div>
           </div>
-        </div>
-      ),
+        )
+      },
       larguraMin: 260,
     },
     {
@@ -418,6 +463,19 @@ export default function BibliotecaPage() {
   )
 }
 
+const thumbTile: CSSProperties = {
+  flexShrink: 0,
+  width: 40,
+  height: 40,
+  borderRadius: 'var(--ps-raio, 10px)',
+  border: '1px solid var(--ps-borda)',
+  background: 'var(--ps-fundo)',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  overflow: 'hidden',
+}
+const thumbImg: CSSProperties = { width: '100%', height: '100%', objectFit: 'cover' }
 const chipTag: CSSProperties = {
   display: 'inline-flex', alignItems: 'center',
   fontSize: 'var(--ps-fs-xs)', fontWeight: 600, color: 'var(--ps-texto)',
