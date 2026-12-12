@@ -39,6 +39,13 @@ const nextConfig: NextConfig = {
   images: {
     remotePatterns: [{ protocol: 'https', hostname: '*.supabase.co' }],
   },
+  // Vercel: build de produção morrendo por FALTA DE MEMÓRIA (8 GB) de forma intermitente — 3 de ~20 deploys da main em
+  // 12/12 (#8086, #8898, #8903: "Build Failed (out of memory)"). Medida do guia oficial (docs/01-app/02-guides/
+  // memory-usage.md): a checagem de tipos sai SÓ do build da Vercel — ela já roda no build-pr (GitHub Actions, sem a
+  // variável VERCEL), que a fila exige verde antes de publicar; nada chega à main sem tipos conferidos. Sem source maps de
+  // servidor no build (também do guia). Eng. Chefe 12/12/2026.
+  typescript: { ignoreBuildErrors: process.env.VERCEL === '1' },
+  experimental: { serverSourceMaps: false },
   poweredByHeader: false,
   compress: true,
   // FIX-NAV-COMMERCE-EM-GE-v1 · redirects 308 permanentes pras rotas canonicas
