@@ -229,7 +229,7 @@ Responder chamado exige usuário logado (`auth.uid()`), e a rotina/Code é conex
 # Aprovação pelos SÓCIOS (CEO 06/11/2026) — "nada deve ficar parado; deve fluir com OK de qualquer um de nós"
 Gilberto (CEO), Rodrigo e Jordana aprovam **igual** — qualquer PR da bandeja (inclusive de outros Codes) e qualquer OK de núcleo.
 - **PR na "BANDEJA DO CEO"** do revisor: qualquer sócio aprova/recusa no ERP (tela principal da Central (/dashboard/dev) › **Aprovações dos sócios**,
-  `fn_pr_bandeja_aprovar`, logado, justificativa obrigatória, presa ao patch-id da bandeja). O workflow `bandeja-socios.yml`
+  `fn_pr_bandeja_aprovar`, logado, justificativa OPCIONAL (CEO 12/12), presa ao patch-id da bandeja). O workflow `bandeja-socios.yml`
   (a cada 15 min) entrega no GitHub: comentário `OK DE SÓCIO #N — <nome>` + etiqueta **`ceo-aprovado`**. Para o revisor e a
   fila, `ceo-aprovado` posta assim vale **exatamente** como a do CEO.
 - **OK de núcleo da caixa** (`requer_ok_ceo`): além do Eng. Chefe (`fn_agente_mensagem_ok_ceo`), qualquer sócio logado dá o OK

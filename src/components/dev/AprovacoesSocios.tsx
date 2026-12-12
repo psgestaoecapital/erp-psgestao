@@ -20,7 +20,6 @@ type Nucleo = { id: string; para: string; de: string; assunto: string | null; cr
 type Dados = { ok: boolean; eu: string; aguardando: Item[]; decididas: Decidida[]; nucleo: Nucleo[]; em_andamento?: Nucleo[] }
 
 const ERROS: Record<string, string> = {
-  justificativa_curta: 'Escreva a justificativa (mínimo 10 letras).',
   pr_fora_da_bandeja: 'Essa PR já saiu da bandeja (decidida ou publicada). A lista foi atualizada.',
   versao_mudou: 'O código da PR mudou depois do parecer do revisor. Espere a nova revisão.',
 }
@@ -83,9 +82,9 @@ export default function AprovacoesSocios() {
             <div style={{ marginTop: 8 }}>
               <div style={{ whiteSpace: 'pre-wrap', fontSize: 12.5, background: 'var(--ps-fundo)', border: `1px solid ${BD}`, borderRadius: 8, padding: 10, maxHeight: 260, overflowY: 'auto' }}>{it.motivo ?? 'Sem resumo do revisor.'}</div>
               <label style={{ display: 'grid', gap: 4, marginTop: 8 }}>
-                <span style={{ fontSize: 12, color: TXM, display: 'flex', alignItems: 'center', gap: 4 }}>Justificativa <AjudaCampo chave="dev.aprovar.justificativa" rota={ROTA} /></span>
+                <span style={{ fontSize: 12, color: TXM, display: 'flex', alignItems: 'center', gap: 4 }}>Justificativa (opcional) <AjudaCampo chave="dev.aprovar.justificativa" rota={ROTA} /></span>
                 <textarea rows={2} value={texto[it.pr_numero] ?? ''} onChange={(e) => setTexto({ ...texto, [it.pr_numero]: e.target.value })}
-                  placeholder="Por que aprova ou recusa (fica gravado com o seu nome)" style={{ border: `1px solid ${BD}`, borderRadius: 8, padding: 8, fontSize: 13, fontFamily: 'inherit' }} />
+                  placeholder="Opcional — sem texto, fica gravado só quem decidiu e quando" style={{ border: `1px solid ${BD}`, borderRadius: 8, padding: 8, fontSize: 13, fontFamily: 'inherit' }} />
               </label>
               <div style={{ display: 'flex', gap: 8, marginTop: 8, alignItems: 'center' }}>
                 <button disabled={enviando} onClick={() => void decidir(it, 'aprovada')} style={btnPri}>Aprovar</button>
