@@ -57,6 +57,7 @@ export default function RecepcaoPage() {
   const [cadNome, setCadNome] = useState(''); const [cadTelefone, setCadTelefone] = useState('')
   const [cadEndereco, setCadEndereco] = useState<Record<string, string> | null>(null) // enriquecimento CNPJ (persistido via RPC)
   const [cadEnriq, setCadEnriq] = useState(false); const [cadSalvando, setCadSalvando] = useState(false); const [cadMsg, setCadMsg] = useState<string | null>(null)
+  const [cadOk, setCadOk] = useState(false) // RD-106: sucesso/erro da mensagem do cadastro por estado, não por emoji no texto
   // KGF/Kleiton · busca de cliente por NOME (homônimos → lista pra escolher). Reusa fn_cliente_buscar (Pilar 2).
   type CliOpt = { cliente_id: string; nome: string; cnpj_cpf: string | null; cidade: string | null }
   const [cliNomeOpts, setCliNomeOpts] = useState<CliOpt[]>([])
@@ -110,8 +111,8 @@ export default function RecepcaoPage() {
     const { data, error } = await supabase.rpc('fn_oficina_orcamento_para_os', { p_orcamento_id: orcId })
     setConvertendoOrc(null)
     const r = data as { ok?: boolean; erro?: string; os_id?: string; numero?: string; ja_existia?: boolean } | null
-    if (error || !r?.ok) { setMsg('❌ ' + erroAmigavel(error, codigoAmigavel(r?.erro, 'Falha ao converter em OS.'))); return }
-    setMsg(`✅ OS ${r.numero ?? ''} ${r.ja_existia ? 'já existia (aberta)' : 'CRIOU'} — do orçamento. Abrindo o pátio…`)
+    if (error || !r?.ok) { setMsg(erroAmigavel(error, codigoAmigavel(r?.erro, 'Falha ao converter em OS.'))); return }
+    setMsg(`OS ${r.numero ?? ''} ${r.ja_existia ? 'já existia (aberta)' : 'CRIOU'} — do orçamento. Abrindo o pátio…`)
     setTimeout(() => router.push('/dashboard/oficina/patio'), 1200)
   }
 
@@ -148,9 +149,9 @@ export default function RecepcaoPage() {
     setBuscandoDoc(true)
     const { data, error } = await supabase.rpc('fn_cliente_criar_inline', { p_company_id: companyId, p_nome: nome || 'Cliente', p_cpf_cnpj: docDigits })
     setBuscandoDoc(false)
-    if (error) { setMsg('❌ ' + erroAmigavel(error, 'Não foi possível vincular o cliente. Tente de novo.')); return }
+    if (error) { setMsg(erroAmigavel(error, 'Não foi possível vincular o cliente. Tente de novo.')); return }
     setClienteId(data as string); if (nome) setClienteNome(nome)
-    setDocStatus({ tipo: 'cliente', razao: nome }); setMsg('✅ Cliente vinculado.')
+    setDocStatus({ tipo: 'cliente', razao: nome }); setMsg('Cliente vinculado.')
   }
 
   // Busca por NOME → lista (documento é único, nome não: homônimos aparecem, desambiguados por cidade/doc).
@@ -179,7 +180,7 @@ export default function RecepcaoPage() {
   // FIX 2 · só CNPJ enriquece (BrasilAPI/ReceitaWS — mesma lupa da GE, RD-26). CPF: nome manual (LGPD).
   const enriquecerCnpj = async () => {
     if (!isCnpj) return
-    setCadEnriq(true); setCadMsg(null)
+    setCadEnriq(true); setCadMsg(null); setCadOk(false)
     try {
       const res = await fetch(`/api/cnpj-lookup?cnpj=${docDigits}`)
       const d = await res.json()
@@ -187,14 +188,14 @@ export default function RecepcaoPage() {
       if (d.razao_social) setCadNome(d.razao_social)
       if (d.telefone) setCadTelefone(d.telefone)
       setCadEndereco({ logradouro: d.logradouro || '', numero: d.numero || '', bairro: d.bairro || '', cidade: d.cidade || '', uf: d.uf || '', cep: d.cep || '', ibge: d.ibge || '', email: d.email || '' })
-      setCadMsg('✓ Dados públicos preenchidos.')
+      setCadMsg('Dados públicos preenchidos.'); setCadOk(true)
     } catch { setCadMsg('Falha ao consultar dados públicos.') }
     finally { setCadEnriq(false) }
   }
 
   const salvarCadastro = async () => {
     if (!companyId) return
-    if (!cadNome.trim()) { setCadMsg('Informe o nome / razão social.'); return }
+    if (!cadNome.trim()) { setCadMsg('Informe o nome / razão social.'); setCadOk(false); return }
     setCadSalvando(true)
     const extra: Record<string, string> = { ...(cadEndereco || {}) }
     if (cadTelefone.trim()) extra.telefone = cadTelefone.trim()
@@ -203,10 +204,10 @@ export default function RecepcaoPage() {
       p_extra: Object.keys(extra).length ? extra : null,
     })
     setCadSalvando(false)
-    if (error) { setCadMsg('❌ ' + erroAmigavel(error, 'Não foi possível cadastrar o cliente. Tente de novo.')); return }
+    if (error) { setCadMsg(erroAmigavel(error, 'Não foi possível cadastrar o cliente. Tente de novo.')); setCadOk(false); return }
     setClienteId(data as string); setClienteNome(cadNome.trim())
     setDocStatus({ tipo: 'cliente', razao: cadNome.trim() })
-    setCadAberto(false); setMsg('✅ Cliente cadastrado e vinculado.')
+    setCadAberto(false); setMsg('Cliente cadastrado e vinculado.')
   }
 
   const setLegenda = (i: number, v: string) => setFotos((p) => p.map((f, idx) => (idx === i ? { ...f, legenda: v } : f)))
@@ -238,9 +239,9 @@ export default function RecepcaoPage() {
       })
       setSalvando(false)
       const r = data as { ok?: boolean; erro?: string; orcamento_id?: string } | null
-      if (error || !r?.ok) { setMsg('❌ ' + erroAmigavel(error, codigoAmigavel(r?.erro, 'Falha ao criar orçamento.'))); return }
+      if (error || !r?.ok) { setMsg(erroAmigavel(error, codigoAmigavel(r?.erro, 'Falha ao criar orçamento.'))); return }
       await salvarContatoCliente()
-      setMsg('✅ Orçamento CRIOU — abra para adicionar itens e enviar o link ao cliente. Abrindo…')
+      setMsg('Orçamento CRIOU — abra para adicionar itens e enviar o link ao cliente. Abrindo…')
       setTimeout(() => router.push('/dashboard/orcamentos'), 1200)
       return
     }
@@ -274,7 +275,7 @@ export default function RecepcaoPage() {
       p_dados,
     })
     const j = data as { ok?: boolean; erro?: string; numero?: string; os_id?: string } | null
-    if (error || j?.ok === false) { setSalvando(false); setMsg('❌ ' + erroAmigavel(error, codigoAmigavel(j?.erro, 'Falha ao registrar a recepção.'))); return }
+    if (error || j?.ok === false) { setSalvando(false); setMsg(erroAmigavel(error, codigoAmigavel(j?.erro, 'Falha ao registrar a recepção.'))); return }
     // mecânico responsável opcional no check-in → reusa fn_os_designar_responsavel (trilha)
     if (j?.os_id && mecanico.trim()) {
       await supabase.rpc('fn_os_designar_responsavel', { p_os_id: j.os_id, p_nome: mecanico.trim(), p_mecanico_id: mecSelId })
@@ -297,7 +298,7 @@ export default function RecepcaoPage() {
     }
     await salvarContatoCliente()
     setSalvando(false)
-    setMsg(`✅ Recepção registrada — ${j?.numero}.`)
+    setMsg(`Recepção registrada — ${j?.numero}.`)
     // RD-41 · colher a assinatura "ciente do checklist" do cliente (pode pular).
     if (j?.os_id) setAssinarOsId(j.os_id)
     else setTimeout(() => router.push('/dashboard/oficina/patio'), 1200)
@@ -344,7 +345,7 @@ export default function RecepcaoPage() {
     <div style={{ background: BG, minHeight: '100vh', color: ESP }}>
       <div style={{ maxWidth: 560, margin: '0 auto', padding: '16px 14px 96px' }}>
         <button onClick={() => router.push('/dashboard/oficina')} style={{ background: 'none', border: 'none', color: ESP60, fontSize: 'var(--ps-fs-sm)', display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer', padding: 0 }}><ChevronLeft size={16} /> Oficina</button>
-        <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700, marginTop: 6 }}>🔧 Oficina · Recepção</div>
+        <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700, marginTop: 6 }}>Oficina · Recepção</div>
         <h1 style={{ fontSize: 'var(--ps-fs-xl)', fontWeight: 700, margin: '2px 0 12px', display: 'flex', alignItems: 'center', gap: 8 }}>
           {ramo.automotivo ? <Car size={22} /> : <Package size={22} />} {ramo.recepcaoTitulo}
         </h1>
@@ -353,7 +354,7 @@ export default function RecepcaoPage() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: somenteOrcamento ? 'color-mix(in srgb, var(--ps-destaque) 12%, var(--ps-superficie))' : 'var(--ps-superficie)', border: `1px solid ${somenteOrcamento ? GOLD : LINE}`, borderRadius: 10, padding: '10px 12px', marginBottom: 12 }}>
           <input id="somente-orcamento" type="checkbox" checked={somenteOrcamento} onChange={(e) => setSomenteOrcamento(e.target.checked)} style={{ width: 20, height: 20, accentColor: GOLD }} />
           <label htmlFor="somente-orcamento" style={{ fontSize: 'var(--ps-fs-sm)', color: ESP, fontWeight: 700, cursor: 'pointer' }} className="inline-flex items-center">
-            🧾 Somente orçamento <span style={{ fontWeight: 400, color: ESP60 }}>· sem carro no pátio — não cria OS</span>
+            Somente orçamento <span style={{ fontWeight: 400, color: ESP60 }}>· sem carro no pátio — não cria OS</span>
           </label>
           <AjudaCampo chave="oficina.recepcao.somente_orcamento" />
         </div>
@@ -371,7 +372,7 @@ export default function RecepcaoPage() {
             {/* OFIC-B (#12) · orçamentos ABERTOS desta placa → converter em OS (chegada). */}
             {orcamentosPlaca.length > 0 && (
               <div style={{ marginTop: 10, background: 'color-mix(in srgb, var(--ps-destaque) 12%, var(--ps-superficie))', border: `1px solid ${GOLD}`, borderRadius: 10, padding: '10px 12px' }}>
-                <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.5, color: GOLD, fontWeight: 700, marginBottom: 6 }}>🧾 Orçamento em aberto p/ esta placa</div>
+                <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.5, color: GOLD, fontWeight: 700, marginBottom: 6 }}>Orçamento em aberto p/ esta placa</div>
                 {orcamentosPlaca.map((o) => (
                   <div key={o.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '6px 0', borderTop: `1px solid ${LINE}` }}>
                     <div style={{ minWidth: 0 }}>
@@ -419,7 +420,7 @@ export default function RecepcaoPage() {
               </div>
             )}
             {!buscandoNome && cliNomeOpts.length === 0 && clienteId && docStatus?.tipo === 'cliente' && (
-              <div style={selOk}>✓ Cliente selecionado: {clienteNome}</div>
+              <div style={selOk}>Cliente selecionado: {clienteNome}</div>
             )}
           </Campo>
           <Campo l="CPF/CNPJ (opcional)" ajuda="oficina.recepcao.documento">
@@ -435,7 +436,7 @@ export default function RecepcaoPage() {
             </div>
             {buscandoDoc && <div style={selMut}>buscando…</div>}
             {!buscandoDoc && docStatus?.tipo === 'cliente' && (
-              <div style={selOk}>✓ Cliente encontrado{docStatus.razao ? `: ${docStatus.razao}` : ''}</div>
+              <div style={selOk}>Cliente encontrado{docStatus.razao ? `: ${docStatus.razao}` : ''}</div>
             )}
             {!buscandoDoc && docStatus?.tipo === 'fornecedor' && (
               <div style={selWarn}>
@@ -461,7 +462,7 @@ export default function RecepcaoPage() {
               style={{ ...inp, opacity: naoQuisTelefone ? 0.5 : 1 }} />
             {!whatsapp.trim() && !naoQuisTelefone && (clienteId || clienteNome.trim().length >= 2) && (
               <div style={{ fontSize: 'var(--ps-fs-xs)', color: GOLD, marginTop: 6 }}>
-                ⚠️ Sem o WhatsApp não dá pra avisar quando o carro ficar pronto nem mandar o orçamento.
+                Sem o WhatsApp não dá pra avisar quando o carro ficar pronto nem mandar o orçamento.
               </div>
             )}
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 8, fontSize: 'var(--ps-fs-sm)', color: ESP, cursor: 'pointer' }}>
@@ -504,7 +505,7 @@ export default function RecepcaoPage() {
                 </label>
                 {placa.trim() && !km && !kmIndisponivel && (
                   <div style={{ fontSize: 'var(--ps-fs-xs)', color: GOLD, marginTop: 6 }}>
-                    ⚠️ Sem o KM não dá pra avisar a próxima revisão nem ver o histórico deste carro. Se não deu pra ler, marque acima.
+                    Sem o KM não dá pra avisar a próxima revisão nem ver o histórico deste carro. Se não deu pra ler, marque acima.
                   </div>
                 )}
               </div>
@@ -516,7 +517,7 @@ export default function RecepcaoPage() {
                 <input value={itemDesc} onChange={(e) => setItemDesc(e.target.value)} placeholder={ramo.identPlaceholder} style={inp} />
                 {!itemDesc.trim() && (
                   <div style={{ fontSize: 'var(--ps-fs-xs)', color: GOLD, marginTop: 6 }}>
-                    ⚠️ Sem descrever a {ramo.objetoLabelCurto}, não dá pra abrir a OS nem orçar o serviço.
+                    Sem descrever a {ramo.objetoLabelCurto}, não dá pra abrir a OS nem orçar o serviço.
                   </div>
                 )}
               </Campo>
@@ -563,7 +564,7 @@ export default function RecepcaoPage() {
             placeholder="Nome do mecânico" style={inp} />
           <datalist id="mec-recepcao">{mecLimpos.map((m) => <option key={m} value={m} />)}</datalist>
           {mecanico.trim() && !mecSelId && (
-            <div style={{ fontSize: 'var(--ps-fs-xs)', color: GOLD, marginTop: 4 }}>⚠️ Nome livre — sem cadastro ligado. Prefira escolher acima pra a fila do mecânico reconhecer.</div>
+            <div style={{ fontSize: 'var(--ps-fs-xs)', color: GOLD, marginTop: 4 }}>Nome livre — sem cadastro ligado. Prefira escolher acima pra a fila do mecânico reconhecer.</div>
           )}
         </Sec>
 
@@ -623,7 +624,7 @@ export default function RecepcaoPage() {
       {/* barra fixa de salvar (mobile) */}
       <div style={{ position: 'fixed', bottom: 0, left: 0, right: 0, background: 'var(--ps-superficie)', borderTop: `1px solid ${LINE}`, padding: '10px 14px', display: 'flex', justifyContent: 'center' }}>
         <button onClick={salvar} disabled={salvando} style={{ ...btnGold, maxWidth: 560, width: '100%', fontSize: 'var(--ps-fs-sm)', minHeight: 48 }}>
-          {salvando ? (somenteOrcamento ? 'Criando…' : 'Registrando…') : (somenteOrcamento ? '🧾 Criar orçamento' : 'Registrar recepção → Pátio')}
+          {salvando ? (somenteOrcamento ? 'Criando…' : 'Registrando…') : (somenteOrcamento ? 'Criar orçamento' : 'Registrar recepção → Pátio')}
         </button>
       </div>
       {msg && <div style={{ position: 'fixed', bottom: 74, left: '50%', transform: 'translateX(-50%)', background: ESP, color: 'var(--ps-superficie)', padding: '10px 16px', borderRadius: 999, fontSize: 'var(--ps-fs-sm)', zIndex: 70, maxWidth: '92%', textAlign: 'center' }}>{msg}</div>}
@@ -639,7 +640,7 @@ export default function RecepcaoPage() {
             : `Confirmo a entrega da ${ramo.objetoLabelCurto} para o serviço solicitado. (Não é aprovação de orçamento.)`}
           aberto
           onFechar={() => { setAssinarOsId(null); router.push('/dashboard/oficina/patio') }}
-          onAssinado={() => setMsg('✅ Checklist assinado pelo cliente.')}
+          onAssinado={() => setMsg('Checklist assinado pelo cliente.')}
         />
       )}
 
@@ -666,9 +667,9 @@ export default function RecepcaoPage() {
         )}
         {isCpf && <div style={{ fontSize: 'var(--ps-fs-xs)', color: ESP60, marginTop: 4 }}>CPF: sem consulta pública (LGPD) — informe o nome manualmente.</div>}
         {cadEndereco?.cidade && (
-          <div style={{ fontSize: 'var(--ps-fs-xs)', color: OK, marginTop: 8 }}>📍 {[cadEndereco.logradouro, cadEndereco.numero, cadEndereco.bairro, cadEndereco.cidade, cadEndereco.uf].filter(Boolean).join(', ')}</div>
+          <div style={{ fontSize: 'var(--ps-fs-xs)', color: OK, marginTop: 8 }}>{[cadEndereco.logradouro, cadEndereco.numero, cadEndereco.bairro, cadEndereco.cidade, cadEndereco.uf].filter(Boolean).join(', ')}</div>
         )}
-        {cadMsg && <div style={{ fontSize: 'var(--ps-fs-xs)', color: /^(✓|📍)/.test(cadMsg) ? OK : RED, marginTop: 8 }}>{cadMsg}</div>}
+        {cadMsg && <div style={{ fontSize: 'var(--ps-fs-xs)', color: cadOk ? OK : RED, marginTop: 8 }}>{cadMsg}</div>}
       </Modal>
     </div>
   )
