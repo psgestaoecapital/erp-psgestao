@@ -366,7 +366,7 @@ export default function ProdutividadePage() {
             key={w.s}
             type="button"
             onClick={() => setSemanasN(w.s)}
-            className={`min-h-[40px] rounded-lg border px-3 text-[length:var(--ps-fs-xs)] ${semanasN === w.s ? "border-[color:var(--ps-estrutura)] bg-[var(--ps-estrutura)] text-white" : "border-[color:var(--ps-borda)] text-[color:var(--ps-texto)]"}`}
+            className={`min-h-[40px] rounded-lg border px-3 text-[length:var(--ps-fs-xs)] ${semanasN === w.s ? "border-[color:var(--ps-estrutura)] bg-[var(--ps-estrutura)] text-[color:var(--ps-contraste,var(--ps-fundo))]" : "border-[color:var(--ps-borda)] text-[color:var(--ps-texto)]"}`}
           >
             {w.l}
           </button>
@@ -378,7 +378,7 @@ export default function ProdutividadePage() {
             key={k}
             type="button"
             onClick={() => setOrdem(k)}
-            className={`min-h-[40px] rounded-lg border px-3 text-[length:var(--ps-fs-xs)] ${ordem === k ? "border-[color:var(--ps-estrutura)] bg-[var(--ps-estrutura)] text-white" : "border-[color:var(--ps-borda)] text-[color:var(--ps-texto)]"}`}
+            className={`min-h-[40px] rounded-lg border px-3 text-[length:var(--ps-fs-xs)] ${ordem === k ? "border-[color:var(--ps-estrutura)] bg-[var(--ps-estrutura)] text-[color:var(--ps-contraste,var(--ps-fundo))]" : "border-[color:var(--ps-borda)] text-[color:var(--ps-texto)]"}`}
           >
             {l}
           </button>
@@ -489,7 +489,7 @@ export default function ProdutividadePage() {
                   key={d}
                   type="button"
                   onClick={() => setParadoDias(d)}
-                  className={`min-h-[40px] rounded-lg border px-3 text-[length:var(--ps-fs-xs)] ${paradoDias === d ? "border-[color:var(--ps-estrutura)] bg-[var(--ps-estrutura)] text-white" : "border-[color:var(--ps-borda)] text-[color:var(--ps-texto)]"}`}
+                  className={`min-h-[40px] rounded-lg border px-3 text-[length:var(--ps-fs-xs)] ${paradoDias === d ? "border-[color:var(--ps-estrutura)] bg-[var(--ps-estrutura)] text-[color:var(--ps-contraste,var(--ps-fundo))]" : "border-[color:var(--ps-borda)] text-[color:var(--ps-texto)]"}`}
                 >
                   {d}+ dias
                 </button>

@@ -6,7 +6,7 @@
 // 🚫 SEM R$ — margem aqui é em HORAS. Custo/preço é da GE.
 import React, { useEffect, useState, useRef, useCallback, type CSSProperties } from 'react'
 import { useRouter } from 'next/navigation'
-import { Timer, ChevronLeft, Play, Square, Wrench } from 'lucide-react'
+import { Timer, ChevronLeft, Play, Square, Wrench, Mic, AlertTriangle } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { PlacaInline } from '../_components/PlacaInline'
@@ -243,7 +243,7 @@ export default function ApontamentoPage() {
             <button onClick={() => setTrocando((v) => !v)} style={btnLine}>{trocando ? 'Fechar' : 'Trocar'}</button>
           </div>
           {!execId && execNome && (
-            <div style={{ fontSize: 11, color: AMBER, marginTop: 6 }}>⚠️ Sem cadastro ligado — o tempo fica só pelo nome. Prefira escolher alguém da lista.</div>
+            <div style={{ fontSize: 11, color: AMBER, marginTop: 6, display: 'flex', alignItems: 'center', gap: 4 }}><AlertTriangle size={12} /> Sem cadastro ligado — o tempo fica só pelo nome. Prefira escolher alguém da lista.</div>
           )}
           {trocando && (
             <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -372,8 +372,8 @@ function VozNota({ valor, onChange }: { valor: string; onChange: (v: string) => 
         style={{ ...inp, flex: 1, resize: 'vertical', border: `1px solid ${gravando ? GOLD : LINE}` }} />
       {suporta && (
         <button type="button" onClick={gravar} title={gravando ? 'Parar' : 'Ditar por voz'}
-          style={{ minHeight: 44, minWidth: 48, borderRadius: 10, border: `1px solid ${gravando ? RED : LINE}`, background: gravando ? '#EF444415' : '#fff', color: gravando ? RED : ESP60, cursor: 'pointer', fontSize: 18 }}>
-          {gravando ? '■' : '🎙️'}
+          style={{ minHeight: 44, minWidth: 48, borderRadius: 10, border: `1px solid ${gravando ? RED : LINE}`, background: gravando ? '#EF444415' : '#fff', color: gravando ? RED : ESP60, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          {gravando ? <Square size={18} /> : <Mic size={18} />}
         </button>
       )}
     </div>
