@@ -963,12 +963,12 @@ export default function ContratosPage(){
                   companyId={novoCompanyId}
                   value={novoContrato.cliente_id}
                   onChange={(id,nome)=>{
-                    if(!id){ setNovoContrato(nc=>({...nc,cliente_id:'',cliente_nome:'',cliente_cnpj:'',cliente_email:''})); return; }
-                    setNovoContrato(nc=>({...nc,cliente_id:id,cliente_nome:nome||''}));
+                    if(!id){ setNovoContrato((nc:any)=>({...nc,cliente_id:'',cliente_nome:'',cliente_cnpj:'',cliente_email:''})); return; }
+                    setNovoContrato((nc:any)=>({...nc,cliente_id:id,cliente_nome:nome||''}));
                     // Puxa CPF/CNPJ e e-mail do cadastro para o cartão do cliente (sem redigitar).
                     void supabase.from('erp_clientes').select('razao_social,nome_fantasia,cnpj_cpf,cpf_cnpj,email').eq('id',id).maybeSingle().then(({data})=>{
                       const e=(data??{}) as Record<string,string|null>;
-                      setNovoContrato(nc=>nc.cliente_id===id?{...nc,cliente_nome:nc.cliente_nome||e.nome_fantasia||e.razao_social||'',cliente_cnpj:e.cnpj_cpf||e.cpf_cnpj||'',cliente_email:e.email||''}:nc);
+                      setNovoContrato((nc:any)=>nc.cliente_id===id?{...nc,cliente_nome:nc.cliente_nome||e.nome_fantasia||e.razao_social||'',cliente_cnpj:e.cnpj_cpf||e.cpf_cnpj||'',cliente_email:e.email||''}:nc);
                     });
                   }}
                   onToast={(s)=>setMsg(s)}
