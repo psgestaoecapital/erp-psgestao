@@ -20,7 +20,7 @@ type Animal = { id: string; identificacao: string | null; categoria: string; sex
 type Touro = { id: string; identificacao: string | null }
 type Evento = { animal_id: string; estado: string; data: string; previsao_parto: string | null }
 type Ultimo = { estado: string; data: string; previsao_parto: string | null }
-type TipoEvento = 'iatf' | 'diagnostico' | 'parida'
+type TipoEvento = 'estacao_monta' | 'iatf' | 'diagnostico' | 'parida'
 
 const hoje = () => new Date().toISOString().slice(0, 10)
 
@@ -134,12 +134,12 @@ function Cria({ companyId, propriedadeId }: { companyId: string; propriedadeId: 
     }
     let criados = 0; const erros: string[] = []
     for (const animalId of ids) {
-      const estado = tipo === 'iatf' ? 'iatf' : tipo === 'parida' ? 'parida' : dg[animalId]
+      const estado = tipo === 'iatf' ? 'iatf' : tipo === 'parida' ? 'parida' : tipo === 'estacao_monta' ? 'estacao_monta' : dg[animalId]
       const { error } = await supabase.rpc('fn_pec_repro_registrar', {
         p_company_id: companyId, p_propriedade_id: propriedadeId, p_animal_id: animalId,
         p_data: data, p_estado: estado,
         p_dg_metodo: tipo === 'diagnostico' ? dgMetodo : null,
-        p_touro_id: tipo === 'iatf' && touroId ? touroId : null,
+        p_touro_id: (tipo === 'iatf' || tipo === 'estacao_monta') && touroId ? touroId : null,
         p_previsao_parto: tipo === 'diagnostico' && estado === 'prenha' && previsao ? previsao : null,
         p_observacao: observacao || null, p_id: null,
       })
@@ -163,7 +163,9 @@ function Cria({ companyId, propriedadeId }: { companyId: string; propriedadeId: 
   )
 
   const corEstado = (est: string | undefined): string =>
-    est === 'prenha' ? GREEN : est === 'vazia' ? YELLOW : est === 'descarte_repro' ? RED : est === 'parida' ? GOLD : ESP60
+    est === 'prenha' ? GREEN : est === 'vazia' ? YELLOW : est === 'descarte_repro' ? RED : est === 'parida' ? GOLD : est === 'estacao_monta' ? ESP : ESP60
+  const rotuloEstado = (est: string | undefined): string =>
+    est === 'estacao_monta' ? 'em estação de monta' : est === 'descarte_repro' ? 'descarte reprodutivo' : (est ?? '')
   const inp = 'w-full rounded-xl px-3 py-2 text-sm'
   const inpStyle = { border: `1px solid ${LINE}`, background: '#fff', color: ESP }
 
@@ -183,6 +185,7 @@ function Cria({ companyId, propriedadeId }: { companyId: string; propriedadeId: 
             Tipo de evento<AjudaCampo chave="agro.reproducao.evento" rota={ROTA} />
           </label>
           <select className={inp} style={inpStyle} value={tipo} onChange={(e) => setTipo(e.target.value as TipoEvento)}>
+            <option value="estacao_monta">Entrada na estação de monta</option>
             <option value="diagnostico">Diagnóstico de gestação</option>
             <option value="iatf">IATF (inseminação)</option>
             <option value="parida">Parição</option>
@@ -194,7 +197,7 @@ function Cria({ companyId, propriedadeId }: { companyId: string; propriedadeId: 
           </label>
           <input type="date" className={inp} style={inpStyle} value={data} onChange={(e) => setData(e.target.value)} />
         </div>
-        {tipo === 'iatf' && (
+        {(tipo === 'iatf' || tipo === 'estacao_monta') && (
           <div data-ajuda="agro.reproducao.touro">
             <label className="block text-[11px] uppercase tracking-wider mb-1 font-semibold flex items-center gap-1" style={{ color: ESP60 }}>
               Touro / sêmen<AjudaCampo chave="agro.reproducao.touro" rota={ROTA} />
@@ -255,7 +258,7 @@ function Cria({ companyId, propriedadeId }: { companyId: string; propriedadeId: 
                   <span className="font-semibold" style={{ color: ESP }}>{a.identificacao || '(sem brinco)'}</span>
                   <span className="block text-xs capitalize" style={{ color: ESP60 }}>
                     {a.categoria.replace('_', ' ')}
-                    {ult && (<> · <span style={{ color: cor, fontWeight: 600 }}>{ult.estado}</span> em {ult.data}{ult.estado === 'prenha' && ult.previsao_parto ? ` · parto ${ult.previsao_parto}` : ''}</>)}
+                    {ult && (<> · <span style={{ color: cor, fontWeight: 600 }}>{rotuloEstado(ult.estado)}</span> em {ult.data}{ult.estado === 'prenha' && ult.previsao_parto ? ` · parto ${ult.previsao_parto}` : ''}</>)}
                   </span>
                 </span>
               </label>
