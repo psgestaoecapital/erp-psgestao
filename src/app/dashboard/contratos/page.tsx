@@ -4,6 +4,7 @@ import { supabase } from "@/lib/supabase";
 import { useCompanyIds } from "@/lib/useCompanyIds";
 import ContratosFeePanel from "@/components/ge/ContratosFeePanel";
 import ContratosModelosPanel from "@/components/ge/ContratosModelosPanel";
+import ClientePickerInline from "@/components/ge/ClientePickerInline";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { CampoMoeda } from "@/components/comum/CampoMoeda";
 import { numeroParaMoeda, moedaParaNumero } from "@/lib/moeda-mascara";
@@ -83,7 +84,6 @@ export default function ContratosPage(){
   }, [companyIdsKey, empresaPorId]);
 
   const [contratos,setContratos]=useState<Contrato[]>([]);
-  const [clientes,setClientes]=useState<any[]>([]);
   const [tab,setTab]=useState<'contratos'|'dashboard'|'acoes'|'fee'|'modelos'>('dashboard');
   // #59 PDOIS parte 2: atalho ?tab=fee (usado pelo /dashboard/pm/contratos) abre direto a fila de fee
   useEffect(()=>{ if(typeof window!=='undefined'){ const q=new URLSearchParams(window.location.search); if(q.get('tab')==='fee'||q.get('aba')==='fee') setTab('fee'); } },[]);
@@ -106,7 +106,6 @@ export default function ContratosPage(){
   const [showDetalhe,setShowDetalhe]=useState<Contrato|null>(null);
   const [eventosDetalhe,setEventosDetalhe]=useState<any[]>([]);
   const [reajustesDetalhe,setReajustesDetalhe]=useState<any[]>([]);
-  const [buscaCli,setBuscaCli]=useState("");
   const [novoContrato,setNovoContrato]=useState<any>({
     cliente_id:'',cliente_nome:'',cliente_cnpj:'',cliente_email:'',
     tipo:'bpo_financeiro',nome:'',descricao:'',escopo:'',
@@ -170,20 +169,6 @@ export default function ContratosPage(){
     setLoading(false);
   }, [companyIdsKey]);
 
-  const loadClientes = useCallback(async ()=>{
-    if (!companyIdsKey) { setClientes([]); return; }
-    const ids = companyIdsKey.split(',');
-    // erp_clientes não tem coluna "nome": pedir "nome" fazia o select voltar 400 e a busca de cliente
-    // do novo contrato ficava sempre vazia, em silêncio.
-    const { data, error } = await supabase
-      .from('erp_clientes')
-      .select('id, company_id, razao_social, nome_fantasia, cpf_cnpj, email')
-      .in('company_id', ids)
-      .eq('ativo', true)
-      .order('razao_social');
-    if (error) { setMsg("Não foi possível carregar os clientes para o contrato: " + error.message); return; }
-    if (data) setClientes(data);
-  }, [companyIdsKey]);
 
   const loadMetricas = useCallback(async ()=>{
     // KPIs/grafico SaaS so fazem sentido em empresa unica (LTV/churn nao somam)
@@ -236,11 +221,10 @@ export default function ContratosPage(){
   // Reload tudo quando escopo muda
   useEffect(()=>{
     loadContratos();
-    loadClientes();
     loadMetricas();
     loadDashboardSplits();
     loadAcoesData();
-  }, [loadContratos, loadClientes, loadMetricas, loadDashboardSplits, loadAcoesData]);
+  }, [loadContratos, loadMetricas, loadDashboardSplits, loadAcoesData]);
 
   const refetchAll = ()=>{
     loadContratos(); loadMetricas(); loadDashboardSplits(); loadAcoesData();
@@ -543,14 +527,6 @@ export default function ContratosPage(){
     }
     return r;
   },[contratos,filtroStatus,busca]);
-
-  const clientesBusca=useMemo(()=>{
-    if(!buscaCli.trim())return[];
-    const b=buscaCli.toLowerCase();
-    // Filtra clientes da empresa-alvo do novo contrato (quando definida)
-    const baseCli = novoCompanyId ? clientes.filter(c=>c.company_id===novoCompanyId) : clientes;
-    return baseCli.filter(c=>(c.razao_social||'').toLowerCase().includes(b)||(c.nome_fantasia||'').toLowerCase().includes(b)||(c.cpf_cnpj||'').includes(b.replace(/\D/g,''))).slice(0,8);
-  },[clientes,buscaCli,novoCompanyId]);
 
   const selSt:React.CSSProperties={background:BG3,border:`1px solid ${BD}`,color:TX,borderRadius:8,padding:"6px 10px",fontSize:11,fontWeight:600};
   const inp:React.CSSProperties={background:BG3,border:`1px solid ${BD}`,color:TX,borderRadius:6,padding:"8px 10px",fontSize:12,outline:"none",width:"100%"};
@@ -973,9 +949,9 @@ export default function ContratosPage(){
               </div>
             )}
 
-            {/* Cliente */}
+            {/* Cliente — chamado #14960: cadastro rápido no próprio seletor (ClientePickerInline, fn_cliente_criar_inline) */}
             <div style={{marginBottom:14}}>
-              <div style={{fontSize:11,fontWeight:600,color:GO,marginBottom:6}}>👤 Cliente</div>
+              <div style={{fontSize:11,fontWeight:600,color:GO,marginBottom:6,display:"flex",alignItems:"center"}}>👤 Cliente<AjudaCampo chave="ge.contrato.novo.cliente" /></div>
               {novoContrato.cliente_nome?(
                 <div style={{background:BG3,borderRadius:8,padding:10,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
                   <div>
@@ -984,20 +960,25 @@ export default function ContratosPage(){
                   </div>
                   <button onClick={()=>setNovoContrato({...novoContrato,cliente_id:'',cliente_nome:'',cliente_cnpj:'',cliente_email:''})} style={{background:"none",border:"none",color:R,cursor:"pointer"}}>✕</button>
                 </div>
+              ):novoCompanyId?(
+                <ClientePickerInline
+                  companyId={novoCompanyId}
+                  value={novoContrato.cliente_id}
+                  onChange={(id,nome)=>{
+                    if(!id){ setNovoContrato(nc=>({...nc,cliente_id:'',cliente_nome:'',cliente_cnpj:'',cliente_email:''})); return; }
+                    setNovoContrato(nc=>({...nc,cliente_id:id,cliente_nome:nome||''}));
+                    // Puxa CPF/CNPJ e e-mail do cadastro para o cartão do cliente (sem redigitar).
+                    void supabase.from('erp_clientes').select('razao_social,nome_fantasia,cnpj_cpf,cpf_cnpj,email').eq('id',id).maybeSingle().then(({data})=>{
+                      const e=(data??{}) as Record<string,string|null>;
+                      setNovoContrato(nc=>nc.cliente_id===id?{...nc,cliente_nome:nc.cliente_nome||e.nome_fantasia||e.razao_social||'',cliente_cnpj:e.cnpj_cpf||e.cpf_cnpj||'',cliente_email:e.email||''}:nc);
+                    });
+                  }}
+                  onToast={(s)=>setMsg(s)}
+                  onErro={(s)=>setMsg(s)}
+                  placeholder="Buscar cliente por nome ou CPF/CNPJ…"
+                />
               ):(
-                <div style={{position:"relative"}}>
-                  <input value={buscaCli} onChange={e=>setBuscaCli(e.target.value)} placeholder="Digite nome ou CNPJ do cliente..." style={inp}/>
-                  {clientesBusca.length>0&&(
-                    <div style={{position:"absolute",top:"100%",left:0,right:0,background:BG2,border:`1px solid ${BD}`,borderRadius:8,maxHeight:240,overflowY:"auto",zIndex:10}}>
-                      {clientesBusca.map(c=>(
-                        <div key={c.id} onClick={()=>{setNovoContrato({...novoContrato,cliente_id:c.id,cliente_nome:c.razao_social||c.nome_fantasia||c.nome,cliente_cnpj:c.cpf_cnpj,cliente_email:c.email||''});setBuscaCli("");}} style={{padding:10,cursor:"pointer",borderBottom:`0.5px solid ${BD}`}} onMouseEnter={e=>(e.currentTarget.style.background=GO+"10")} onMouseLeave={e=>(e.currentTarget.style.background="transparent")}>
-                          <div style={{fontSize:11,fontWeight:500,color:TX}}>{c.razao_social||c.nome_fantasia||c.nome}</div>
-                          {c.cpf_cnpj&&<div style={{fontSize:9,color:TXD,fontFamily:"monospace"}}>{c.cpf_cnpj}</div>}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                <div style={{fontSize:11,color:TXD}}>Escolha primeiro a empresa fornecedora para buscar ou cadastrar o cliente.</div>
               )}
             </div>
 
