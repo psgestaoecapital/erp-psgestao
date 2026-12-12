@@ -466,7 +466,7 @@ export default function ViagensPage() {
               <option value="">Escolha a pessoa (Mão de obra)…</option>
               {pessoas.map((p) => <option key={p.id} value={p.id}>{p.nome_completo}</option>)}
             </select>
-            <a href="/dashboard/projetos/mao-obra" className="mt-0.5 inline-block text-[11px] underline opacity-70">Não está na lista? Cadastrar na Mão de obra</a>
+            <a href="/dashboard/projetos/mao-obra" className="mt-0.5 inline-block text-[12px] underline opacity-70">Não está na lista? Cadastrar na Mão de obra</a>
           </Campo>
           <VeiculoSelect veiculos={veiculos} veiculoId={form.veiculo_id ?? ''} placa={form.placa ?? ''}
             onChange={(vid, pl) => setForm((f) => ({ ...f, veiculo_id: vid, placa: pl }))}
@@ -533,7 +533,7 @@ export default function ViagensPage() {
                   <div className="text-xs opacity-60">{dt(v.periodo_inicio)} a {dt(v.periodo_fim)}{(kmTxt || rota) ? ` · ${[rota, kmTxt].filter(Boolean).join(' · ')}` : ''}</div>
                 </button>
                 <span className="flex min-w-fit shrink-0 flex-col items-end gap-1.5 text-right"><b className="whitespace-nowrap text-sm tabular-nums" style={{ color: ESP }}>{brl(totais[v.id] ?? 0)}</b><span className="flex flex-wrap items-center justify-end gap-1 text-[12px] font-medium leading-none"><span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-1.5 py-0.5 capitalize" style={v.status === 'aberta' ? { borderColor: GOLD, color: GOLD, background: 'color-mix(in srgb, var(--ps-destaque) 14%, var(--ps-superficie))' } : { borderColor: LINE, color: ESP, background: 'var(--ps-superficie)' }}><span aria-hidden className="h-1.5 w-1.5 rounded-full" style={{ background: v.status === 'aberta' ? GOLD : 'color-mix(in srgb, var(--ps-estrutura) 35%, var(--ps-superficie))' }} />{v.status}</span>{noGe[v.id] ? <span className="shrink-0 whitespace-nowrap rounded-full border px-1.5 py-0.5" style={{ borderColor: GOLD, color: GOLD }}>no GE</span> : null}</span>
-                  {conta.length > 0 && <span className="flex items-center gap-0.5"><button type="button" aria-expanded={verConta === v.id} className="whitespace-nowrap text-[11px] underline opacity-70" onClick={() => setVerConta(verConta === v.id ? null : v.id)}>{verConta === v.id ? 'Ocultar a conta' : 'Ver a conta'}</button><AjudaCampo chave="projetos.viagem.composicao_custo" /></span>}</span>
+                  {conta.length > 0 && <span className="flex items-center gap-0.5"><button type="button" aria-expanded={verConta === v.id} className="whitespace-nowrap text-[12px] underline opacity-70" onClick={() => setVerConta(verConta === v.id ? null : v.id)}>{verConta === v.id ? 'Ocultar a conta' : 'Ver a conta'}</button><AjudaCampo chave="projetos.viagem.composicao_custo" /></span>}</span>
               </div>
               {podeGravar && v.status === 'aberta' && !noGe[v.id] && (
                 <div className="flex items-center gap-4 border-t px-3 py-1.5 text-xs" style={{ borderColor: LINE }}>
@@ -562,7 +562,7 @@ export default function ViagensPage() {
                       viagem com o financeiro. Σ dos títulos = custo da viagem (conferido em fn_viagem_lancar_ge). */}
                   {noGe[v.id] && (geTitulos[v.id]?.length ?? 0) > 0 && (
                     <div className="mt-2 border-t pt-2" style={{ borderColor: LINE }}>
-                      <div className="mb-1 flex items-center text-[11px] font-medium opacity-70">Títulos no GE (contas a pagar)<AjudaCampo chave="projetos.viagem.ge_titulos_conta" /></div>
+                      <div className="mb-1 flex items-center text-[12px] font-medium opacity-70">Títulos no GE (contas a pagar)<AjudaCampo chave="projetos.viagem.ge_titulos_conta" /></div>
                       <ul className="space-y-0.5">{geTitulos[v.id].map((g, i) => (
                         <li key={`${g.situacao}-${i}`} className="flex items-baseline justify-between gap-3 text-xs"><span className="min-w-0 break-words opacity-80">{situacaoGe(g.situacao)}</span><span className="shrink-0 tabular-nums">{brl(g.valor)}</span></li>))}</ul>
                     </div>
@@ -899,22 +899,22 @@ function QuemVai({ empresa, viagem, pessoas, equipes, podeGravar, onSaved, autoE
             {dPessoas.map((p) => (
               <li key={p.funcionario_id} className="flex items-center justify-between gap-2 rounded-lg border px-2 py-1" style={{ borderColor: LINE }}>
                 <span className="min-w-0 break-words text-xs">{p.nome}{respFunc === p.funcionario_id ? <span className="ml-1 font-medium" style={{ color: GOLD }}>· Responsável</span> : null}{motoFunc === p.funcionario_id ? <span className="ml-1 font-medium" style={{ color: GOLD }}>· Motorista</span> : null}</span>
-                <button type="button" aria-label="Remover" className="shrink-0 text-[11px] text-red-700 underline" onClick={() => removerPessoa(p.funcionario_id)}>remover</button>
+                <button type="button" aria-label="Remover" className="shrink-0 text-[12px] text-red-700 underline" onClick={() => removerPessoa(p.funcionario_id)}>remover</button>
               </li>))}
             {dEquipes.map((e) => (
               <li key={e.equipe_id} className="rounded-lg border px-2 py-1" style={{ borderColor: LINE }}>
                 <div className="flex items-center justify-between gap-2"><span className="min-w-0 break-words text-xs font-medium">{e.nome} <span className="opacity-60">· equipe</span></span>
-                  <button type="button" aria-label="Remover equipe" className="shrink-0 text-[11px] text-red-700 underline" onClick={() => removerEquipe(e.equipe_id)}>remover</button></div>
+                  <button type="button" aria-label="Remover equipe" className="shrink-0 text-[12px] text-red-700 underline" onClick={() => removerEquipe(e.equipe_id)}>remover</button></div>
                 {e.integrantes.length > 0
-                  ? <ul className="mt-0.5 pl-2 text-[11px] opacity-80">{e.integrantes.map((m) => <li key={m.funcionario_id}>{m.nome}{respFunc === m.funcionario_id ? <span className="ml-1 font-medium" style={{ color: GOLD }}>· Responsável</span> : null}{motoFunc === m.funcionario_id ? <span className="ml-1 font-medium" style={{ color: GOLD }}>· Motorista</span> : null}</li>)}</ul>
-                  : <div className="mt-0.5 pl-2 text-[11px] opacity-50">Sem integrantes ligados a pessoas (vincule na Mão de obra).</div>}
+                  ? <ul className="mt-0.5 pl-2 text-[12px] opacity-80">{e.integrantes.map((m) => <li key={m.funcionario_id}>{m.nome}{respFunc === m.funcionario_id ? <span className="ml-1 font-medium" style={{ color: GOLD }}>· Responsável</span> : null}{motoFunc === m.funcionario_id ? <span className="ml-1 font-medium" style={{ color: GOLD }}>· Motorista</span> : null}</li>)}</ul>
+                  : <div className="mt-0.5 pl-2 text-[12px] opacity-50">Sem integrantes ligados a pessoas (vincule na Mão de obra).</div>}
               </li>))}
             {dPessoas.length === 0 && dEquipes.length === 0 && <li className="text-xs opacity-60">Adicione pessoas (Mão de obra) ou equipes.</li>}
           </ul>
           <div className="grid grid-cols-2 gap-2">
-            <label className="flex flex-col gap-1 text-[11px]"><span className="flex items-center opacity-70">Responsável pelo acerto<AjudaCampo chave="projetos.viagem.responsavel" /></span>
+            <label className="flex flex-col gap-1 text-[12px]"><span className="flex items-center opacity-70">Responsável pelo acerto<AjudaCampo chave="projetos.viagem.responsavel" /></span>
               <select className={`${campo} text-xs`} value={respFunc} onChange={(e) => setRespFunc(e.target.value)}><option value="">—</option>{candidatos.map((c) => <option key={c.funcionario_id} value={c.funcionario_id}>{c.nome}</option>)}</select></label>
-            <label className="flex flex-col gap-1 text-[11px]"><span className="flex items-center opacity-70">Motorista<AjudaCampo chave="projetos.viagem.motorista" /></span>
+            <label className="flex flex-col gap-1 text-[12px]"><span className="flex items-center opacity-70">Motorista<AjudaCampo chave="projetos.viagem.motorista" /></span>
               <select className={`${campo} text-xs`} value={motoFunc} onChange={(e) => setMotoFunc(e.target.value)}><option value="">—</option>{candidatos.map((c) => <option key={c.funcionario_id} value={c.funcionario_id}>{c.nome}</option>)}</select></label>
           </div>
           <div className="flex gap-2"><button type="button" disabled={busy} className="rounded-lg px-3 py-1.5 text-xs text-white" style={{ background: ESP }} onClick={salvar}>Salvar quem vai</button><button type="button" className="text-xs underline" onClick={() => setEdit(false)}>Cancelar</button></div>
