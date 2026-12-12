@@ -540,7 +540,7 @@ export default function OportunidadesKanban({
                         aria-label={_link.tip}
                         style={{ border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 12, lineHeight: 1, padding: 0, color: DOURADO }}><Link2 size={14} aria-hidden /></button>
                     )}
-                    <span style={{ fontSize: 11, color: TEXTM }}>{tot.qtd}</span>
+                    <span style={{ fontSize: 12, color: TEXTM }}>{tot.qtd}</span>
                   </div>
                 </div>
                 <div style={colSubHead}>
@@ -589,13 +589,13 @@ export default function OportunidadesKanban({
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6, gap: 6, flexWrap: 'wrap', rowGap: 4 }}>
                         {/* DELTA FC · valor DENTRO do card; nulo → estado claro ("sem valor estimado"), nunca "R$ 0,00" (parecia bug) */}
                         {c.valor_estimado == null ? (
-                          <span style={{ fontSize: 11.5, color: TEXTM, fontStyle: 'italic' }}>sem valor estimado</span>
+                          <span style={{ fontSize: 12, color: TEXTM, fontStyle: 'italic' }}>sem valor estimado</span>
                         ) : (
                           <span style={{ fontSize: 13, fontWeight: 700, color: DOURADO, fontVariantNumeric: 'tabular-nums' }}>{brl(c.valor_estimado)}</span>
                         )}
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                           {/* badge de anexo no card (antes só na ficha/detalhe): nº de anexos da oportunidade (fn_crm_pipeline) */}
-                          {(c.anexos ?? 0) > 0 && <span data-testid="card-oport-anexos" title={`${c.anexos} anexo(s)`} style={{ display: 'inline-flex', alignItems: 'center', gap: 2, fontSize: 11.5, color: TEXTM, fontWeight: 600 }}><Paperclip size={11} aria-hidden />{c.anexos}<span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}><AjudaCampo chave="projetos.oportunidades.card_anexos" /></span></span>}
+                          {(c.anexos ?? 0) > 0 && <span data-testid="card-oport-anexos" title={`${c.anexos} anexo(s)`} style={{ display: 'inline-flex', alignItems: 'center', gap: 2, fontSize: 12, color: TEXTM, fontWeight: 600 }}><Paperclip size={11} aria-hidden />{c.anexos}<span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}><AjudaCampo chave="projetos.oportunidades.card_anexos" /></span></span>}
                           {c.probabilidade != null && <span style={probBadge}>{c.probabilidade}%<span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}><AjudaCampo chave="projetos.oportunidades.card_probabilidade" /></span></span>}
                           {/* o "?" fica fora do clique/Enter do card (senão abriria a ficha) */}
                           <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}><AjudaCampo chave="projetos.oportunidades.card" /></span>
@@ -603,26 +603,26 @@ export default function OportunidadesKanban({
                       </div>
                       {/* alerta de card suspeito (outlier/duplicata) — não bloqueia, só sinaliza para conferência (caso Tryo) */}
                       {alertas.get(c.id) && (
-                        <div data-testid="card-oport-alerta" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 6, padding: '2px 8px', borderRadius: 999, background: '#FBF3E0', border: '1px solid #E6CE97', color: '#8A5A00', fontSize: 11, fontWeight: 700 }}>
+                        <div data-testid="card-oport-alerta" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 6, padding: '2px 8px', borderRadius: 999, background: '#FBF3E0', border: '1px solid #E6CE97', color: '#8A5A00', fontSize: 12, fontWeight: 700 }}>
                           <AlertTriangle size={11} aria-hidden />
                           {alertas.get(c.id)!.duplicata && alertas.get(c.id)!.outlier ? 'Conferir: duplicata e valor atípico' : alertas.get(c.id)!.duplicata ? 'Possível duplicata' : 'Valor atípico'}
                           <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}><AjudaCampo chave="projetos.oportunidades.card_alerta" /></span>
                         </div>
                       )}
                       {/* DELTA FC · responsável em TODO card: nomeResp(id) → texto legado → "Sem responsável" (nunca ocultar) */}
-                      <div style={{ fontSize: 11, color: TEXTM, marginTop: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
+                      <div style={{ fontSize: 12, color: TEXTM, marginTop: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
                         <User size={12} aria-hidden />
                         {respCard(c) ?? <span style={{ fontStyle: 'italic', opacity: 0.8 }}>Sem responsável</span>}
                       </div>
                       {/* F2.6 · quem moveu por último (autor · ação · data) */}
                       {quemMap[c.id] && (
-                        <div style={{ fontSize: 10.5, color: TEXTM, marginTop: 2 }}>
+                        <div style={{ fontSize: 12, color: TEXTM, marginTop: 2 }}>
                           <User size={11} aria-hidden style={{ display: 'inline', verticalAlign: '-2px' }} /> {quemMap[c.id].autor_nome} · {ACAO_LBL[quemMap[c.id].acao] ?? quemMap[c.id].acao} em {fmtDiaMes(quemMap[c.id].quando)}
                         </div>
                       )}
                       {/* F2.6 · tempo parado na etapa com semáforo (RD-51: "desde a criação" quando não há histórico) */}
                       {tempoMap[c.id] && (
-                        <div style={{ fontSize: 10.5, color: TEXTM, marginTop: 3, display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <div style={{ fontSize: 12, color: TEXTM, marginTop: 3, display: 'flex', alignItems: 'center', gap: 5 }}>
                           <span style={{ width: 8, height: 8, borderRadius: 999, background: semColor(tempoMap[c.id].semaforo), display: 'inline-block', flexShrink: 0 }} aria-hidden />
                           <Clock size={11} aria-hidden /> {tempoMap[c.id].dias_na_etapa} {tempoMap[c.id].dias_na_etapa === 1 ? 'dia' : 'dias'} {tempoMap[c.id].origem === 'created_at' ? '(desde a criação)' : 'nesta etapa'}
                         </div>
@@ -630,7 +630,7 @@ export default function OportunidadesKanban({
                       {/* #9474 · prazo de elaboração do orçamento: a fila de "Orçando" tem SLA de PRAZO_ORCAR_DIAS dias.
                           Passou do prazo → alerta VERMELHO "em atraso" no card (cliente pediu sinalização de atraso). */}
                       {et.v === 'orcando' && tempoMap[c.id] && tempoMap[c.id].dias_na_etapa > PRAZO_ORCAR_DIAS && (
-                        <div data-testid="card-oport-orcar-atrasado" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 4, padding: '2px 8px', borderRadius: 999, background: '#FBEAEA', border: '1px solid #E6B3B3', color: '#B91C1C', fontSize: 11, fontWeight: 700 }}>
+                        <div data-testid="card-oport-orcar-atrasado" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 4, padding: '2px 8px', borderRadius: 999, background: '#FBEAEA', border: '1px solid #E6B3B3', color: '#B91C1C', fontSize: 12, fontWeight: 700 }}>
                           <AlertTriangle size={11} aria-hidden />
                           Orçamento em atraso · prazo de {PRAZO_ORCAR_DIAS} dias
                           <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}><AjudaCampo chave="projetos.oportunidades.card_orcar_atrasado" /></span>
@@ -643,7 +643,7 @@ export default function OportunidadesKanban({
                             onClick={() => router.push(`/dashboard/projetos/orcamentos?id=${orcMap[c.id].orcamento_id}`)}
                             title="Abrir orçamento vinculado"
                             style={{
-                              width: '100%', textAlign: 'left', cursor: 'pointer', fontSize: 11, fontWeight: 600,
+                              width: '100%', textAlign: 'left', cursor: 'pointer', fontSize: 12, fontWeight: 600,
                               borderRadius: 6, padding: '4px 8px',
                               border: `1px solid ${orcMap[c.id].itens === 0 ? '#D9A441' : BORDA}`,
                               background: orcMap[c.id].itens === 0 ? '#FBF0D8' : '#F6F1E8',
@@ -657,7 +657,7 @@ export default function OportunidadesKanban({
                           <button
                             onClick={() => void gerarOrcamento(c.id)}
                             disabled={gerandoId === c.id}
-                            style={{ width: '100%', cursor: gerandoId === c.id ? 'wait' : 'pointer', fontSize: 11, fontWeight: 700, borderRadius: 6, padding: '4px 8px', border: `1px solid ${DOURADO}`, background: '#FBF4E4', color: '#A57A15', opacity: gerandoId === c.id ? 0.6 : 1 }}>
+                            style={{ width: '100%', cursor: gerandoId === c.id ? 'wait' : 'pointer', fontSize: 12, fontWeight: 700, borderRadius: 6, padding: '4px 8px', border: `1px solid ${DOURADO}`, background: '#FBF4E4', color: '#A57A15', opacity: gerandoId === c.id ? 0.6 : 1 }}>
                             {gerandoId === c.id ? 'Gerando…' : '+ Gerar orçamento'}
                           </button>
                         )}
@@ -773,11 +773,11 @@ export default function OportunidadesKanban({
                           <div style={{ minWidth: 0 }}>
                             <div style={{ fontWeight: 700, color: ESPRESSO, fontSize: 13.5 }}>{nome ?? it.titulo}</div>
                             {nome && it.titulo && <div style={{ fontSize: 12, color: TEXTM }}>{it.titulo}</div>}
-                            {it.obra && <div style={{ fontSize: 11, color: TEXTM, marginTop: 2 }}>{it.obra}</div>}
+                            {it.obra && <div style={{ fontSize: 12, color: TEXTM, marginTop: 2 }}>{it.obra}</div>}
                           </div>
                           <div style={{ textAlign: 'right' }}>
                             <div style={{ fontSize: 14, fontWeight: 700, color: DOURADO }}>{brl(it.valor)}</div>
-                            {it.data_fechamento && <div style={{ fontSize: 11, color: TEXTM }}>{it.data_fechamento.slice(0, 10).split('-').reverse().join('/')}</div>}
+                            {it.data_fechamento && <div style={{ fontSize: 12, color: TEXTM }}>{it.data_fechamento.slice(0, 10).split('-').reverse().join('/')}</div>}
                           </div>
                         </div>
                         {fechadas.etapa === 'perdido' && it.motivo_perda && (
@@ -797,13 +797,13 @@ export default function OportunidadesKanban({
                             <button onClick={() => router.push(`/dashboard/projetos/orcamentos?id=${it.orcamento_id}`)}
                               style={{ ...cardActBtn, padding: '5px 12px', fontSize: 12 }}>Ver orçamento →</button>
                           ) : (
-                            <span style={{ fontSize: 11.5, color: TEXTM, fontStyle: 'italic' }}>sem orçamento vinculado</span>
+                            <span style={{ fontSize: 12, color: TEXTM, fontStyle: 'italic' }}>sem orçamento vinculado</span>
                           )}
                           {/* DELTA FC · ganho sempre abre obra: link direto para o cockpit da obra vinculada. */}
                           {fechadas.etapa === 'ganho' && (obrasGanhas[it.id]
                             ? <button onClick={() => router.push(`/dashboard/projetos/obras/${obrasGanhas[it.id].id}/cockpit`)}
                                 style={{ ...cardActBtn, padding: '5px 12px', fontSize: 12, borderColor: '#1F5A1F', color: '#1F5A1F' }}>Ver obra {obrasGanhas[it.id].numero} →</button>
-                            : <span style={{ fontSize: 11.5, color: TEXTM, fontStyle: 'italic' }}>obra em abertura…</span>)}
+                            : <span style={{ fontSize: 12, color: TEXTM, fontStyle: 'italic' }}>obra em abertura…</span>)}
                         </div>
                       </div>
                     )
@@ -836,10 +836,10 @@ function ResumoTile({
   return (
     <button type="button" onClick={onClick} title={`Ver ${titulo.toLowerCase()}`}
       style={{ ...tileSt, background: bg, color: fg, cursor: onClick ? 'pointer' : 'default' }}>
-      <span style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: 600 }}>{titulo}</span>
+      <span style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: 600 }}>{titulo}</span>
       <span style={{ fontSize: 13, fontWeight: 700 }}>{qtd}</span>
-      <span style={{ fontSize: 11, opacity: 0.85 }}>{brl(valor)}</span>
-      {onClick && qtd > 0 && <span style={{ fontSize: 11, opacity: 0.7 }}>›</span>}
+      <span style={{ fontSize: 12, opacity: 0.85 }}>{brl(valor)}</span>
+      {onClick && qtd > 0 && <span style={{ fontSize: 12, opacity: 0.7 }}>›</span>}
     </button>
   )
 }
@@ -889,13 +889,13 @@ const colHead: CSSProperties = {
   display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6,
 }
 const colSubHead: CSSProperties = {
-  fontSize: 11, color: TEXTM, paddingBottom: 4, borderBottom: `1px dashed ${BORDA}`,
+  fontSize: 12, color: TEXTM, paddingBottom: 4, borderBottom: `1px dashed ${BORDA}`,
 }
 const colList: CSSProperties = {
   display: 'flex', flexDirection: 'column', gap: 6, overflowY: 'auto', flex: 1,
 }
 const etapaChip: CSSProperties = {
-  fontSize: 11, padding: '2px 8px', borderRadius: 999, fontWeight: 600,
+  fontSize: 12, padding: '2px 8px', borderRadius: 999, fontWeight: 600,
 }
 const cardSt: CSSProperties = {
   background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 8,
@@ -909,7 +909,7 @@ const cardActBtn: CSSProperties = {
   padding: '2px 7px', fontSize: 12, lineHeight: 1.1, cursor: 'pointer', minHeight: 26,
 }
 const probBadge: CSSProperties = {
-  fontSize: 10, fontWeight: 600, color: TEXTM,
+  fontSize: 12, fontWeight: 600, color: TEXTM,
   background: '#FAF7F2', padding: '2px 8px', borderRadius: 999, border: `1px solid ${BORDA}`,
 }
 // DELTA FC · CTA de estado vazio da coluna (M.8): convida a criar na própria etapa, sem o "muito branco".
@@ -921,6 +921,6 @@ const emptyCta: CSSProperties = {
 }
 const moverSel: CSSProperties = {
   width: '100%', border: `1px solid ${BORDA}`, borderRadius: 6,
-  padding: '4px 6px', fontSize: 11, color: ESPRESSO, background: '#fff',
+  padding: '4px 6px', fontSize: 12, color: ESPRESSO, background: '#fff',
   colorScheme: 'light' as CSSProperties['colorScheme'],
 }
