@@ -25,16 +25,19 @@ const DESTAQUE = 'var(--ps-destaque)'
 const ESTRUT = 'var(--ps-estrutura)'
 const VERDE = 'var(--ps-verde)'
 const VERMELHO = 'var(--ps-vermelho)'
+const CONTRASTE = 'var(--ps-contraste, var(--ps-fundo))' // texto sobre superfície escura (botão sólido/toast)
 const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const dataL = (d: string | null) => { if (!d) return '—'; const [y, m, dd] = d.slice(0, 10).split('-'); return `${dd}/${m}/${y}` }
 
+// RD-106: tinta do status pelo mesmo token da cor do texto (color-mix), sem rgba cravado.
+const TINTA_NEUTRA = 'color-mix(in srgb, var(--ps-texto) 10%, transparent)'
 const STATUS: Record<string, { l: string; fg: string; bg: string }> = {
-  planejada: { l: 'Planejada', fg: TEXTM, bg: 'rgba(107,93,80,0.12)' },
-  ativa: { l: 'Ativa', fg: VERDE, bg: 'rgba(31,90,31,0.12)' },
-  encerrada: { l: 'Encerrada', fg: DESTAQUE, bg: 'rgba(200,148,26,0.14)' },
-  cancelada: { l: 'Cancelada', fg: VERMELHO, bg: 'rgba(179,38,30,0.12)' },
+  planejada: { l: 'Planejada', fg: TEXTM, bg: TINTA_NEUTRA },
+  ativa: { l: 'Ativa', fg: VERDE, bg: 'color-mix(in srgb, var(--ps-verde) 12%, transparent)' },
+  encerrada: { l: 'Encerrada', fg: DESTAQUE, bg: 'color-mix(in srgb, var(--ps-destaque) 14%, transparent)' },
+  cancelada: { l: 'Cancelada', fg: VERMELHO, bg: 'color-mix(in srgb, var(--ps-vermelho) 12%, transparent)' },
 }
-const stCfg = (v: string) => STATUS[v] ?? { l: v, fg: TEXTM, bg: 'rgba(107,93,80,0.12)' }
+const stCfg = (v: string) => STATUS[v] ?? { l: v, fg: TEXTM, bg: TINTA_NEUTRA }
 const STATUS_OPC = ['planejada', 'ativa', 'encerrada', 'cancelada'] as const
 
 type Campanha = {
@@ -431,13 +434,13 @@ function Campo({ label, ajuda, children, flex }: { label: string; ajuda: string;
 function Th({ children, chave }: { children?: ReactNode; chave?: string }) { return <th style={{ textAlign: 'left', padding: '8px 12px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, textTransform: 'uppercase', color: TEXTM }}>{children}{chave && <AjudaCampo chave={chave} rota={ROTA} />}</th> }
 function Td({ children, style }: { children?: ReactNode; style?: CSSProperties }) { return <td style={{ padding: '8px 12px', color: TEXTO, ...style }}>{children}</td> }
 const botaoBase: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontWeight: 700 }
-const btnPri: CSSProperties = { ...botaoBase, border: 'none', background: DESTAQUE, color: 'white', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', minHeight: 42 }
+const btnPri: CSSProperties = { ...botaoBase, border: 'none', background: DESTAQUE, color: CONTRASTE, borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', minHeight: 42 }
 const btnOk: CSSProperties = { ...botaoBase, border: `1px solid ${VERDE}`, color: VERDE, background: SUPERF, borderRadius: 'var(--ps-raio-botao)', padding: '5px 10px', fontSize: 'var(--ps-fs-xs)', fontWeight: 600, minHeight: 36 }
 const btnGhost: CSSProperties = { ...botaoBase, border: `1px solid ${BORDA}`, color: TEXTO, background: SUPERF, borderRadius: 'var(--ps-raio-botao)', padding: '5px 10px', fontSize: 'var(--ps-fs-xs)', fontWeight: 600, minHeight: 36 }
 const btnDel: CSSProperties = { ...botaoBase, border: `1px solid ${VERMELHO}`, color: VERMELHO, background: SUPERF, borderRadius: 'var(--ps-raio-botao)', padding: '5px 10px', fontSize: 'var(--ps-fs-xs)', fontWeight: 600, minHeight: 36 }
-const btnDelSolido: CSSProperties = { ...botaoBase, border: 'none', background: VERMELHO, color: 'white', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', minHeight: 42 }
+const btnDelSolido: CSSProperties = { ...botaoBase, border: 'none', background: VERMELHO, color: CONTRASTE, borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', minHeight: 42 }
 const inp: CSSProperties = { width: '100%', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '9px 10px', fontSize: 'var(--ps-fs-sm)', marginTop: 4, boxSizing: 'border-box', minHeight: 40, color: TEXTO, background: SUPERF }
 const linhaJob: CSSProperties = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 'var(--ps-fs-sm)', color: TEXTO, padding: '6px 0', borderTop: `1px solid ${BORDA}` }
-const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESTRUT, color: 'white', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm)', zIndex: 80 }
-const modalWrap: CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(42,30,22,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--ps-space-4)', zIndex: 70 }
+const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESTRUT, color: CONTRASTE, padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm)', zIndex: 80 }
+const modalWrap: CSSProperties = { position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-estrutura) 45%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--ps-space-4)', zIndex: 70 }
 const modalBox: CSSProperties = { background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: 'var(--ps-space-5)', width: '100%', maxWidth: 480, maxHeight: '90vh', overflowY: 'auto', boxShadow: 'var(--ps-sombra)' }
