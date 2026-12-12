@@ -43,7 +43,7 @@ for i in $(seq 1 "$n_raias"); do
 done
 for i in "${!pids[@]}"; do
   wait "${pids[$i]}" || falhou=1
-  { echo "===== RAIA $((i + 1)) (DEMOs: $(jq -r --argjson i "$i" '.raias[$i].demos | map(.[-2:]) | join(","))' <<< "$particao")) ====="; cat "$DIR/raia-$((i + 1)).log"; } | tee -a "$PW_LOG" > /dev/null
+  { echo "===== RAIA $((i + 1)) (DEMOs: $(jq -r --argjson i "$i" '.raias[$i].demos | map(.[-2:]) | join(",")' <<< "$particao")) ====="; cat "$DIR/raia-$((i + 1)).log"; } | tee -a "$PW_LOG" > /dev/null
 done
 t_total=$(( $(date +%s) - inicio ))
 echo "pos-paralelo: fase serial ${t_serial}s · total ${t_total}s · $([ "$falhou" = 0 ] && echo VERDE || echo VERMELHO)" | tee -a "$PW_LOG"

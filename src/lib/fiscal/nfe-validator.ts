@@ -1,6 +1,7 @@
 import type { NFeRequest } from './types'
 import { FiscalError } from './errors'
 import { camposFaltandoNoItem, mensagemProdutoSemTributacao } from '@/lib/produtos/fiscalMassa'
+import { ehConsumidorFinalNFe, camposStRetFaltando } from './stRetObrigatorio'
 
 const NCM_REGEX = /^\d{8}$/
 const CFOP_REGEX = /^\d{4}$/
@@ -13,6 +14,10 @@ const UFS_BR = new Set([
 
 export function validateNFeRequest(req: NFeRequest): void {
   const erros: string[] = []
+  // ST retido (NT 2018.005 v1.30): os 4 campos do grupo (vBCSTRet/pST/vICMSSubstituto/vICMSSTRet) só são
+  // exigidos quando a operação NÃO é a consumidor final. Mesma flag que o sistema calcula e envia
+  // (req.consumidorFinal, default derivado do indIEDest no builder) — ver src/lib/fiscal/stRetObrigatorio.ts.
+  const ehConsumidorFinal = ehConsumidorFinalNFe(req)
 
   if (!req.naturezaOperacao || req.naturezaOperacao.length < 3) {
     erros.push('naturezaOperacao obrigatoria')
@@ -75,18 +80,15 @@ export function validateNFeRequest(req: NFeRequest): void {
       if (!item.quantidade || item.quantidade <= 0) erros.push(`${prefixo}: quantidade > 0`)
       if (!item.valorUnitario || item.valorUnitario <= 0) erros.push(`${prefixo}: valor unitario > 0`)
       if (!item.unidade) erros.push(`${prefixo}: unidade obrigatoria (ex: UN, KG, M)`)
-      // Guarda ST retido (padrão do 232): CST 60/500 (ICMS cobrado antes por ST) exige os 4 campos de
-      // ST retido; sem eles a SEFAZ rejeita (938). Barra ANTES de emitir, dizendo quais faltam — melhor
-      // parar aqui do que gastar uma rejeição. Zero é valor válido, então testa == null (não falsy).
-      if (item.icms?.cst === '500' || item.icms?.cst === '60') {
-        const s = item.icms.stRet
-        const faltando: string[] = []
-        if (s?.vBcstRet == null) faltando.push('Base de cálculo do ICMS ST retido (vBCSTRet)')
-        if (s?.pst == null) faltando.push('Alíquota suportada pelo consumidor final (pST)')
-        if (s?.vIcmsSubstituto == null) faltando.push('ICMS próprio do substituto (vICMSSubstituto)')
-        if (s?.vIcmsStRet == null) faltando.push('ICMS ST retido (vICMSSTRet)')
+      // Guarda ST retido (NT 2018.005 v1.30 · rejeição 938): CST 60/500 (ICMS cobrado antes por ST) exige os
+      // 4 campos de ST retido SOMENTE quando a operação NÃO é a consumidor final (indFinal=0). Para consumidor
+      // final (indFinal=1) a SEFAZ não os exige — a nota sai sem eles (o builder/provedor já OMITEM a tag
+      // quando o campo é null, nunca mandam zero). Barra ANTES de emitir, dizendo quais faltam, só no caso
+      // exigido — melhor parar aqui do que gastar uma rejeição. Zero é valor válido (testa == null no módulo).
+      if (!ehConsumidorFinal) {
+        const faltando = camposStRetFaltando(item)
         if (faltando.length > 0) {
-          erros.push(`${prefixo}: CST ${item.icms.cst} exige os campos de ST retido no cadastro do produto (bloco Fiscal) · faltando: ${faltando.join(', ')}`)
+          erros.push(`${prefixo}: CST ${item.icms?.cst} exige os campos de ST retido no cadastro do produto (bloco Fiscal) · faltando: ${faltando.join(', ')}`)
         }
       }
       // Guarda "sem tributação suposta" (CEO 29/09 · FCR com 436 produtos sem CSOSN/CST/PIS/COFINS): o builder não

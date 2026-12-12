@@ -236,7 +236,8 @@ export default function BalancoPage() {
 
   return (
     <div style={{ padding: 24, background: BG, minHeight: '100vh', color: ESP }}>
-      <div style={{ fontSize: 22, fontWeight: 800 }}>📊 Balanço Patrimonial</div>
+      {/* Título principal da tela (h1) — RD-106 (sem emoji como ícone). */}
+      <h1 style={{ fontSize: 22, fontWeight: 800, margin: '0 0 2px' }}>Balanço Patrimonial</h1>
       <div style={{ fontSize: 13, color: ESP60, marginBottom: 12, display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
         <span>🔒 calculado (da fonte, read-only) · ✍️ manual (editável) · ⚠️ ausente. Linhas manuais são por período. A diferença é mostrada, nunca forçada.</span>
         <AjudaCampo chave="ge.balanco.origem" rota={ROTA} />

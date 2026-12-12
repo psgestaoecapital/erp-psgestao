@@ -49,8 +49,11 @@ type Cliente = {
   id: string; nome: string; nome_fantasia: string; cnpj_cpf: string
   email: string; telefone: string; contato_principal: string; segmento: string
   fee_mensal: number; tipo_contrato: string; status: string; observacoes: string
-  contrato_id: string | null; responsavel_id: string | null
+  contrato_id: string | null; responsavel_id: string | null; grupo_id: string | null
 }
+// Campos adicionais da carteira (tela 17 · req 01cb4f46): definição e valor por cliente.
+type CampoDef = { id: string; chave: string; rotulo: string; tipo: string; opcoes: string[] | null; ordem: number }
+type CampoValor = { cliente_id: string; campo_id: string; valor_texto: string | null; valor_num: number | null; valor_data: string | null; valor_bool: boolean | null }
 type Job = {
   id: string; numero: string; titulo: string; tipo: string; status: string
   prioridade: string; cliente_id: string; responsavel_id: string; responsavel_nome: string | null
@@ -152,6 +155,10 @@ function ProducaoPageInner() {
   const [jobs, setJobs] = useState<Job[]>([])
   const [timesheets, setTimesheets] = useState<Timesheet[]>([])
   const [contratos, setContratos] = useState<ContratoOpt[]>([])
+  const [grupos, setGrupos] = useState<Array<{ id: string; nome: string }>>([])   // grupos/segmentação da carteira (tela 17 · req 01cb4f46)
+  // Campos adicionais da carteira (tela 17 · req 01cb4f46): defs ativas + valores por cliente, p/ filtrar a carteira por campo.
+  const [campoDefs, setCampoDefs] = useState<CampoDef[]>([])
+  const [campoValores, setCampoValores] = useState<CampoValor[]>([])
   // Fees ativos (agency_contratos) p/ o aviso "job de fee nasce do planejamento" (Z1 · tela 113)
   const [fees, setFees] = useState<Array<{ id: string; cliente_id: string | null; label: string }>>([])
   const [servicos, setServicos] = useState<ServicoOpt[]>([])   // catálogo p/ irrigar o job (horas/responsável/valor)
@@ -175,6 +182,10 @@ function ProducaoPageInner() {
   const [etapasLoading, setEtapasLoading] = useState(false)
   const [novaEtapa, setNovaEtapa] = useState<{ titulo: string; responsavel_id: string; data_prazo: string; horas_estimadas: string }>({ titulo: '', responsavel_id: '', data_prazo: '', horas_estimadas: '' })
   const [etapaBusy, setEtapaBusy] = useState<string | null>(null)
+  // RD-106: exclusão por MODAL de confirmação (nunca window.confirm). alvo = registro escolhido; a baixa real é confirmarExcluir().
+  const [excluirAlvo, setExcluirAlvo] = useState<{ table: string; id: string } | null>(null)
+  const [excluirEtapaAlvo, setExcluirEtapaAlvo] = useState<Tarefa | null>(null)
+  const [excluindo, setExcluindo] = useState(false)
   const [maisDetalhesJob, setMaisDetalhesJob] = useState(false)
   // Alerta amarelo (nunca bloqueia) quando o job novo ultrapassa o contratado do item (RD-38, blueprint)
   const [previaContratado, setPreviaContratado] = useState<string | null>(null)
@@ -263,7 +274,7 @@ function ProducaoPageInner() {
     const prox = new Date(now.getFullYear(), now.getMonth() + 1, 1)
     const inicioProxMes = `${prox.getFullYear()}-${String(prox.getMonth() + 1).padStart(2, '0')}-01`
 
-    const [cl, jb, ts, tsMes, us, at, ct, sv, ac, clAtivos, bi] = await Promise.all([
+    const [cl, jb, ts, tsMes, us, at, ct, sv, ac, clAtivos, bi, gr, cDef, cVal] = await Promise.all([
       supabase.from('agency_clientes').select('*').eq('company_id', sel).is('excluido_em', null).order('nome'),
       supabase.from('agency_jobs').select('*').eq('company_id', sel).is('excluido_em', null).order('created_at', { ascending: false }),
       supabase.from('agency_timesheet').select('id, company_id, job_id, tarefa_id, user_id, data, horas, descricao, tipo_atividade, aprovado, aprovado_por, created_at, inicio_em, fim_em, etapa_tipo, cliente_id').eq('company_id', sel).is('excluido_em', null).order('data', { ascending: false }),
@@ -280,7 +291,15 @@ function ProducaoPageInner() {
       // servidor. A soma de horas no navegador subcontava (o fetch da lista bate no teto de linhas do PostgREST,
       // mesmo com .limit(20000): DEMO P&M mostrava 80,3 h com o banco/BI em 127,6 h). Fonte única = sem divergência.
       supabase.rpc('fn_pm_bi_kpis', { p_company_ids: [sel] }),
+      // Grupos da carteira (tela 17 · req 01cb4f46): classificar o cliente na ficha.
+      supabase.from('agency_grupos_clientes').select('id, nome').eq('company_id', sel).order('nome'),
+      // Campos adicionais (tela 17 · req 01cb4f46): defs ativas + valores por cliente, p/ filtrar a carteira por campo.
+      supabase.from('agency_cliente_campo_def').select('id, chave, rotulo, tipo, opcoes, ordem').eq('company_id', sel).eq('ativo', true).order('ordem'),
+      supabase.from('agency_cliente_campo_valor').select('cliente_id, campo_id, valor_texto, valor_num, valor_data, valor_bool').eq('company_id', sel),
     ])
+    setGrupos(((gr.data ?? []) as Array<{ id: string; nome: string }>))
+    setCampoDefs((cDef.data ?? []) as CampoDef[])
+    setCampoValores((cVal.data ?? []) as CampoValor[])
     setClientes((cl.data ?? []) as Cliente[])
     setJobs((jb.data ?? []) as Job[])
     setTimesheets((ts.data ?? []) as Timesheet[])
@@ -390,12 +409,18 @@ function ProducaoPageInner() {
     setForm({ job_id: t.job_id, data: t.data, horas: t.horas, tipo_atividade: t.tipo_atividade, descricao: t.descricao })
     setEditId(t.id); setShowForm('timesheet')
   }
-  async function excluir(table: string, id: string) {
-    if (!confirm('EXCLUIR este registro?')) return
+  // RD-106: abre o modal de confirmação (sem window.confirm); a exclusão real é confirmarExcluir().
+  function excluir(table: string, id: string) { if (!excluindo) setExcluirAlvo({ table, id }) }
+  async function confirmarExcluir() {
+    const alvo = excluirAlvo
+    if (!alvo || excluindo) return
+    setExcluindo(true)
     // RD-98 p4: exclusão rastreável (soft-delete + audit_log) — nunca DELETE físico de dado de cliente.
-    const { error } = await supabase.rpc('fn_pm_registro_excluir', { p_tabela: table, p_id: id })
+    const { error } = await supabase.rpc('fn_pm_registro_excluir', { p_tabela: alvo.table, p_id: alvo.id })
+    setExcluindo(false)
     if (error) { setToast(erroAmigavel(error)); return }
-    setToast('Registro EXCLUIDO.')
+    setExcluirAlvo(null)
+    setToast('Registro excluído.')
     loadAll()
   }
 
@@ -471,12 +496,17 @@ function ProducaoPageInner() {
     setEtapaBusy(null)
     await carregarEtapas(jobEtapas.id)
   }
-  async function excluirEtapa(t: Tarefa) {
-    if (!jobEtapas) return
-    if (!confirm('Excluir esta etapa?')) return
+  // RD-106: abre o modal de confirmação (sem window.confirm); a exclusão real é confirmarExcluirEtapa().
+  function excluirEtapa(t: Tarefa) { if (!excluindo) setExcluirEtapaAlvo(t) }
+  async function confirmarExcluirEtapa() {
+    const t = excluirEtapaAlvo
+    if (!jobEtapas || !t || excluindo) return
+    setExcluindo(true)
     // RD-98 p4: exclusão rastreável (soft-delete + audit_log) — nunca DELETE físico.
     const { error } = await supabase.rpc('fn_pm_registro_excluir', { p_tabela: 'agency_tarefas', p_id: t.id })
+    setExcluindo(false)
     if (error) { setToast(erroAmigavel(error)); return }
+    setExcluirEtapaAlvo(null)
     await carregarEtapas(jobEtapas.id)
   }
 
@@ -499,7 +529,7 @@ function ProducaoPageInner() {
     if (sel && jobMovido?.cliente_id && jobMovido.tipo) {
       const { data: pc } = await supabase.rpc('fn_pm_job_previa_contratado', { p_company_id: sel, p_cliente_id: jobMovido.cliente_id, p_tipo: jobMovido.tipo, p_servico_id: null })
       const rc = pc as { estouraria?: boolean; mensagem?: string } | null
-      if (rc?.estouraria) setToast(`Job movido para ${estagioCfg(novo).l}. ⚠️ ${rc.mensagem ?? 'Este job ultrapassa o contratado do item no período.'} O job seguiu mesmo assim.`)
+      if (rc?.estouraria) setToast(`Job movido para ${estagioCfg(novo).l}. ${rc.mensagem ?? 'Este job ultrapassa o contratado do item no período.'} O job seguiu mesmo assim.`)
     }
     loadAll()
   }
@@ -650,6 +680,9 @@ function ProducaoPageInner() {
         <ClientesTabela
           clientes={clientes}
           contratos={contratos}
+          grupos={grupos}
+          campoDefs={campoDefs}
+          campoValores={campoValores}
           onNovo={() => { setForm({ status: 'ativo', tipo_contrato: 'fee_mensal' }); setEditId(null); setShowForm('cliente') }}
           onEditar={(c) => {
             setForm({
@@ -657,6 +690,7 @@ function ProducaoPageInner() {
               email: c.email, telefone: c.telefone, contato_principal: c.contato_principal,
               segmento: c.segmento, fee_mensal: c.fee_mensal, tipo_contrato: c.tipo_contrato,
               status: c.status, observacoes: c.observacoes, contrato_id: c.contrato_id,
+              grupo_id: c.grupo_id,
             })
             setEditId(c.id); setShowForm('cliente')
           }}
@@ -692,13 +726,15 @@ function ProducaoPageInner() {
               opts={[['fee_mensal', 'Fee mensal'], ['projeto', 'Projeto'], ['avulso', 'Avulso']]} />
             <Select label="Status" v={(form.status as string) ?? 'ativo'} on={(v) => setForm({ ...form, status: v })}
               opts={[['ativo', 'Ativo'], ['inativo', 'Inativo'], ['prospect', 'Prospect']]} />
+            <Select label="Grupo" ajuda="pm.cliente.grupo" v={(form.grupo_id as string) ?? ''} on={(v) => setForm({ ...form, grupo_id: v || null })}
+              opts={[['', '— sem grupo —'], ...grupos.map((g) => [g.id, g.nome] as [string, string])]} />
             <Select label="Contrato GE vinculado" v={(form.contrato_id as string) ?? ''} on={(v) => setForm({ ...form, contrato_id: v || null })}
               opts={[['', '— nenhum —'], ...contratos.map((c) => [c.id, `${c.numero ?? c.id.slice(0, 8)}${c.nome ? ' · ' + c.nome : ''}${c.valor_mensal ? ' · ' + brl(c.valor_mensal) : ''}`] as [string, string])]} />
           </div>
           <Field label="Observações" v={form.observacoes} on={(v) => setForm({ ...form, observacoes: v })} multiline />
           {form.contrato_id ? (
             <p style={hintBox}>
-              💡 Este cliente está vinculado a um contrato recorrente da Gestão Empresarial. As cobranças são geradas pelo motor da GE — a P&M não duplica financeiro.
+              Este cliente está vinculado a um contrato recorrente da Gestão Empresarial. As cobranças são geradas pelo motor da GE — a P&M não duplica financeiro.
             </p>
           ) : null}
           {editId ? (
@@ -710,7 +746,7 @@ function ProducaoPageInner() {
               <MarcaDoCliente clienteId={editId} />
             </details>
           ) : (
-            <p style={hintBox}>💡 Salve o cliente para liberar a aba <b>Marca</b> (kit da marca: tom de voz, cores, fontes, termos e exemplos).</p>
+            <p style={hintBox}>Salve o cliente para liberar a aba <b>Marca</b> (kit da marca: tom de voz, cores, fontes, termos e exemplos).</p>
           )}
           {editId ? (
             <details style={{ marginTop: 12, border: `1px solid ${BORDA}`, borderRadius: 10, padding: '10px 12px', background: OFFWHITE }}>
@@ -887,7 +923,7 @@ function ProducaoPageInner() {
           )}
           {(form.valor_job && form.percentual_comissao) ? (
             <p style={hintBox}>
-              💰 Comissão calculada (preview): <b>{brl(Number(form.valor_job) * Number(form.percentual_comissao) / 100)}</b>.
+              Comissão calculada (preview): <b>{brl(Number(form.valor_job) * Number(form.percentual_comissao) / 100)}</b>.
               Quando o job for marcado como <b>publicado</b>, a comissão será lançada em <b>Contas a Pagar</b> da GE (em PR futuro — sem gravação automática nesta versão).
             </p>
           ) : null}
@@ -965,10 +1001,13 @@ function ProducaoPageInner() {
                       </div>
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-end' }}>
-                      <select value={t.status} onChange={(e) => mudarStatusEtapa(t, e.target.value)} disabled={busy}
-                        aria-label="Status da etapa" style={{ ...moverSel, width: 120, background: cfg.bg, color: cfg.fg, fontWeight: 600 }}>
-                        {ETAPA_STATUS.map((s) => <option key={s.v} value={s.v}>{s.l}</option>)}
-                      </select>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <select value={t.status} onChange={(e) => mudarStatusEtapa(t, e.target.value)} disabled={busy}
+                          aria-label="Status da etapa" style={{ ...moverSel, width: 120, background: cfg.bg, color: cfg.fg, fontWeight: 600 }}>
+                          {ETAPA_STATUS.map((s) => <option key={s.v} value={s.v}>{s.l}</option>)}
+                        </select>
+                        <AjudaCampo chave="pm.producao.etapa_status" rota="/dashboard/producao" />
+                      </span>
                       <button onClick={() => excluirEtapa(t)} disabled={busy} style={{ ...btnDanger, minHeight: 28, padding: '2px 8px' }}>excluir</button>
                     </div>
                   </div>
@@ -997,6 +1036,36 @@ function ProducaoPageInner() {
       {copiar !== null && sel && (
         <CopiarJob empresa={sel} jobInicial={copiar || null} responsaveis={responsaveis}
           onFechar={() => setCopiar(null)} onCopiado={(r) => { void aposCopiar(r) }} />
+      )}
+
+      {excluirAlvo && (
+        <Modal titulo="Excluir registro?" onClose={() => { if (!excluindo) setExcluirAlvo(null) }}>
+          <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, margin: '0 0 4px', lineHeight: 1.5 }}>
+            Tem certeza que quer excluir {EXCLUIR_ROTULO[excluirAlvo.table] ?? 'este registro'}?
+          </p>
+          <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTD, margin: 0, lineHeight: 1.5 }}>
+            A exclusão fica registrada (rastreável) e pode ser auditada depois.
+          </p>
+          <div style={actions}>
+            <button type="button" onClick={() => setExcluirAlvo(null)} disabled={excluindo} style={btnGhost}>Cancelar</button>
+            <button type="button" onClick={() => void confirmarExcluir()} disabled={excluindo} style={btnDanger}>{excluindo ? 'Excluindo…' : 'Excluir'}</button>
+          </div>
+        </Modal>
+      )}
+
+      {excluirEtapaAlvo && (
+        <Modal titulo="Excluir etapa?" onClose={() => { if (!excluindo) setExcluirEtapaAlvo(null) }}>
+          <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, margin: '0 0 4px', lineHeight: 1.5 }}>
+            Tem certeza que quer excluir a etapa <b style={{ color: ESPRESSO }}>{excluirEtapaAlvo.titulo || 'sem título'}</b>?
+          </p>
+          <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTD, margin: 0, lineHeight: 1.5 }}>
+            A exclusão fica registrada (rastreável) e pode ser auditada depois.
+          </p>
+          <div style={actions}>
+            <button type="button" onClick={() => setExcluirEtapaAlvo(null)} disabled={excluindo} style={btnGhost}>Cancelar</button>
+            <button type="button" onClick={() => void confirmarExcluirEtapa()} disabled={excluindo} style={btnDanger}>{excluindo ? 'Excluindo…' : 'Excluir'}</button>
+          </div>
+        </Modal>
       )}
 
       {toast && <div style={toastStyle}>{toast}</div>}
@@ -1109,22 +1178,25 @@ function KanbanBoard({
                         )}
                         {/* Fallback touch */}
                         <div onClick={(e) => e.stopPropagation()} style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                          <select
-                            value={et.v}
-                            onChange={(e) => onMover(j.id, e.target.value, et.v)}
-                            disabled={movendoId === j.id}
-                            aria-label="Mover para outro estágio"
-                            style={moverSel}
-                          >
-                            {et.extra && (
-                              <option value={et.v} disabled>· {et.l} (atual)</option>
-                            )}
-                            {ESTAGIOS.map((d) => (
-                              <option key={d.v} value={d.v}>
-                                {d.v === et.v ? `· ${d.l} (atual)` : `↳ ${d.l}`}
-                              </option>
-                            ))}
-                          </select>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <select
+                              value={et.v}
+                              onChange={(e) => onMover(j.id, e.target.value, et.v)}
+                              disabled={movendoId === j.id}
+                              aria-label="Mover para outro estágio"
+                              style={{ ...moverSel, flex: 1 }}
+                            >
+                              {et.extra && (
+                                <option value={et.v} disabled>· {et.l} (atual)</option>
+                              )}
+                              {ESTAGIOS.map((d) => (
+                                <option key={d.v} value={d.v}>
+                                  {d.v === et.v ? `· ${d.l} (atual)` : `↳ ${d.l}`}
+                                </option>
+                              ))}
+                            </select>
+                            <AjudaCampo chave="pm.producao.mover_estagio" rota="/dashboard/producao" />
+                          </span>
                           {/* req 0377bab7: 1 ação principal à vista (Apontar hora em 1 toque); o resto no "⋯" */}
                           <button onClick={() => onApontar(j)} style={apontarBtn} data-testid="job-apontar-hora">
                             <Clock size={14} aria-hidden /> Apontar hora
@@ -1597,9 +1669,9 @@ function JobsTabela({
           <table style={tableSt}>
             <thead style={{ background: OFFWHITE }}>
               <tr>
-                <Th>Job</Th><Th>Cliente</Th><Th>Situação</Th>
-                <Th align="right">Valor</Th><Th align="right">% Com.</Th>
-                <Th>Resp.</Th><Th>Prazo</Th><Th align="center">Ações</Th>
+                <Th ajuda="pm.producao.col_job">Job</Th><Th ajuda="pm.producao.col_cliente">Cliente</Th><Th ajuda="pm.producao.col_situacao">Situação</Th>
+                <Th align="right" ajuda="pm.producao.col_valor">Valor</Th><Th align="right" ajuda="pm.producao.col_comissao">% Com.</Th>
+                <Th ajuda="pm.producao.col_responsavel">Resp.</Th><Th ajuda="pm.producao.col_prazo">Prazo</Th><Th align="center" ajuda="pm.producao.col_acoes">Ações</Th>
               </tr>
             </thead>
             <tbody>
@@ -1635,25 +1707,49 @@ function JobsTabela({
 }
 
 function ClientesTabela({
-  clientes, contratos, onNovo, onEditar, onExcluir,
+  clientes, contratos, grupos, campoDefs, campoValores, onNovo, onEditar, onExcluir,
 }: {
-  clientes: Cliente[]; contratos: ContratoOpt[]
+  clientes: Cliente[]; contratos: ContratoOpt[]; grupos: Array<{ id: string; nome: string }>
+  campoDefs: CampoDef[]; campoValores: CampoValor[]
   onNovo: () => void; onEditar: (c: Cliente) => void; onExcluir: (c: Cliente) => void
 }) {
-  // Busca + filtro de status (RD-99): achar 1 cliente por nome em <=3 toques, mesmo com centenas na lista.
+  // Busca + filtro de status + grupo + campo adicional (RD-99): achar 1 cliente em <=3 toques, mesmo com centenas na lista.
   const [q, setQ] = useState('')
   const [fStatus, setFStatus] = useState('')
+  const [fGrupo, setFGrupo] = useState('')   // filtrar a carteira por grupo (tela 17 · req 01cb4f46)
+  const [fCampo, setFCampo] = useState('')   // campo adicional escolhido p/ filtrar (id da def)
+  const [fCampoValor, setFCampoValor] = useState('') // valor procurado nesse campo
+  const nomeGrupo = (id: string | null) => grupos.find((g) => g.id === id)?.nome ?? null
+  const defSel = campoDefs.find((d) => d.id === fCampo) ?? null
+  // valor do campo escolhido, por cliente, como texto comparável (minúsculo)
+  const valorCampoCliente = (clienteId: string): string => {
+    if (!defSel) return ''
+    const v = campoValores.find((x) => x.cliente_id === clienteId && x.campo_id === defSel.id)
+    if (!v) return ''
+    if (defSel.tipo === 'numero') return v.valor_num == null ? '' : String(v.valor_num)
+    if (defSel.tipo === 'data') return v.valor_data ?? ''
+    if (defSel.tipo === 'booleano') return v.valor_bool == null ? '' : (v.valor_bool ? 'sim' : 'nao')
+    return (v.valor_texto ?? '').toLowerCase()
+  }
   const termo = q.trim().toLowerCase()
+  const termoCampo = fCampoValor.trim().toLowerCase()
   const filtrados = clientes.filter((c) => {
     if (fStatus && c.status !== fStatus) return false
+    if (fGrupo && (fGrupo === '__sem__' ? c.grupo_id != null : c.grupo_id !== fGrupo)) return false
+    if (fCampo && termoCampo) {
+      const val = valorCampoCliente(c.id)
+      // lista/booleano: igualdade exata; texto/número/data: "contém" para busca flexível
+      if (defSel && (defSel.tipo === 'lista' || defSel.tipo === 'booleano')) { if (val !== termoCampo) return false }
+      else if (!val.includes(termoCampo)) return false
+    }
     if (termo) {
       const alvo = `${c.nome ?? ''} ${c.nome_fantasia ?? ''} ${c.contato_principal ?? ''} ${c.cnpj_cpf ?? ''} ${c.email ?? ''} ${c.segmento ?? ''}`.toLowerCase()
       if (!alvo.includes(termo)) return false
     }
     return true
   })
-  const filtrando = !!(termo || fStatus)
-  const limpar = () => { setQ(''); setFStatus('') }
+  const filtrando = !!(termo || fStatus || fGrupo || (fCampo && termoCampo))
+  const limpar = () => { setQ(''); setFStatus(''); setFGrupo(''); setFCampo(''); setFCampoValor('') }
   return (
     <div>
       <div className="flex items-center justify-between mb-3">
@@ -1665,6 +1761,22 @@ function ClientesTabela({
           <BuscaCampo chave="pm.clientes.filtro_busca" valor={q} on={setQ} placeholder="Buscar por nome, contato ou CNPJ/CPF…" />
           <Select label="Status" ajuda="pm.clientes.filtro_status" v={fStatus} on={setFStatus}
             opts={[['', 'Todos os status'], ['ativo', 'Ativo'], ['prospect', 'Prospect'], ['inativo', 'Inativo']]} />
+          {grupos.length > 0 && (
+            <Select label="Grupo" ajuda="pm.clientes.filtro_grupo" v={fGrupo} on={setFGrupo}
+              opts={[['', 'Todos os grupos'], ['__sem__', 'Sem grupo'], ...grupos.map((g) => [g.id, g.nome] as [string, string])]} />
+          )}
+          {campoDefs.length > 0 && (
+            <Select label="Campo adicional" ajuda="pm.clientes.filtro_campo" v={fCampo}
+              on={(v) => { setFCampo(v); setFCampoValor('') }}
+              opts={[['', 'Nenhum'], ...campoDefs.map((d) => [d.id, d.rotulo] as [string, string])]} />
+          )}
+          {defSel && (defSel.tipo === 'lista'
+            ? <Select label={`${defSel.rotulo}: valor`} ajuda="pm.clientes.filtro_campo_valor" v={fCampoValor} on={setFCampoValor}
+                opts={[['', 'Qualquer valor'], ...((defSel.opcoes ?? []).map((o) => [o.toLowerCase(), o] as [string, string]))]} />
+            : defSel.tipo === 'booleano'
+            ? <Select label={`${defSel.rotulo}: valor`} ajuda="pm.clientes.filtro_campo_valor" v={fCampoValor} on={setFCampoValor}
+                opts={[['', 'Qualquer valor'], ['sim', 'Sim'], ['nao', 'Não']]} />
+            : <BuscaCampo chave="pm.clientes.filtro_campo_valor" valor={fCampoValor} on={setFCampoValor} placeholder={`Valor em "${defSel.rotulo}"…`} />)}
         </FiltroBarra>
       )}
       {clientes.length === 0 ? (
@@ -1676,9 +1788,9 @@ function ClientesTabela({
           <table style={tableSt}>
             <thead style={{ background: OFFWHITE }}>
               <tr>
-                <Th>Cliente</Th><Th>Contato</Th><Th>Segmento</Th>
-                <Th align="right">Fee mensal</Th><Th>Contrato GE</Th>
-                <Th align="center">Status</Th><Th align="center">Ações</Th>
+                <Th ajuda="pm.producao.cli_col_cliente">Cliente</Th><Th ajuda="pm.producao.cli_col_contato">Contato</Th><Th ajuda="pm.producao.cli_col_segmento">Segmento</Th>
+                <Th align="right" ajuda="pm.producao.cli_col_fee">Fee mensal</Th><Th ajuda="pm.producao.cli_col_contrato_ge">Contrato GE</Th>
+                <Th align="center" ajuda="pm.producao.cli_col_status">Status</Th><Th align="center" ajuda="pm.producao.cli_col_acoes">Ações</Th>
               </tr>
             </thead>
             <tbody>
@@ -1689,11 +1801,12 @@ function ClientesTabela({
                     <Td>
                       <strong style={{ color: ESPRESSO }}>{c.nome_fantasia || c.nome}</strong>
                       {c.nome_fantasia && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>{c.nome}</div>}
+                      {nomeGrupo(c.grupo_id) && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>Grupo: {nomeGrupo(c.grupo_id)}</div>}
                     </Td>
                     <Td>{c.contato_principal || '—'}<br /><span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>{c.email}</span></Td>
                     <Td>{c.segmento || '—'}</Td>
                     <Td align="right">{c.fee_mensal > 0 ? brl(c.fee_mensal) : '—'}</Td>
-                    <Td>{ct ? <span style={contratoChip}>📜 {ct.numero ?? ct.id.slice(0, 8)}</span> : '—'}</Td>
+                    <Td>{ct ? <span style={contratoChip}>{ct.numero ?? ct.id.slice(0, 8)}</span> : '—'}</Td>
                     <Td align="center">
                       <span style={{ ...statusChip, ...(c.status === 'ativo' ? statusOk : c.status === 'prospect' ? statusPend : statusOff) }}>
                         {c.status}
@@ -1759,8 +1872,8 @@ function TimesheetTabela({
           <table style={tableSt}>
             <thead style={{ background: OFFWHITE }}>
               <tr>
-                <Th>Data</Th><Th>Job</Th><Th>Atividade</Th>
-                <Th>Descrição</Th><Th align="right">Horas</Th><Th align="center">Ações</Th>
+                <Th ajuda="pm.producao.ts_col_data">Data</Th><Th ajuda="pm.producao.ts_col_job">Job</Th><Th ajuda="pm.producao.ts_col_atividade">Atividade</Th>
+                <Th ajuda="pm.producao.ts_col_descricao">Descrição</Th><Th align="right" ajuda="pm.producao.ts_col_horas">Horas</Th><Th align="center" ajuda="pm.producao.ts_col_acoes">Ações</Th>
               </tr>
             </thead>
             <tbody>
@@ -1869,8 +1982,15 @@ function EmptyBox({ titulo, sub }: { titulo: string; sub: string }) {
     </div>
   )
 }
-function Th({ children, align }: { children: React.ReactNode; align?: 'left' | 'right' | 'center' }) {
-  return <th style={{ padding: '10px 12px', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, textAlign: align ?? 'left', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.5 }}>{children}</th>
+// RD-95: cabeçalho de coluna com o "?" opcional (AjudaCampo) ao lado do rótulo. Alinha o "?" junto do texto
+// conforme o `align` da coluna, para não quebrar o alinhamento das colunas de número (Valor, % Com.).
+function Th({ children, align, ajuda }: { children: React.ReactNode; align?: 'left' | 'right' | 'center'; ajuda?: string }) {
+  const just = align === 'right' ? 'flex-end' : align === 'center' ? 'center' : 'flex-start'
+  return (
+    <th style={{ padding: '10px 12px', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, textAlign: align ?? 'left', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.5 }}>
+      {ajuda ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, justifyContent: just }}>{children}<AjudaCampo chave={ajuda} /></span> : children}
+    </th>
+  )
 }
 function Td({ children, align }: { children: React.ReactNode; align?: 'left' | 'right' | 'center' }) {
   return <td style={{ padding: '10px 12px', fontSize: 'var(--ps-fs-sm, 14px)', color: ESPRESSO, textAlign: align ?? 'left', verticalAlign: 'top' }}>{children}</td>
@@ -2013,6 +2133,12 @@ const inp: CSSProperties = {
   border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 'var(--ps-fs-sm, 14px)',
   minHeight: 40, background: OFFWHITE, color: ESPRESSO,
   colorScheme: 'light' as CSSProperties['colorScheme'],
+}
+// Rótulo humano por tabela para o modal de exclusão (RD-106 · RD-95: fala na língua do usuário).
+const EXCLUIR_ROTULO: Record<string, string> = {
+  agency_jobs: 'este job',
+  agency_clientes: 'este cliente',
+  agency_timesheet: 'este lançamento de horas',
 }
 const actions: CSSProperties = { display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 16 }
 const btnPrimary: CSSProperties = {

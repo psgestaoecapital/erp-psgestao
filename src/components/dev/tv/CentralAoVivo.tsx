@@ -11,6 +11,7 @@ import {
   type Graficos, type Janela, type JanelaPub, type Limiares, type Publicacoes, type Topo,
 } from '@/lib/dev/centralTv'
 import { TopoAoVivo } from './TopoAoVivo'
+import { AnelPublicacaoEmCurso } from './AnelPublicacaoEmCurso'
 import { FaixaMain } from './FaixaMain'
 import { FaixaAcao } from './FaixaAcao'
 import { FeedAgora } from './FeedAgora'
@@ -281,6 +282,8 @@ export default function CentralAoVivo() {
       <div className="tv-colunas" data-testid="tv-colunas">
         <div className="tv-col tv-col-a" data-testid="tv-col-status">
           <TopoAoVivo agora={agora} ultima={d.ultima_pub} limiares={limiares} atualizadoEm={tv.atualizadoEm} erroAtualizar={tv.falhouUltima} />
+          {/* Anel da publicação EM CURSO (CEO 10/12): enche de 0 a 100 % mostrando a PR que a fila publica agora; some quando não há nenhuma. */}
+          <AnelPublicacaoEmCurso />
           <FaixaMain dados={d} janela={tv.janela} onJanela={tv.setJanela} agora={agora} />
           <MostradoresTv dados={d} agora={agora} />
           <FaixaAcao acao={d.acao} />

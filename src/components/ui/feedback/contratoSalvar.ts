@@ -57,6 +57,7 @@ export const MENSAGEM_ERRO: Record<string, string> = {
   troca_chassi_ja_cadastrado: 'O veículo da troca já está no pátio (chassi já cadastrado).',
   veiculo_ja_vendido: 'Este veículo já foi vendido.',
   veiculo_indisponivel: 'Este veículo não está disponível para venda.',
+  renave_entrada_obrigatoria: 'A venda não foi registrada: o veículo ainda não tem a ENTRADA escriturada no RENAVE (Res. CONTRAN 1.026/2026). Registre a entrada RENAVE na ficha do veículo antes de vender.',
   storage_path_obrigatorio: 'Falha ao anexar a foto. Tente enviar de novo.',
 }
 

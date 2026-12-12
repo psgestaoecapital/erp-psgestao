@@ -277,20 +277,27 @@ function AbaListas({ empresa }: { empresa: string | null }) {
 // ── Tipos de item (tela 10 · req 3fb74697): catálogo de tipos de trabalho/entrega da agência ─────
 // CRUD por fn_agency_job_tipo_listar / fn_agency_job_tipo_salvar (RPCs guardadas por empresa). O tipo
 // classifica cada job; mais adiante liga-se ao modelo de etapas (tela 5). Desativar preserva o histórico.
-type JobTipo = { id: string; codigo: string; nome: string; ordem: number; ativo: boolean }
+type JobTipo = { id: string; codigo: string; nome: string; ordem: number; ativo: boolean; servico_id: string | null; servico_nome?: string | null }
+type ServicoOpc = { id: string; nome: string; ativo?: boolean }
 function AbaTiposItem({ empresa }: { empresa: string | null }) {
   const [rows, setRows] = useState<JobTipo[]>([])
+  const [servicos, setServicos] = useState<ServicoOpc[]>([])
   const [novoNome, setNovoNome] = useState('')
   const [busy, setBusy] = useState(false)
   const [carregou, setCarregou] = useState(false)
   const [msg, setMsg] = useState('')
 
   const carregar = useCallback(async () => {
-    if (!empresa) { setRows([]); setCarregou(true); return }
-    const { data, error } = await supabase.rpc('fn_agency_job_tipo_listar', { p_company_id: empresa, p_so_ativos: false })
-    if (error) { setMsg(erroAmigavel(error, 'Não foi possível carregar os tipos de item. Tente de novo.')); setCarregou(true); return }
-    const j = data as { tipos?: JobTipo[] } | null
+    if (!empresa) { setRows([]); setServicos([]); setCarregou(true); return }
+    const [tiposRes, servRes] = await Promise.all([
+      supabase.rpc('fn_agency_job_tipo_listar', { p_company_id: empresa, p_so_ativos: false }),
+      supabase.rpc('fn_agency_servico_listar', { p_company_id: empresa, p_incluir_inativos: false }),
+    ])
+    if (tiposRes.error) { setMsg(erroAmigavel(tiposRes.error, 'Não foi possível carregar os tipos de item. Tente de novo.')); setCarregou(true); return }
+    const j = tiposRes.data as { tipos?: JobTipo[] } | null
     setRows(((j?.tipos ?? []) as JobTipo[]).slice().sort((a, b) => (a.ordem - b.ordem) || a.nome.localeCompare(b.nome)))
+    const sj = servRes.data as { servicos?: ServicoOpc[] } | null
+    setServicos(((sj?.servicos ?? []) as ServicoOpc[]).slice().sort((a, b) => a.nome.localeCompare(b.nome)))
     setCarregou(true)
   }, [empresa])
   // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -318,15 +325,21 @@ function AbaTiposItem({ empresa }: { empresa: string | null }) {
       <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESP, fontWeight: 700, marginBottom: 4 }}>Tipos de item</div>
       <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, marginBottom: 12 }}>Os tipos de trabalho que a agência produz (ex.: post de social media, peça de design, vídeo). Cada job pode ser classificado por um tipo. Para não perder o histórico, <strong>desative</strong> em vez de apagar o que não usa mais.</div>
       {rows.length > 0 && (
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8, padding: '0 10px', marginBottom: 2, alignItems: 'center' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr minmax(150px, 220px) auto', gap: 8, padding: '0 10px', marginBottom: 2, alignItems: 'center' }}>
           <span style={lblS}>Nome do tipo<AjudaCampo chave="pm.config.job_tipo_nome" /></span>
+          <span style={lblS}>Modelo de etapas<AjudaCampo chave="pm.config.job_tipo_modelo" /></span>
           <span style={lblS}>Ativo<AjudaCampo chave="pm.config.job_tipo_ativo" /></span>
         </div>
       )}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {rows.map((o) => (
-          <div key={o.id} data-ajuda="pm.config.job_tipo_nome pm.config.job_tipo_ativo" style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8, alignItems: 'center', border: `1px solid ${LINE}`, borderRadius: 8, padding: '7px 10px' }}>
+          <div key={o.id} data-ajuda="pm.config.job_tipo_nome pm.config.job_tipo_modelo pm.config.job_tipo_ativo" style={{ display: 'grid', gridTemplateColumns: '1fr minmax(150px, 220px) auto', gap: 8, alignItems: 'center', border: `1px solid ${LINE}`, borderRadius: 8, padding: '7px 10px' }}>
             <input value={o.nome} onChange={(e) => patch(o.id, { nome: e.target.value })} onBlur={() => { if (o.nome.trim()) void salvar({ id: o.id, nome: o.nome, ordem: o.ordem, ativo: o.ativo }) }} style={inp} aria-label="Nome do tipo de item" />
+            <select value={o.servico_id ?? ''} disabled={busy} onChange={(e) => { const v = e.target.value || null; patch(o.id, { servico_id: v }); void salvar({ id: o.id, nome: o.nome, ordem: o.ordem, ativo: o.ativo, servico_id: v }) }} style={inp} aria-label="Modelo de etapas do tipo de item">
+              <option value="">Sem modelo</option>
+              {o.servico_id && !servicos.some((s) => s.id === o.servico_id) && <option value={o.servico_id}>{o.servico_nome ?? 'Serviço inativo'}</option>}
+              {servicos.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}
+            </select>
             <button type="button" disabled={busy} onClick={() => void salvar({ id: o.id, nome: o.nome, ordem: o.ordem, ativo: !o.ativo })} title={o.ativo ? 'Clique para desativar' : 'Clique para ativar'} style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, padding: '5px 10px', borderRadius: 6, cursor: busy ? 'default' : 'pointer', border: `1px solid ${o.ativo ? VERDE : LINE}`, background: o.ativo ? 'color-mix(in srgb, var(--ps-verde) 16%, var(--ps-superficie))' : 'var(--ps-fundo)', color: o.ativo ? VERDE : MUT }}>{o.ativo ? 'ativo' : 'inativo'}</button>
           </div>
         ))}

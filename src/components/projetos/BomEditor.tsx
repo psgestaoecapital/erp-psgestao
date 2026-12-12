@@ -355,7 +355,7 @@ export function BomEditor({ servicoId, companyId, bom, onChange, produtividade, 
                     {linha.tipo === "mao_obra" && (
                       <span
                         data-ajuda="projetos.catalogo.bom.mo_modo"
-                        className="ml-2 inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 align-middle text-[10px] font-medium text-blue-800"
+                        className="ml-2 inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 align-middle text-[12px] font-medium text-blue-800"
                       >
                         {modoMaoObra(linha) === "empreitada" ? `Por ${linha.unidade} (empreitada)` : "Por hora"}
                         <AjudaCampo chave="projetos.catalogo.bom.mo_modo" rota={ROTA_AJUDA_SERVICO} />
@@ -440,7 +440,7 @@ export function BomEditor({ servicoId, companyId, bom, onChange, produtividade, 
                   <td></td>
                   <td colSpan={7} className="px-3 pb-2 pt-0 text-xs text-[#3D2314]/60">
                     {linha.metodo_coeficiente && (
-                      <span className="mr-2 inline-flex items-center rounded-full bg-[#C8941A]/10 px-2 py-0.5 text-[11px] font-medium text-[#C8941A]">
+                      <span className="mr-2 inline-flex items-center rounded-full bg-[#C8941A]/10 px-2 py-0.5 text-[12px] font-medium text-[#C8941A]">
                         {METODO_LABEL[linha.metodo_coeficiente] || linha.metodo_coeficiente}
                       </span>
                     )}
@@ -448,7 +448,7 @@ export function BomEditor({ servicoId, companyId, bom, onChange, produtividade, 
                     {/* #catalogo-calculo-salvo: memória digitada + quem/quando atualizou */}
                     {linha.memoria_calculo && <span className="mt-1 block not-italic text-[#3D2314]/75"><b>Memória:</b> {linha.memoria_calculo}</span>}
                     {linha.calculo_atualizado_em && (
-                      <span className="mt-0.5 block text-[10px] text-[#3D2314]/45">
+                      <span className="mt-0.5 block text-[12px] text-[#3D2314]/45">
                         atualizado{linha.calculo_atualizado_por_nome ? ` por ${linha.calculo_atualizado_por_nome}` : ""} em {new Date(linha.calculo_atualizado_em).toLocaleDateString("pt-BR")}
                       </span>
                     )}

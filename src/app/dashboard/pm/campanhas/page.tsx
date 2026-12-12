@@ -41,7 +41,7 @@ type Campanha = {
   id: string; nome: string; cliente_id: string | null; cliente_nome: string | null
   inicio: string | null; fim: string | null; status: string; objetivo: string | null; orcamento: number
   contato: string | null; responsavel_id: string | null; responsavel_nome: string | null
-  n_jobs: number; n_pis: number; pi_comissao: number; receita: number; custo: number; resultado: number
+  n_jobs: number; n_pis: number; n_planejamentos: number; pi_comissao: number; receita: number; custo: number; resultado: number
 }
 type Cliente = { id: string; nome: string }
 type Pessoa = { id: string; nome: string }
@@ -268,6 +268,11 @@ export default function CampanhasPage() {
                         {Number(c.n_pis ?? 0) > 0 && (
                           <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginLeft: 6 }}>
                             · {c.n_pis} PI<AjudaCampo chave="pm.campanhas.col_pis" rota={ROTA} />
+                          </span>
+                        )}
+                        {Number(c.n_planejamentos ?? 0) > 0 && (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginLeft: 6 }}>
+                            · {c.n_planejamentos} planejamento{Number(c.n_planejamentos) > 1 ? 's' : ''}<AjudaCampo chave="pm.campanhas.col_planejamentos" rota={ROTA} />
                           </span>
                         )}
                       </Td>

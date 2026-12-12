@@ -70,6 +70,8 @@ type Orcamento = {
   data_emissao:string; data_validade:string; data_aprovacao:string; data_previsao_faturamento?:string|null;
   status:string; vendedor_nome:string; comissao_percentual:number;
   condicao_pagamento:string; prazo_entrega_dias:number; forma_pagamento:string;
+  entrada_percentual?:number|null; // #13250 · % de entrada (30/40/50); null = sem entrada
+  parcelas_qtd?:number|null; // #13250 fatia 2 · nº de parcelas do restante (30/30 dias); null = à vista
   frete_tipo:string; frete_valor:number;
   subtotal:number; desconto_percentual:number; desconto_valor:number; acrescimo_valor:number; total:number;
   observacoes:string; observacoes_internas:string; texto_proposta:string;
@@ -152,6 +154,7 @@ const fmtR=(v:number)=>`R$ ${(v||0).toLocaleString("pt-BR",{minimumFractionDigit
 const fmtQ=(v:number)=>(v||0).toLocaleString("pt-BR",{maximumFractionDigits:3});
 const fmtD=(v:string)=>v?new Date(v+'T00:00:00').toLocaleDateString("pt-BR"):'—';
 const addDias=(d:number)=>{const x=new Date();x.setDate(x.getDate()+d);return x.toISOString().slice(0,10);};
+const addDiasEm=(base:string|undefined,d:number)=>{if(!base)return '';const x=new Date(base+'T00:00:00');x.setDate(x.getDate()+d);return x.toISOString().slice(0,10);};
 // Validade padrão por empresa (orcamento_config_empresa); sem configuração mantém os 15 dias de sempre.
 const VALIDADE_PADRAO_DIAS=15;
 const getValidadeDias=async(companyId:string)=>{
@@ -452,7 +455,7 @@ export default function OrcamentosPage(){
     setForm({
       numero,data_emissao:new Date().toISOString().slice(0,10),data_validade:addDias(validadeDias),
       status:'rascunho',versao:1,
-      condicao_pagamento:'30 dias',prazo_entrega_dias:10,
+      condicao_pagamento:'30 dias',prazo_entrega_dias:10,entrada_percentual:null,parcelas_qtd:null,
       subtotal:0,desconto_percentual:0,desconto_valor:0,acrescimo_valor:0,frete_valor:0,total:0,
       observacoes:OBS_PADRAO,
       ...(clientePrefill?{cliente_id:clientePrefill.id,cliente_nome:nomeCli,cliente_cnpj:clientePrefill.cpf_cnpj||'',cliente_email:clientePrefill.email||'',cliente_telefone:clientePrefill.telefone||''}:{}),
@@ -819,6 +822,10 @@ export default function OrcamentosPage(){
       vendedor_nome:form.vendedor_nome,comissao_percentual:Number(form.comissao_percentual)||0,
       condicao_pagamento:form.condicao_pagamento,prazo_entrega_dias:Number(form.prazo_entrega_dias)||0,
       forma_pagamento:form.forma_pagamento,
+      // #13250 · % de entrada: só 30/40/50 (múltiplos de 10, mín. 30, máx. 50); vazio/inválido = sem entrada
+      entrada_percentual:[30,40,50].includes(Number(form.entrada_percentual))?Number(form.entrada_percentual):null,
+      // #13250 fatia 2 · parcelas do restante: 1..60 (de 30 em 30 dias); vazio/inválido = à vista
+      parcelas_qtd:Number(form.parcelas_qtd)>=1?Math.min(Number(form.parcelas_qtd),60):null,
       frete_tipo:form.frete_tipo,frete_valor:Number(form.frete_valor)||0,
       desconto_percentual:Number(form.desconto_percentual)||0,
       desconto_valor:Number(form.desconto_valor)||0,
@@ -1214,7 +1221,9 @@ export default function OrcamentosPage(){
               {infoOport.observacoes&&<div style={{marginTop:6,whiteSpace:"pre-wrap"}}><span style={{color:TXD}}>Observações: </span>{infoOport.observacoes}</div>}
               {infoOport.oportunidade_id&&editing&&(
                 <div style={{marginTop:8}}>
-                  <AnexosCard companyId={editing.company_id} vinculoTipo="oportunidade" vinculoId={infoOport.oportunidade_id} somenteLeitura/>
+                  {/* CEO 11/12 (Tryo): a equipe anexa fotos (câmera do celular ou galeria/WhatsApp) direto no orçamento.
+                      Os anexos ficam na oportunidade deste orçamento — a mesma lista que a oportunidade e a proposta mostram. */}
+                  <AnexosCard companyId={editing.company_id} vinculoTipo="oportunidade" vinculoId={infoOport.oportunidade_id}/>
                 </div>
               )}
             </div>
@@ -1580,6 +1589,19 @@ export default function OrcamentosPage(){
               <select value={form.forma_pagamento} onChange={e=>setForm({...form,forma_pagamento:e.target.value})} style={{...inp,cursor:"pointer"}}>
                 <option value="">—</option>{FORMAS.map(f=><option key={f} value={f}>{f}</option>)}
               </select></div>
+            {/* #13250 · entrada 30/40/50% (múltiplos de 10); o restante vira o parcelamento */}
+            <div data-ajuda="orcamentos.campo.entrada_percentual"><div style={{fontSize:10,color:TXD,marginBottom:3,display:"flex",alignItems:"center",gap:4}}>Entrada (%)<AjudaCampo chave="orcamentos.campo.entrada_percentual" rota="/dashboard/orcamentos"/></div>
+              <select value={form.entrada_percentual??''} onChange={e=>setForm({...form,entrada_percentual:e.target.value?Number(e.target.value):null})} style={{...inp,cursor:"pointer"}}>
+                <option value="">Sem entrada</option>
+                <option value="30">30%</option>
+                <option value="40">40%</option>
+                <option value="50">50%</option>
+              </select>
+              {form.entrada_percentual?<div style={{fontSize:9,color:TXD,marginTop:3}}>Restante parcelado: {100-Number(form.entrada_percentual)}%</div>:null}</div>
+            {/* #13250 fatia 2 · parcelas do restante (de 30 em 30 dias) */}
+            <div data-ajuda="orcamentos.campo.parcelas_qtd"><div style={{fontSize:10,color:TXD,marginBottom:3,display:"flex",alignItems:"center",gap:4}}>Parcelas (restante)<AjudaCampo chave="orcamentos.campo.parcelas_qtd" rota="/dashboard/orcamentos"/></div>
+              <input type="number" min={1} max={60} placeholder="à vista" value={form.parcelas_qtd??''} onChange={e=>setForm({...form,parcelas_qtd:e.target.value?Math.min(Math.max(parseInt(e.target.value)||0,1),60):null})} style={inp}/>
+              {form.parcelas_qtd&&Number(form.parcelas_qtd)>=1?(()=>{const restante=totalFinal*(100-Number(form.entrada_percentual||0))/100;const val=restante/Number(form.parcelas_qtd);return <div style={{fontSize:9,color:TXD,marginTop:3}}>{form.parcelas_qtd}× de {fmtR(val)} · a cada 30 dias · 1ª em {fmtD(addDiasEm(form.data_emissao,30))}</div>;})():null}</div>
             <div><div style={{fontSize:10,color:TXD,marginBottom:3}}>Prazo Entrega (dias)</div>
               <input type="number" value={form.prazo_entrega_dias||''} onChange={e=>setForm({...form,prazo_entrega_dias:parseInt(e.target.value)||0})} style={inp}/></div>
             <div><div style={{fontSize:10,color:TXD,marginBottom:3}}>Vendedor</div>
@@ -1638,6 +1660,9 @@ export default function OrcamentosPage(){
 
           {/* CRM ② (Wesley) · anexar o PDF do orçamento feito FORA do sistema + informar o valor.
               Só em orçamento já salvo (precisa do id para o caminho no storage). */}
+          {/* CEO 11/12 (Tryo): posição GPS da obra, gravada no celular — base do mapa de obras do Hub. */}
+          {editing?.id ? <OrcamentoLocalizacaoGps orcamentoId={editing.id} /> : null}
+
           {editing?.id ? (
             <OrcamentoPdfAnexo orcamentoId={editing.id} companyId={editing.company_id} onSaved={(novoPath)=>{ setEditing(e=>e?{...e,pdf_anexo_path:novoPath}:e); loadOrcamentos(); }} />
           ) : (
@@ -1934,6 +1959,103 @@ function OrcamentoPdfAnexo({ orcamentoId, companyId, onSaved }: { orcamentoId: s
         <input ref={fileRef} type="file" accept="application/pdf,.pdf" onChange={subir} style={{ display: "none" }} />
       </div>
       {err && <div style={{ marginTop: 8, fontSize: 12, color: R }}>❌ {err}</div>}
+    </div>
+  );
+}
+
+// CEO 11/12/2026 (Tryo) — localização GPS da obra no orçamento. Grava pela RPC fn_orcamento_localizacao_salvar
+// (guarda de usuário e de empresa; não mexe em valor, itens nem na trava de edição). Base do mapa de obras do Hub.
+function OrcamentoLocalizacaoGps({ orcamentoId }: { orcamentoId: string }) {
+  const [pos, setPos] = useState<{ lat: number; lng: number; prec: number | null; em: string | null } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    let vivo = true;
+    (async () => {
+      const { data } = await supabase.from("erp_orcamentos")
+        .select("obra_latitude, obra_longitude, obra_localizacao_precisao_m, obra_localizacao_em")
+        .eq("id", orcamentoId).maybeSingle();
+      const d = data as { obra_latitude: number | null; obra_longitude: number | null; obra_localizacao_precisao_m: number | null; obra_localizacao_em: string | null } | null;
+      if (!vivo) return;
+      setPos(d && d.obra_latitude != null && d.obra_longitude != null
+        ? { lat: Number(d.obra_latitude), lng: Number(d.obra_longitude), prec: d.obra_localizacao_precisao_m != null ? Number(d.obra_localizacao_precisao_m) : null, em: d.obra_localizacao_em }
+        : null);
+    })();
+    return () => { vivo = false; };
+  }, [orcamentoId]);
+
+  const salvar = async (lat: number | null, lng: number | null, prec: number | null) => {
+    const { data, error } = await supabase.rpc("fn_orcamento_localizacao_salvar", { p_orcamento_id: orcamentoId, p_latitude: lat, p_longitude: lng, p_precisao_m: prec });
+    const r = (data ?? {}) as { ok?: boolean; erro?: string };
+    if (error || !r.ok) {
+      setErr(r.erro === "orcamento_nao_encontrado" ? "Orçamento não encontrado." : erroAmigavel(error, "Não foi possível gravar a localização. Tente de novo."));
+      return false;
+    }
+    return true;
+  };
+
+  const gravar = () => {
+    setErr(null); setMsg(null);
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setErr("Este aparelho ou navegador não informa a localização. Use o celular com o GPS ligado.");
+      return;
+    }
+    setBusy(true); setMsg("Buscando o sinal do GPS…");
+    navigator.geolocation.getCurrentPosition(async (p) => {
+      const lat = Number(p.coords.latitude.toFixed(6)), lng = Number(p.coords.longitude.toFixed(6));
+      const prec = Number.isFinite(p.coords.accuracy) ? Math.round(p.coords.accuracy) : null;
+      const ok = await salvar(lat, lng, prec);
+      setBusy(false);
+      if (ok) {
+        setPos({ lat, lng, prec, em: new Date().toISOString() });
+        setMsg(prec != null && prec > 100
+          ? `Localização gravada, mas com precisão baixa (${prec} m). Se puder, vá para um lugar aberto e grave de novo.`
+          : "Localização da obra gravada.");
+      } else setMsg(null);
+    }, (e) => {
+      setBusy(false); setMsg(null);
+      setErr(e.code === 1
+        ? "A permissão de localização foi negada. Libere a localização para este site nas configurações do navegador e tente de novo."
+        : e.code === 3 ? "O GPS demorou para responder. Vá para um lugar aberto e tente de novo."
+        : "Não foi possível obter a localização. Confira se o GPS do celular está ligado.");
+    }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+  };
+
+  const limpar = async () => {
+    setErr(null); setMsg(null); setBusy(true);
+    const ok = await salvar(null, null, null);
+    setBusy(false);
+    if (ok) { setPos(null); setMsg("Localização removida."); }
+  };
+
+  const btnStyle: React.CSSProperties = { padding: "8px 14px", borderRadius: 6, background: GO, color: "var(--ps-contraste, #fff)", border: "none", fontSize: 12, fontWeight: 600, cursor: busy ? "default" : "pointer", opacity: busy ? 0.6 : 1 };
+  const btnSec: React.CSSProperties = { padding: "8px 14px", borderRadius: 6, background: "transparent", color: TX, border: `1px solid ${BD}`, fontSize: 12, fontWeight: 600, cursor: busy ? "default" : "pointer" };
+  return (
+    <div style={{ marginBottom: 16, background: BG3, borderRadius: 8, padding: 14, border: `1px solid ${BD}` }} data-testid="orc-localizacao-gps">
+      <div style={{ fontSize: 12, fontWeight: 700, color: TX, marginBottom: 2, display: "flex", alignItems: "center", gap: 4 }}>
+        Localização da obra (GPS)
+        <AjudaCampo chave="orcamentos.obra.localizacao_gps" rota="/dashboard/orcamentos" />
+      </div>
+      <div style={{ fontSize: 11, color: TXD, marginBottom: 10 }}>
+        {pos
+          ? <>Gravada: {pos.lat.toFixed(6)}, {pos.lng.toFixed(6)}{pos.prec != null ? ` · precisão ${pos.prec} m` : ""}{pos.em ? ` · ${new Date(pos.em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}` : ""}</>
+          : "Na obra, grave a posição pelo celular: ela aparece no mapa de obras do Hub."}
+      </div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+        <button type="button" onClick={gravar} disabled={busy} style={btnStyle} data-testid="orc-gps-gravar">
+          {busy ? "Aguarde…" : pos ? "Gravar de novo" : "Gravar localização da obra"}
+        </button>
+        {pos ? (
+          <>
+            <a href={`https://www.google.com/maps/search/?api=1&query=${pos.lat},${pos.lng}`} target="_blank" rel="noopener noreferrer" style={{ color: GO, fontWeight: 600, fontSize: 12 }} data-testid="orc-gps-mapa">Abrir no mapa</a>
+            <button type="button" onClick={() => { void limpar(); }} disabled={busy} style={btnSec} data-testid="orc-gps-limpar">Limpar</button>
+          </>
+        ) : null}
+      </div>
+      {msg ? <div role="status" style={{ marginTop: 8, fontSize: 11, color: TX }}>{msg}</div> : null}
+      {err ? <div role="alert" style={{ marginTop: 8, fontSize: 11, color: R }}>{err}</div> : null}
     </div>
   );
 }

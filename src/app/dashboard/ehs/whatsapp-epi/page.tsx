@@ -280,7 +280,7 @@ export default function WhatsAppEpiPage() {
       <div style={{ maxWidth: 1100, margin: '0 auto', padding: 'clamp(16px, 4vw, 32px)' }}>
         <header style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', marginBottom: 24 }}>
           <div>
-            <p style={{ fontSize: 11, fontWeight: 600, letterSpacing: 1.5, textTransform: 'uppercase', opacity: 0.5, margin: 0 }}>COMPLIANCE · EPI</p>
+            <p style={{ fontSize: 12, fontWeight: 600, letterSpacing: 1.5, textTransform: 'uppercase', opacity: 0.5, margin: 0 }}>COMPLIANCE · EPI</p>
             <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 32, fontWeight: 400, margin: '4px 0 6px' }}>Bot WhatsApp EPI</h1>
             <p style={{ margin: 0, fontSize: 13, color: C.muted }}>Assinatura digital com valor jurídico (Lei 14.063/2020)</p>
           </div>
@@ -301,7 +301,7 @@ export default function WhatsAppEpiPage() {
               marginBottom: 24,
             }}
           >
-            <div style={{ fontSize: 11, fontWeight: 700, color: C.green, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 8 }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: C.green, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 8 }}>
               ✓ Link gerado para {resultado.funcionario_nome}
             </div>
             <p style={{ margin: '4px 0 14px', fontSize: 13, color: C.espressoLt }}>
@@ -365,7 +365,7 @@ export default function WhatsAppEpiPage() {
                       <input type="checkbox" checked={sel} onChange={() => toggleEpi(c.id)} style={{ width: 16, height: 16, accentColor: C.gold }} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontSize: 13, color: C.espresso, fontWeight: 500 }}>{c.nome}</div>
-                        <div style={{ fontSize: 10, color: C.muted }}>{c.ca_numero ? `CA ${c.ca_numero}` : 'sem CA'}{c.is_global ? ' · global' : ''}</div>
+                        <div style={{ fontSize: 12, color: C.muted }}>{c.ca_numero ? `CA ${c.ca_numero}` : 'sem CA'}{c.is_global ? ' · global' : ''}</div>
                       </div>
                       {sel && (
                         <input
@@ -431,7 +431,7 @@ export default function WhatsAppEpiPage() {
                         <td style={td}>{h.funcionario_nome}</td>
                         <td style={td}>{h.catalogo_ids?.length ?? 0}</td>
                         <td style={td}>
-                          <span style={{ fontSize: 10, padding: '2px 7px', borderRadius: 4, background: s.color + '22', color: s.color, fontWeight: 700, textTransform: 'uppercase' }}>
+                          <span style={{ fontSize: 12, padding: '2px 7px', borderRadius: 4, background: s.color + '22', color: s.color, fontWeight: 700, textTransform: 'uppercase' }}>
                             {s.label}
                           </span>
                         </td>
@@ -450,9 +450,9 @@ export default function WhatsAppEpiPage() {
   )
 }
 
-const labelStyle: React.CSSProperties = { display: 'block', fontSize: 11, fontWeight: 600, color: C.espressoLt, letterSpacing: 0.5, marginBottom: 6, textTransform: 'uppercase' }
+const labelStyle: React.CSSProperties = { display: 'block', fontSize: 12, fontWeight: 600, color: C.espressoLt, letterSpacing: 0.5, marginBottom: 6, textTransform: 'uppercase' }
 const inputStyle: React.CSSProperties = { width: '100%', padding: '10px 12px', background: '#FAF7F2', border: `1px solid ${C.borderLt}`, borderRadius: 8, fontSize: 13, color: C.ink, outline: 'none', fontFamily: 'inherit', boxSizing: 'border-box' }
-const th: React.CSSProperties = { padding: '8px 10px', fontSize: 10, fontWeight: 700, color: C.espressoLt, textTransform: 'uppercase', letterSpacing: 0.5 }
+const th: React.CSSProperties = { padding: '8px 10px', fontSize: 12, fontWeight: 700, color: C.espressoLt, textTransform: 'uppercase', letterSpacing: 0.5 }
 const td: React.CSSProperties = { padding: '10px', color: C.espresso }
 const btnSec: React.CSSProperties = { padding: '8px 14px', borderRadius: 8, border: `1px solid ${C.borderLt}`, background: '#FFFFFF', color: C.espresso, fontSize: 12, fontWeight: 600, textDecoration: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }
 const btnPri: React.CSSProperties = { padding: '10px 18px', borderRadius: 8, border: 'none', background: C.gold, color: '#FFFFFF', fontSize: 13, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, textDecoration: 'none' }

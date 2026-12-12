@@ -272,7 +272,7 @@ export default function DesempenhoComercialPage() {
 function Card({ titulo, valor, cor, sub, ajuda }: { titulo: string; valor: string; cor: string; sub?: string; ajuda?: string }) {
   return (
     <div style={{ background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 14 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 10.5, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT }}>{titulo}{ajuda && <AjudaCampo chave={ajuda} />}</div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT }}>{titulo}{ajuda && <AjudaCampo chave={ajuda} />}</div>
       <div style={{ fontSize: 22, fontWeight: 700, color: cor, marginTop: 2 }}>{valor}</div>
       {sub && <div style={{ fontSize: 11, color: MUT, marginTop: 2 }}>{sub}</div>}
     </div>
@@ -281,7 +281,7 @@ function Card({ titulo, valor, cor, sub, ajuda }: { titulo: string; valor: strin
 function Par({ rot, val, ajuda }: { rot: string; val: string; ajuda?: string }) {
   return (
     <div style={{ minWidth: 0 }}>
-      <div style={{ display: 'flex', alignItems: 'center', fontSize: 10.5, textTransform: 'uppercase', letterSpacing: 0.4, color: MUT }}>{rot}{ajuda && <AjudaCampo chave={ajuda} />}</div>
+      <div style={{ display: 'flex', alignItems: 'center', fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.4, color: MUT }}>{rot}{ajuda && <AjudaCampo chave={ajuda} />}</div>
       <div style={{ fontSize: 13, color: ESP, fontWeight: 600, overflowWrap: 'anywhere' }}>{val}</div>
     </div>
   )

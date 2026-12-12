@@ -338,9 +338,9 @@ export default function PortalClientePage() {
     const prod = jobs.filter((x) => x.status === 'em_producao').length
     const entr = jobs.filter((x) => ENTREGUE.includes(x.status)).length
     const itens: KpiBloco[] = [
-      { rotulo: 'Aguardando aprovação', valor: String(aprov), apoio: 'peças que esperam seu aval' },
-      { rotulo: 'Em produção', valor: String(prod), apoio: 'em andamento na agência' },
-      { rotulo: 'Entregues', valor: String(entr), apoio: 'já publicadas/concluídas' },
+      { rotulo: 'Aguardando aprovação', valor: String(aprov), apoio: 'peças que esperam seu aval', ajudaChave: 'pm.portal.kpi_aguardando' },
+      { rotulo: 'Em produção', valor: String(prod), apoio: 'em andamento na agência', ajudaChave: 'pm.portal.kpi_producao' },
+      { rotulo: 'Entregues', valor: String(entr), apoio: 'já publicadas/concluídas', ajudaChave: 'pm.portal.kpi_entregues' },
     ]
     // Saldo do fee do mês: só quando há escopo com limite contratado (fee recorrente). "produzidos de contratados".
     if (feeSaldo && feeSaldo.itensLimite > 0) {
