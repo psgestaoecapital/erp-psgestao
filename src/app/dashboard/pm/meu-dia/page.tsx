@@ -263,7 +263,7 @@ export default function MeuDiaPage() {
               <textarea className="min-h-[64px] w-full rounded-lg border border-[color:var(--ps-borda)] px-2.5 py-2 text-[length:var(--ps-fs-sm)] focus:border-[color:var(--ps-destaque)] focus:outline-none" value={novaNota} onChange={(e) => setNovaNota(e.target.value)} placeholder="Ex.: ligar para a Clínica Sorriso às 15h sobre o banner" data-testid="dia-nota-texto" />
             </label>
             <div className="mt-1 flex items-center gap-1">
-              <button className="rounded-lg bg-[var(--ps-estrutura)] px-3 py-1.5 text-[length:var(--ps-fs-sm)] text-white disabled:opacity-40" disabled={!novaNota.trim()} onClick={() => void salvarNota()} data-testid="dia-nota-salvar">Guardar</button>
+              <button className="rounded-lg bg-[var(--ps-estrutura)] px-3 py-1.5 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-contraste,var(--ps-fundo))] disabled:opacity-40" disabled={!novaNota.trim()} onClick={() => void salvarNota()} data-testid="dia-nota-salvar">Guardar</button>
               <AjudaCampo chave="pm.dia.anotacao.salvar" />
             </div>
             <ul className="mt-2 space-y-1.5">
