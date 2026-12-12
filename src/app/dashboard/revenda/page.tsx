@@ -41,7 +41,7 @@ type Vira = { veiculo_id: string; modelo: string | null; placa: string | null; d
 type Patio = {
   ok?: boolean
   sangria_dia_total: number | null; sangria_30d: number | null; capital_parado: number | null
-  lucro_real_mes: number | null; vendas_mes: number | null; encargos_configurados: boolean
+  lucro_real_mes: number | null; lucro_bruto_mes: number | null; vendas_mes: number | null; encargos_configurados: boolean
   ponto_equilibrio: { carros_necessarios: number | null; vendidos: number | null; status: string }
   vira_prejuizo_30d: Vira[]; ranking_roi_melhores: ItemRoi[]; ranking_roi_piores: ItemRoi[]
 }
@@ -147,7 +147,10 @@ export default function PainelRevendaPage() {
             <Card
               titulo="Lucro real do mês"
               valor={patio?.lucro_real_mes != null ? brl(patio.lucro_real_mes) : 'não configurado'}
-              sub={patio ? `${patio.vendas_mes ?? 0} venda(s) faturada(s)/entregue(s) no mês` : 'configure a garagem'} />
+              sub={patio ? `${patio.vendas_mes ?? 0} venda(s) faturada(s)/entregue(s) no mês` : 'configure a garagem'}
+              extra={patio?.lucro_bruto_mes != null
+                ? `Bruto ${brl(patio.lucro_bruto_mes)} · antes dos encargos de venda`
+                : undefined} />
             <Card
               titulo="Ponto de equilíbrio"
               valor={patio?.ponto_equilibrio?.status === 'ok' && patio.ponto_equilibrio.carros_necessarios != null
@@ -277,12 +280,13 @@ export default function PainelRevendaPage() {
   )
 }
 
-function Card({ titulo, valor, sub }: { titulo: string; valor: string; sub: string }) {
+function Card({ titulo, valor, sub, extra }: { titulo: string; valor: string; sub: string; extra?: string }) {
   return (
     <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 12, padding: '14px 16px' }}>
       <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.6, color: C.espM, fontWeight: 700 }}>{titulo}</div>
       <div style={{ fontSize: 22, fontWeight: 800, margin: '4px 0 2px', color: C.esp }}>{valor}</div>
       <div style={{ fontSize: 12, color: C.espL }}>{sub}</div>
+      {extra && <div style={{ fontSize: 12, color: C.espM, fontWeight: 600, marginTop: 2 }}>{extra}</div>}
     </div>
   )
 }
