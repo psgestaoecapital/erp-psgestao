@@ -7,7 +7,10 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { Wrench, Car, ClipboardList, CalendarDays, DollarSign, Clock } from 'lucide-react'
+
+const ROTA = '/dashboard/oficina'
 
 const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', LINE = '#E0D8CC', ESP60 = '#6B5D4F', ESP40 = '#9C8E80', OK = '#166534'
 
@@ -91,20 +94,20 @@ export default function OficinaHome() {
         <>
           {/* Cards — todos por company_id, do banco do tenant */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12, marginBottom: 22 }}>
-            <Stat icon={<ClipboardList size={16} />} label="OS abertas" value={m?.os_abertas ?? '—'} />
-            <Stat icon={<Car size={16} />} label="Veículos no pátio" value={m?.veiculos_patio ?? '—'} />
-            <Stat icon={<CalendarDays size={16} />} label="OS no mês" value={m?.os_mes ?? '—'} />
+            <Stat icon={<ClipboardList size={16} />} label="OS abertas" ajuda="oficina.home.os_abertas" value={m?.os_abertas ?? '—'} />
+            <Stat icon={<Car size={16} />} label="Veículos no pátio" ajuda="oficina.home.veiculos_patio" value={m?.veiculos_patio ?? '—'} />
+            <Stat icon={<CalendarDays size={16} />} label="OS no mês" ajuda="oficina.home.os_mes" value={m?.os_mes ?? '—'} />
             {/* R4 · faturamento só p/ dono/admin (o mecânico não vê dinheiro). Escondido, não "—". */}
             {!m?.faturamento_restrito && (
-              <Stat icon={<DollarSign size={16} />} label="Faturamento do mês" value={brl(m?.faturamento_mes)} sub="via Gestão Empresarial" small />
+              <Stat icon={<DollarSign size={16} />} label="Faturamento do mês" ajuda="oficina.home.faturamento_mes" value={brl(m?.faturamento_mes)} sub="via Gestão Empresarial" small />
             )}
-            <Stat icon={<Clock size={16} />} label="Última atividade" value={fmtQuando(m?.ultima_atividade)} small />
+            <Stat icon={<Clock size={16} />} label="Última atividade" ajuda="oficina.home.ultima_atividade" value={fmtQuando(m?.ultima_atividade)} small />
           </div>
 
           {/* Atalhos reais das telas da oficina */}
           {atalhos.length > 0 && (
             <>
-              <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: ESP40, fontWeight: 700, marginBottom: 8 }}>Ferramentas</div>
+              <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: ESP40, fontWeight: 700, marginBottom: 8, display: 'inline-flex', alignItems: 'center', gap: 4 }}>Ferramentas<AjudaCampo chave="oficina.home.ferramentas" rota={ROTA} /></div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 12 }}>
                 {atalhos.map((a) => (
                   <Link key={a.id} href={a.href} style={{ textDecoration: 'none' }}>
@@ -122,12 +125,12 @@ export default function OficinaHome() {
   )
 }
 
-function Stat({ icon, label, value, sub, small }: { icon: React.ReactNode; label: string; value: React.ReactNode; sub?: string; small?: boolean }) {
+function Stat({ icon, label, value, sub, small, ajuda }: { icon: React.ReactNode; label: string; value: React.ReactNode; sub?: string; small?: boolean; ajuda?: string }) {
   return (
     <div style={{ background: BG, border: `1px solid ${LINE}`, borderRadius: 10, padding: 14, display: 'flex', flexDirection: 'column', gap: 6 }}>
-      <span style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.5, color: ESP40, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 5 }}>{icon} {label}</span>
+      <span style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: ESP40, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 5 }}>{icon} {label}{ajuda && <AjudaCampo chave={ajuda} rota={ROTA} />}</span>
       <span style={{ fontSize: small ? 15 : 22, fontWeight: 700, color: ESP, lineHeight: 1.2, wordBreak: 'break-word' }}>{value}</span>
-      {sub && <span style={{ fontSize: 10.5, color: ESP40 }}>{sub}</span>}
+      {sub && <span style={{ fontSize: 11, color: ESP40 }}>{sub}</span>}
     </div>
   )
 }

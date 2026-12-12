@@ -54,7 +54,7 @@ type Veic = { id: string; chassi: string; placa: string | null; modelo: string |
 // deixa de ser pendência para ele (não entra no aviso, no filtro nem no contador de completude).
 const consignado = (r: Veic) => r.origem === 'consignacao'
 const semCusto = (r: Veic) => !r.tem_custo && !consignado(r)
-const chipConsignado = <span title="Carro consignado: sem custo de aquisição, só valor de venda" style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 999, background: C.cream, color: C.espM, fontWeight: 700, whiteSpace: 'nowrap' }}>consignado</span>
+const chipConsignado = <span title="Carro consignado: sem custo de aquisição, só valor de venda" style={{ fontSize: 11, padding: '2px 8px', borderRadius: 999, background: C.cream, color: C.espM, fontWeight: 700, whiteSpace: 'nowrap' }}>consignado</span>
 
 export default function PatioPage() {
   return <Suspense fallback={<div style={{ padding: 40, color: C.espM, background: C.bg, minHeight: '100vh' }}>Carregando…</div>}><Inner /></Suspense>
@@ -352,7 +352,7 @@ function Inner() {
                   style={{ textAlign: 'left', cursor: h.count ? 'pointer' : 'default', background: C.white, border: `1px solid ${ativo ? sc.c : C.border}`, boxShadow: ativo ? `0 0 0 2px ${sc.c}33` : 'none', borderRadius: 10, padding: '10px 12px', opacity: h.count ? 1 : 0.55 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
                     <span style={{ fontSize: 12, fontWeight: 700, color: C.esp }}>{h.label}</span>
-                    <span style={{ fontSize: 10.5, padding: '1px 7px', borderRadius: 999, background: sc.bg, color: sc.c, fontWeight: 700 }}>{h.count}</span>
+                    <span style={{ fontSize: 11, padding: '1px 7px', borderRadius: 999, background: sc.bg, color: sc.c, fontWeight: 700 }}>{h.count}</span>
                   </div>
                   <div style={{ fontSize: 13, fontWeight: 700, color: C.esp, marginTop: 4 }}>{brl(h.dinheiro)}</div>
                   {/* barra: participação do dinheiro parado nesta faixa (cor do semáforo da faixa) */}
@@ -399,9 +399,9 @@ function Inner() {
                     <span style={{ fontSize: 11.5, whiteSpace: 'nowrap', color: abaixo ? C.red : C.espM }}>anunc. <b style={{ color: abaixo ? C.red : (d?.preco_venda != null ? C.gold : C.espL) }}>{d?.preco_venda != null ? brl(d.preco_venda) : 'sem preço'}</b></span>
                   </>}
                 {!cons && it?.data_vira_prejuizo && <span style={{ fontSize: 11, color: C.amber, fontWeight: 700, whiteSpace: 'nowrap' }}>🟡 vira {brDate(it.data_vira_prejuizo)}</span>}
-                {semCusto(v) && <span style={{ fontSize: 10.5, padding: '2px 7px', borderRadius: 999, background: '#FAEEDA', color: '#8A4B08', fontWeight: 600 }}>sem custo</span>}
-                {(v.fiscais_faltantes?.length ?? 0) > 0 && <span style={{ fontSize: 10.5, padding: '2px 7px', borderRadius: 999, background: C.amberBg, color: C.amber, fontWeight: 700 }}>faltam {v.fiscais_faltantes!.length}</span>}
-                <span title={v.situacao === 'devolvido' ? 'Venda devolvida — voltou ao pátio (estoque)' : undefined} style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 999, background: v.situacao === 'devolvido' ? C.amberBg : C.cream, color: v.situacao === 'devolvido' ? C.amber : C.espM, fontWeight: v.situacao === 'devolvido' ? 700 : 400, whiteSpace: 'nowrap' }}>{v.situacao === 'devolvido' ? '↩ devolvido' : (SIT_LABEL[v.situacao] ?? v.situacao.replace('_', ' '))}</span>
+                {semCusto(v) && <span style={{ fontSize: 11, padding: '2px 7px', borderRadius: 999, background: '#FAEEDA', color: '#8A4B08', fontWeight: 600 }}>sem custo</span>}
+                {(v.fiscais_faltantes?.length ?? 0) > 0 && <span style={{ fontSize: 11, padding: '2px 7px', borderRadius: 999, background: C.amberBg, color: C.amber, fontWeight: 700 }}>faltam {v.fiscais_faltantes!.length}</span>}
+                <span title={v.situacao === 'devolvido' ? 'Venda devolvida — voltou ao pátio (estoque)' : undefined} style={{ fontSize: 11, padding: '2px 8px', borderRadius: 999, background: v.situacao === 'devolvido' ? C.amberBg : C.cream, color: v.situacao === 'devolvido' ? C.amber : C.espM, fontWeight: v.situacao === 'devolvido' ? 700 : 400, whiteSpace: 'nowrap' }}>{v.situacao === 'devolvido' ? '↩ devolvido' : (SIT_LABEL[v.situacao] ?? v.situacao.replace('_', ' '))}</span>
               </div>
             )
           })}
@@ -430,18 +430,18 @@ function Inner() {
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8 }}>
                     <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 999, background: sc.bg, color: sc.c, fontWeight: 700 }}>● {v.dias_patio} dia(s)</span>
                     {v.situacao === 'devolvido'
-                      ? <span title="Venda devolvida — o carro voltou ao pátio (estoque)" style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 999, background: C.amberBg, color: C.amber, fontWeight: 700 }}>↩ devolvido · voltou ao pátio</span>
-                      : <span style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 999, background: C.cream, color: C.espM }}>{SIT_LABEL[v.situacao] ?? v.situacao.replace('_', ' ')}</span>}
-                    {emPreparacao.has(v.id) && <span style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 999, background: C.amberBg, color: C.amber, fontWeight: 700 }} title="Veículo com OS de preparação aberta — não deve ir ao anúncio até concluir">🔧 em preparação</span>}
+                      ? <span title="Venda devolvida — o carro voltou ao pátio (estoque)" style={{ fontSize: 11, padding: '2px 8px', borderRadius: 999, background: C.amberBg, color: C.amber, fontWeight: 700 }}>↩ devolvido · voltou ao pátio</span>
+                      : <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 999, background: C.cream, color: C.espM }}>{SIT_LABEL[v.situacao] ?? v.situacao.replace('_', ' ')}</span>}
+                    {emPreparacao.has(v.id) && <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 999, background: C.amberBg, color: C.amber, fontWeight: 700 }} title="Veículo com OS de preparação aberta — não deve ir ao anúncio até concluir">🔧 em preparação</span>}
                     {/* Alliance 23/09: avisos de preparação/venda não fazem sentido para carro vendido/entregue/devolvido */}
-                    {!SIT_SEM_AVISO_PREP.includes(v.situacao) && !comVistoria.has(v.id) && <span style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 999, background: C.amberBg, color: C.amber, fontWeight: 700 }}>sem vistoria</span>}
+                    {!SIT_SEM_AVISO_PREP.includes(v.situacao) && !comVistoria.has(v.id) && <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 999, background: C.amberBg, color: C.amber, fontWeight: 700 }}>sem vistoria</span>}
                     {/* #101: o chip leva direto à precificação do carro (o bloco na ficha ficou lá embaixo) */}
-                    {!SIT_SEM_AVISO_PREP.includes(v.situacao) && !precificados.has(v.id) && <a href={`/dashboard/revenda/veiculo/${v.id}/precificacao`} onClick={(e) => e.stopPropagation()} title="Abrir a precificação deste carro" style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 999, background: C.amberBg, color: C.amber, fontWeight: 700, textDecoration: 'none' }}>não precificado →</a>}
-                    {(interessados.get(v.id) ?? 0) > 0 && <span style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 999, background: '#FDF7E8', color: C.gold, fontWeight: 700 }} title="Oportunidades abertas com este carro. Muitos interessados + parado há tempo = sinal de preço.">❤ {interessados.get(v.id)} interessado{(interessados.get(v.id) ?? 0) > 1 ? 's' : ''}</span>}
+                    {!SIT_SEM_AVISO_PREP.includes(v.situacao) && !precificados.has(v.id) && <a href={`/dashboard/revenda/veiculo/${v.id}/precificacao`} onClick={(e) => e.stopPropagation()} title="Abrir a precificação deste carro" style={{ fontSize: 11, padding: '2px 8px', borderRadius: 999, background: C.amberBg, color: C.amber, fontWeight: 700, textDecoration: 'none' }}>não precificado →</a>}
+                    {(interessados.get(v.id) ?? 0) > 0 && <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 999, background: '#FDF7E8', color: C.gold, fontWeight: 700 }} title="Oportunidades abertas com este carro. Muitos interessados + parado há tempo = sinal de preço.">❤ {interessados.get(v.id)} interessado{(interessados.get(v.id) ?? 0) > 1 ? 's' : ''}</span>}
                     {/* Onda 0: badge fiscal — pronto para nota (verde) ou faltam N campos (âmbar) */}
                     {(v.fiscais_faltantes?.length ?? 0) === 0
-                      ? <span style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 999, background: C.greenBg, color: C.green, fontWeight: 700 }}>pronto para nota</span>
-                      : <span style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 999, background: C.amberBg, color: C.amber, fontWeight: 700 }}>faltam {v.fiscais_faltantes!.length} campos</span>}
+                      ? <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 999, background: C.greenBg, color: C.green, fontWeight: 700 }}>pronto para nota</span>
+                      : <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 999, background: C.amberBg, color: C.amber, fontWeight: 700 }}>faltam {v.fiscais_faltantes!.length} campos</span>}
                   </div>
                   {/* Selo 1 · custo (margem). Selo 2 · dados do veículo — nomeia o que falta,
                       NUNCA afirma "não emite" (veicProd é do 0km; usado é decisão do contador). */}
@@ -479,7 +479,7 @@ function Inner() {
                     )
                   })()}
                   {(v.fiscais_faltantes?.length ?? 0) > 0 && (
-                    <div style={{ marginTop: 6, fontSize: 10.5, color: C.gold, background: C.cream, borderRadius: 6, padding: '4px 8px', lineHeight: 1.35 }}
+                    <div style={{ marginTop: 6, fontSize: 11, color: C.gold, background: C.cream, borderRadius: 6, padding: '4px 8px', lineHeight: 1.35 }}
                       title="Necessário para veículo novo; para usado, a confirmar com o contador">
                       🚙 faltam dados do veículo: {v.fiscais_faltantes!.join(', ')}
                     </div>
@@ -566,7 +566,7 @@ function LoteModal({ companyId, ids, onClose, onAplicado, onErro }: { companyId:
               </div>
             )}
             <div style={{ border: `1px solid ${C.border}`, borderRadius: 8, overflow: 'hidden', marginBottom: 12 }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 92px 92px 92px', gap: 0, fontSize: 10.5, textTransform: 'uppercase', letterSpacing: 0.3, color: C.espM, background: C.cream, padding: '6px 10px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 92px 92px 92px', gap: 0, fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.3, color: C.espM, background: C.cream, padding: '6px 10px' }}>
                 <span>veículo</span><span style={{ textAlign: 'right' }}>atual</span><span style={{ textAlign: 'right' }}>novo</span><span style={{ textAlign: 'right' }}>piso</span>
               </div>
               <div style={{ maxHeight: 320, overflowY: 'auto' }}>

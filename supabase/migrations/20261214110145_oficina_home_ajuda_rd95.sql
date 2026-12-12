@@ -1,0 +1,50 @@
+-- RD-95 · Oficina · Home (/dashboard/oficina): "?" em todo indicador e na seção de ferramentas.
+-- A auditoria 12/12 achou 0 "?" na tela. Esta migration cadastra as chaves de ajuda que o
+-- AjudaCampo da Home (OficinaHome.tsx) passou a usar nos KPIs e no grupo de atalhos.
+-- Aditiva e idempotente (ON CONFLICT nada faz). Catálogo global de ajuda, sem dado de cliente.
+INSERT INTO public.erp_ajuda_campo
+  (chave, rota, grupo, rotulo, o_que_preencher, para_que_serve, exemplo, erro_comum, vertical, ordem, status)
+VALUES
+  ('oficina.home.os_abertas',
+   '/dashboard/oficina', 'Home · Indicadores', 'OS abertas',
+   'Quantidade de ordens de serviço ainda não concluídas desta empresa, no momento.',
+   'É a fila de trabalho da oficina agora: quanto maior, mais serviço em andamento ou parado esperando.',
+   'Ex.: 7 OS abertas.',
+   'Confundir com "OS no mês": aqui conta só o que está aberto hoje, não o total do período.',
+   'oficina', 10, 'publicado'),
+  ('oficina.home.veiculos_patio',
+   '/dashboard/oficina', 'Home · Indicadores', 'Veículos no pátio',
+   'Quantos veículos estão fisicamente na oficina agora (em serviço ou aguardando).',
+   'Mostra a ocupação do pátio e ajuda a ver gargalo de espaço ou veículo parado há tempo.',
+   'Ex.: 5 veículos no pátio.',
+   'Carro entregue que não teve a saída registrada continua contando aqui — dê baixa ao liberar.',
+   'oficina', 11, 'publicado'),
+  ('oficina.home.os_mes',
+   '/dashboard/oficina', 'Home · Indicadores', 'OS no mês',
+   'Total de ordens de serviço abertas no mês corrente, concluídas ou não.',
+   'Dá o volume de trabalho do mês para comparar com meses anteriores e medir o ritmo.',
+   'Ex.: 32 OS no mês.',
+   'Comparar com um mês ainda em andamento: o número do mês atual cresce até o fim do mês.',
+   'oficina', 12, 'publicado'),
+  ('oficina.home.faturamento_mes',
+   '/dashboard/oficina', 'Home · Indicadores', 'Faturamento do mês',
+   'Valor faturado no mês, lido da Gestão Empresarial. Aparece só para perfis que podem ver dinheiro.',
+   'Mostra o resultado financeiro do mês sem sair da Oficina; o mecânico não vê este cartão.',
+   'Ex.: R$ 48.500 faturados no mês.',
+   'Estranhar não ver o cartão: ele é escondido (não zerado) para quem não tem permissão financeira.',
+   'oficina', 13, 'publicado'),
+  ('oficina.home.ultima_atividade',
+   '/dashboard/oficina', 'Home · Indicadores', 'Última atividade',
+   'Data e hora do último registro de movimento da oficina (OS, apontamento, etc.).',
+   'Indica se a operação está ativa. Atividade recente acende o selo "Piloto ativo em produção".',
+   'Ex.: hoje 14:20.',
+   'Mostra "—" quando ainda não há nenhuma OS registrada nesta empresa.',
+   'oficina', 14, 'publicado'),
+  ('oficina.home.ferramentas',
+   '/dashboard/oficina', 'Home · Ações', 'Ferramentas',
+   'Atalhos para as telas da Oficina liberadas no seu plano e perfil (recepção, diagnóstico, apontamento, etc.).',
+   'Leva direto ao que você usa no dia a dia; a lista muda conforme as permissões da empresa.',
+   'Ex.: Recepção, Diagnóstico, Apontamento de horas.',
+   'Não encontrar uma ferramenta: pode estar fora do plano ou do seu perfil de acesso.',
+   'oficina', 15, 'publicado')
+ON CONFLICT (chave) DO NOTHING;

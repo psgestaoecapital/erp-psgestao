@@ -101,8 +101,11 @@ export default function PainelRevendaPage() {
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <a href="/dashboard/revenda/patio" style={{ padding: '9px 14px', border: `1px solid ${C.border}`, borderRadius: 8, background: C.white, color: C.esp, fontWeight: 700, textDecoration: 'none', fontSize: 13 }}>🚗 Pátio</a>
+          <AjudaCampo chave="revenda.painel.acao.patio" rota={ROTA} />
           <a href="/dashboard/revenda/demanda" style={{ padding: '9px 14px', border: `1px solid ${C.border}`, borderRadius: 8, background: C.white, color: C.esp, fontWeight: 700, textDecoration: 'none', fontSize: 13 }}>🏆 O que comprar</a>
+          <AjudaCampo chave="revenda.painel.acao.demanda" rota={ROTA} />
           <a href="/dashboard/revenda/config" style={{ padding: '9px 14px', border: `1px solid ${C.border}`, borderRadius: 8, background: C.white, color: C.esp, fontWeight: 700, textDecoration: 'none', fontSize: 13 }}>⚙️ Configuração</a>
+          <AjudaCampo chave="revenda.painel.acao.config" rota={ROTA} />
         </div>
       </div>
 
@@ -113,7 +116,7 @@ export default function PainelRevendaPage() {
           {/* COAF em vermelho no topo quando houver ocorrencia pendente — e exposicao legal, nao operacional */}
           {p.coaf.pendentes > 0 && (
             <div style={{ background: C.redBg, border: `1px solid ${C.red}`, borderRadius: 12, padding: '13px 15px', margin: '14px 0' }}>
-              <div style={{ fontWeight: 800, color: C.red, fontSize: 14 }}>🔴 COAF · {p.coaf.pendentes} operação(ões) em espécie acima do limite</div>
+              <div style={{ fontWeight: 800, color: C.red, fontSize: 14, display: 'inline-flex', alignItems: 'center', gap: 4 }}>🔴 COAF · {p.coaf.pendentes} operação(ões) em espécie acima do limite<AjudaCampo chave="revenda.painel.coaf" rota={ROTA} testid="coaf-pendente" /></div>
               <div style={{ fontSize: 11.5, color: '#8A2A22', margin: '3px 0 8px' }}>Revenda de veículos é setor obrigado. O sistema detecta e registra — a comunicação ao SISCOAF é ato seu. Marcar aqui só guarda o protocolo.</div>
               {p.coaf.ocorrencias.map((o) => (
                 <div key={o.venda_id} style={{ background: C.white, border: `1px solid ${C.red}44`, borderRadius: 9, padding: '9px 11px', marginTop: 7, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
@@ -131,21 +134,22 @@ export default function PainelRevendaPage() {
           )}
           {p.coaf.pendentes === 0 && !p.coaf.limite_configurado && (
             <div style={{ background: C.amberBg, border: `1px solid ${C.amber}66`, borderRadius: 12, padding: '11px 14px', margin: '14px 0', fontSize: 13, color: '#8A4B08' }}>
-              🟠 <b>Limite do COAF não configurado</b> — nenhuma operação em espécie está sendo monitorada. Um limite chutado é pior que nenhum: cadastre o limite legal vigente (com data de vigência) para o monitoramento começar.
+              🟠 <b>Limite do COAF não configurado</b> <AjudaCampo chave="revenda.painel.coaf" rota={ROTA} testid="coaf-sem-limite" /> — nenhuma operação em espécie está sendo monitorada. Um limite chutado é pior que nenhum: cadastre o limite legal vigente (com data de vigência) para o monitoramento começar.
             </div>
           )}
 
           {/* Tres numeros no topo */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12, margin: '14px 0' }}>
-            <Card titulo="Capital no pátio" valor={brl(p.capital)} sub="aquisição + custos lançados" />
-            <Card titulo="Veículos" valor={`${int(p.veiculos.total)}`} sub={`${p.veiculos.vendidos_mes} vendido(s) no mês`} />
-            <Card titulo="Giro" valor={p.giro.vendas > 0 ? `${int(p.giro.vendas)} venda(s)` : 'sem vendas'} sub={p.giro.dias_medio != null ? `${int(p.giro.dias_medio)} dia(s) médios em estoque` : 'histórico ainda curto'} />
+            <Card titulo="Capital no pátio" ajuda="revenda.painel.capital" valor={brl(p.capital)} sub="aquisição + custos lançados" />
+            <Card titulo="Veículos" ajuda="revenda.painel.veiculos" valor={`${int(p.veiculos.total)}`} sub={`${p.veiculos.vendidos_mes} vendido(s) no mês`} />
+            <Card titulo="Giro" ajuda="revenda.painel.giro" valor={p.giro.vendas > 0 ? `${int(p.giro.vendas)} venda(s)` : 'sem vendas'} sub={p.giro.dias_medio != null ? `${int(p.giro.dias_medio)} dia(s) médios em estoque` : 'histórico ainda curto'} />
           </div>
 
           {/* R3b · A CONTA DO PÁTIO — lucro real do mês, ponto de equilíbrio, sangria, vira prejuízo, ROI */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12, margin: '14px 0' }}>
             <Card
               titulo="Lucro real do mês"
+              ajuda="revenda.painel.lucro_real"
               valor={patio?.lucro_real_mes != null ? brl(patio.lucro_real_mes) : 'não configurado'}
               sub={patio ? `${patio.vendas_mes ?? 0} venda(s) faturada(s)/entregue(s) no mês` : 'configure a garagem'}
               extra={patio?.lucro_bruto_mes != null
@@ -153,6 +157,7 @@ export default function PainelRevendaPage() {
                 : undefined} />
             <Card
               titulo="Ponto de equilíbrio"
+              ajuda="revenda.painel.ponto_equilibrio"
               valor={patio?.ponto_equilibrio?.status === 'ok' && patio.ponto_equilibrio.carros_necessarios != null
                 ? `${patio.ponto_equilibrio.vendidos ?? 0} de ${patio.ponto_equilibrio.carros_necessarios}`
                 : 'não configurado'}
@@ -160,7 +165,7 @@ export default function PainelRevendaPage() {
           </div>
 
           {/* Sangria do pátio */}
-          <Bloco titulo="Sangria do pátio" hint="O que o pátio custa por dia só por estar parado (carrego).">
+          <Bloco titulo="Sangria do pátio" ajuda="revenda.painel.sangria" hint="O que o pátio custa por dia só por estar parado (carrego).">
             {patio?.sangria_dia_total != null ? (
               <>
                 <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', alignItems: 'baseline' }}>
@@ -180,7 +185,7 @@ export default function PainelRevendaPage() {
           </Bloco>
 
           {/* Vira prejuízo em breve */}
-          <Bloco titulo="Vira prejuízo em breve" hint="Carros cujo lucro projetado zera nos próximos 30 dias, mantendo o preço anunciado.">
+          <Bloco titulo="Vira prejuízo em breve" ajuda="revenda.painel.vira_prejuizo" hint="Carros cujo lucro projetado zera nos próximos 30 dias, mantendo o preço anunciado.">
             {(patio?.vira_prejuizo_30d?.length ?? 0) === 0 ? (
               <div style={{ fontSize: 13, color: C.green }}>Nenhum carro vira prejuízo nos próximos 30 dias. ✅</div>
             ) : (
@@ -197,7 +202,7 @@ export default function PainelRevendaPage() {
 
           {/* Ranking por ROI anualizado */}
           {patio && ((patio.ranking_roi_melhores?.length ?? 0) > 0 || (patio.ranking_roi_piores?.length ?? 0) > 0) && (
-            <Bloco titulo="Ranking por ROI anualizado" hint="Quem devolve mais rápido o capital — e quem trava.">
+            <Bloco titulo="Ranking por ROI anualizado" ajuda="revenda.painel.ranking_roi" hint="Quem devolve mais rápido o capital — e quem trava.">
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 14 }}>
                 <RankingRoi titulo="Melhores" itens={patio.ranking_roi_melhores} tom={C.green} />
                 <RankingRoi titulo="Piores" itens={patio.ranking_roi_piores} tom={C.red} />
@@ -206,7 +211,7 @@ export default function PainelRevendaPage() {
           )}
 
           {/* Semaforo em dinheiro */}
-          <Bloco titulo="Tempo no pátio" hint="Contagem sem valor esconde o problema — quatro carros parados podem valer mais que dez que giram.">
+          <Bloco titulo="Tempo no pátio" ajuda="revenda.painel.tempo_patio" hint="Contagem sem valor esconde o problema — quatro carros parados podem valer mais que dez que giram.">
             <div style={{ display: 'grid', gap: 6 }}>
               {p.semaforo.map((f) => {
                 const tom = f.ord === 1 ? C.green : f.ord === 2 ? C.amber : C.red
@@ -222,7 +227,7 @@ export default function PainelRevendaPage() {
           </Bloco>
 
           {/* Pendencias — fila clicavel */}
-          <Bloco titulo="Pendências" hint="Cada linha abre o pátio já filtrado.">
+          <Bloco titulo="Pendências" ajuda="revenda.painel.pendencias" hint="Cada linha abre o pátio já filtrado.">
             {pend.length === 0 ? (
               <div style={{ fontSize: 13, color: C.green }}>Nenhuma pendência aberta. ✅</div>
             ) : (
@@ -243,7 +248,7 @@ export default function PainelRevendaPage() {
           </Bloco>
 
           {/* Concentracao de capital */}
-          <Bloco titulo="Concentração de capital" hint="Onde o dinheiro está parado.">
+          <Bloco titulo="Concentração de capital" ajuda="revenda.painel.concentracao" hint="Onde o dinheiro está parado.">
             {p.concentracao.length > 0 && (
               <div style={{ background: C.amberBg, border: `1px solid ${C.amber}55`, borderRadius: 9, padding: '9px 12px', marginBottom: 10, fontSize: 12.5, color: '#8A4B08' }}>
                 {p.concentracao.map((v) => (
@@ -280,10 +285,10 @@ export default function PainelRevendaPage() {
   )
 }
 
-function Card({ titulo, valor, sub, extra }: { titulo: string; valor: string; sub: string; extra?: string }) {
+function Card({ titulo, valor, sub, extra, ajuda }: { titulo: string; valor: string; sub: string; extra?: string; ajuda?: string }) {
   return (
     <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 12, padding: '14px 16px' }}>
-      <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.6, color: C.espM, fontWeight: 700 }}>{titulo}</div>
+      <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.6, color: C.espM, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>{titulo}{ajuda && <AjudaCampo chave={ajuda} rota={ROTA} />}</div>
       <div style={{ fontSize: 22, fontWeight: 800, margin: '4px 0 2px', color: C.esp }}>{valor}</div>
       <div style={{ fontSize: 12, color: C.espL }}>{sub}</div>
       {extra && <div style={{ fontSize: 12, color: C.espM, fontWeight: 600, marginTop: 2 }}>{extra}</div>}
@@ -291,10 +296,10 @@ function Card({ titulo, valor, sub, extra }: { titulo: string; valor: string; su
   )
 }
 
-function Bloco({ titulo, hint, children }: { titulo: string; hint?: string; children: React.ReactNode }) {
+function Bloco({ titulo, hint, children, ajuda }: { titulo: string; hint?: string; children: React.ReactNode; ajuda?: string }) {
   return (
     <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 12, padding: '14px 16px', marginTop: 14 }}>
-      <div style={{ fontSize: 14, fontWeight: 800, color: C.esp }}>{titulo}</div>
+      <div style={{ fontSize: 14, fontWeight: 800, color: C.esp, display: 'inline-flex', alignItems: 'center', gap: 4 }}>{titulo}{ajuda && <AjudaCampo chave={ajuda} rota={ROTA} />}</div>
       {hint && <div style={{ fontSize: 12, color: C.espL, margin: '2px 0 10px' }}>{hint}</div>}
       {children}
     </div>
