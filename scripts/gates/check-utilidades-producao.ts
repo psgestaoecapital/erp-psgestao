@@ -8,7 +8,7 @@ import { lerCsvLeituras, lerValor, fmtRateio } from '../../src/lib/producao/util
 let falhas = 0
 const ok = (c: boolean, m: string) => { if (!c) { falhas++; console.error('✗', m) } else console.log('✓', m) }
 
-const mig = readFileSync('supabase/migrations/20261209190945_prod_utilidades.sql', 'utf8')
+const mig = readFileSync('supabase/migrations/20261214042545_prod_utilidades.sql', 'utf8')
 ok(/v_custo := v_cons_total \* v_tarifa/.test(mig) && /v_tarifa := CASE WHEN v_cons_total > 0 THEN v_custo \/ v_cons_total END/.test(mig), 'custo = tarifa × consumo, ou conta do GE ÷ consumo (tarifa efetiva)')
 ok(/FROM erp_pagar p[\s\S]{0,200}p\.fornecedor_id = r\.ge_fornecedor_id/.test(mig), 'a conta vem do contas a pagar do fornecedor ligado')
 ok(/'kg', round\(v_base, 3\)/.test(mig) && /'seg', round\(v_base, 1\)/.test(mig), 'rateio por sala (kg) e por passos (segundos)')
@@ -39,7 +39,7 @@ ok(csv.linhas[0].valor === '218.000,5' && csv.linhas[1].medidor === 'AGU-GERAL',
 ok(lerValor('218.000,5') === 218000.5 && lerValor('9200.25') === 9200.25 && lerValor('abc') === null, 'valor brasileiro e com ponto decimal')
 ok(fmtRateio({ consumo: 1, custo: 1, base: 'seg', base_qtd: 1, rs_por_base: 0.0003, pendencia: null }).includes('por hora de passo'), 'passos mostram R$ por hora de passo')
 
-const demo = readFileSync('supabase/migrations/20261209191045_prod_utilidades_demo.sql', 'utf8')
+const demo = readFileSync('supabase/migrations/20261214042645_prod_utilidades_demo.sql', 'utf8')
 ok(/p_company_id IS DISTINCT FROM c/.test(demo) && /is_demo IS TRUE/.test(demo) && /DELETE FROM prod_util_recurso WHERE company_id = c;/.test(demo), 'seed da DEMO travado em is_demo + 005')
 
 if (falhas) { console.error(`\ncheck-utilidades-producao: ${falhas} falha(s)`); process.exit(1) }
