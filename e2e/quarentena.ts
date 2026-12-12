@@ -46,6 +46,16 @@ export type SpecQuarentenado = {
 export const QUARENTENA: SpecQuarentenado[] = [
   /* quarentena:inicio */
   {
+    spec: 'e2e/jornadas/aceitacao/pauta-p2.spec.ts',
+    area: 'pauta',
+    motivo:
+      'RE-QUARENTENA gilberto-esteira 2026-12-12 11:xxZ (conserto-main, ordem direta do Eng. Chefe msg 2158ae76, 10:51Z): o spec pauta-p2.spec.ts:85 [celular] derrubou o portão @pos da main 2x HOJE no MESMO dia — run 48932954224 (05:05:29Z) e run 48955334011 (09:15:06Z) — ambas AUTO-CURADAS (portão voltou verde 09:19Z e segue verde desde então, suíte @pos VERDE). REGRA DE REPETIÇÃO (CEO 05/12): 2+ quedas do mesmo spec não-protegido = quarentena, não intermitente. A entrada anterior (desde 2026-12-03, dono desenvolvedor_5_g) VENCEU (ate=2026-12-10) e foi removida do arquivo; o spec voltou a rodar e a flakar na mesma linha. NÃO-CRÍTICO (área pauta/P&M; fora de financeiro/fiscal/RLS/permissão/NR-36/LGPD/Wealth — pode entrar em quarentena). Caso [celular] (pauta-p2:85 histórico linha 98 [celular]); desktop estável. Dono desenvolvedor_5_g (JÁ avisado pelo Eng. Chefe): reproduzir o caminho pauta [celular] na DEMO P&M, corrigir a fragilidade de timing/emulação mobile (ou a tela), SEM tocar nos expects, e só então remover esta entrada.',
+    desde: '2026-12-12T09:15:06Z',
+    runs: [48932954224, 48955334011], // 2 @pos da main vermelhos neste spec HOJE (05:05Z e 09:15Z), ambos auto-curados — prova repetição não-intermitente
+    ate: '2026-12-19', // prazo novo (Eng. Chefe sugeriu 19/12): dono desenvolvedor_5_g conserta e remove; depois re-congela.
+    code: 'desenvolvedor_5_g',
+  },
+  {
     spec: 'e2e/jornadas/aceitacao/pm-social.spec.ts',
     area: 'pm-social',
     motivo:
