@@ -123,6 +123,7 @@ export const DASHBOARD_MENU_GROUPS: MenuGroup[] = [
       { label: 'Funcionários', href: '/dashboard/ehs/funcionarios', icon: UserCheck, status: 'pronto' },
       { label: 'Prestadores', href: '/dashboard/ehs/prestadores', icon: HardHat, status: 'pronto' },
       { label: 'EPI', href: '/dashboard/ehs/epi', icon: Shield, status: 'pronto' },
+      { label: 'Fatores psicossociais (NR-1)', href: '/dashboard/ehs/psicossocial', icon: HeartPulse, status: 'parcial' },
       { label: 'Matriz de Documentos', href: '/dashboard/ehs/matriz', icon: Files, status: 'pronto' },
       { label: 'Validação Automática', href: '/dashboard/ehs/validacao-automatica', icon: CheckCircle, status: 'pronto' },
     ],
