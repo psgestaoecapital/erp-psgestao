@@ -117,6 +117,9 @@ COMMENT ON FUNCTION public.fn_epi_ca_conferir(uuid, uuid) IS
 
 -- 3) Guarda na entrega: bloqueia a entrega quando o CA está vencido/cancelado/suspenso ou de titular diferente.
 --    Preserva todo o comportamento existente da função; só acrescenta a conferência NR-6 após carregar o catálogo.
+-- ci-sem-guarda: fn_epi_registrar_entrega — confere o acesso à empresa inline no topo
+--   (IF NOT EXISTS user_companies WHERE user_id = auth.uid() AND company_id = p_company_id → RAISE);
+--   guarda de empresa presente e mais estrita que fn__guarda_empresa (sem bypass de admin). Comportamento inalterado.
 CREATE OR REPLACE FUNCTION public.fn_epi_registrar_entrega(
   p_company_id uuid,
   p_funcionario_id uuid,
@@ -221,3 +224,8 @@ BEGIN
   );
 END;
 $function$;
+
+-- Posture preservada (authenticated + service_role; nunca anon/public). CREATE OR REPLACE mantém os grants,
+-- mas a régua check-fn-guards exige o REVOKE/GRANT explícito na migration nova.
+REVOKE ALL ON FUNCTION public.fn_epi_registrar_entrega(uuid, uuid, uuid, text, integer, text, text) FROM anon, public;
+GRANT EXECUTE ON FUNCTION public.fn_epi_registrar_entrega(uuid, uuid, uuid, text, integer, text, text) TO authenticated, service_role;
