@@ -96,7 +96,7 @@ export default function RecorrenciasPsPage() {
             { l: 'Próximo reajuste', v: dt(kpis.proxReaj), chave: 'recorrencias_ps.kpi_proximo_reajuste' },
           ].map((k, i) => (
             <div key={i} style={{ background: '#fff', border: `1px solid ${LINE}`, borderRadius: 12, padding: '12px 14px' }}>
-              <div style={{ fontSize: 10.5, color: MUT, textTransform: 'uppercase', letterSpacing: 0.5, display: 'flex', alignItems: 'center', gap: 2 }}>{k.l}<AjudaCampo chave={k.chave} rota={ROTA} /></div>
+              <div style={{ fontSize: 11, color: MUT, textTransform: 'uppercase', letterSpacing: 0.5, display: 'flex', alignItems: 'center', gap: 2 }}>{k.l}<AjudaCampo chave={k.chave} rota={ROTA} /></div>
               <div style={{ fontSize: 19, fontWeight: 700, marginTop: 2, color: (k as { cor?: string }).cor ?? ESP }}>{k.v}</div>
             </div>
           ))}
@@ -125,14 +125,14 @@ export default function RecorrenciasPsPage() {
                 <div key={c.id} style={{ background: '#fff', border: `1px solid ${LINE}`, borderLeft: `4px solid ${saude}`, borderRadius: 12, padding: 14 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                     <strong style={{ fontSize: 13.5, display: 'inline-flex', alignItems: 'center', gap: 2 }}>{c.cliente_nome || c.nome || c.numero}<AjudaCampo chave="recorrencias_ps.card" rota={ROTA} /></strong>
-                    <span style={{ fontSize: 10, fontWeight: 700, color: nat === 'despesa' ? RED : GREEN, background: nat === 'despesa' ? '#FCEBEB' : '#E7F3E7', borderRadius: 999, padding: '2px 8px' }}>{nat}</span>
+                    <span style={{ fontSize: 11, fontWeight: 700, color: nat === 'despesa' ? RED : GREEN, background: nat === 'despesa' ? '#FCEBEB' : '#E7F3E7', borderRadius: 999, padding: '2px 8px' }}>{nat}</span>
                   </div>
                   <div style={{ fontSize: 11, color: MUT, marginTop: 2 }}>{c.numero} · {c.periodicidade ?? 'mensal'}{c.nome && c.nome !== c.cliente_nome ? ` · ${c.nome}` : ''}</div>
                   <div style={{ fontSize: 20, fontWeight: 700, color: GOLD, marginTop: 8 }}>{brl(c.valor_atual ?? c.valor_mensal)}<span style={{ fontSize: 11, color: MUT, fontWeight: 400 }}> /mês</span></div>
                   <div style={{ fontSize: 11.5, color: MUT, marginTop: 6 }}>Próxima geração: <b style={{ color: ESP }}>{dt(c.proxima_fatura_prevista)}</b></div>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
-                    {c.situacao_reajuste && c.situacao_reajuste !== 'sem_reajuste' && <span style={{ fontSize: 10, fontWeight: 700, color: GOLD, background: '#FBF3DE', borderRadius: 999, padding: '2px 8px' }}>📈 {c.situacao_reajuste}</span>}
-                    {(c.faturas_vencidas ?? 0) > 0 && <span style={{ fontSize: 10, fontWeight: 700, color: RED, background: '#FCEBEB', borderRadius: 999, padding: '2px 8px' }}>⚠ {c.faturas_vencidas} vencida(s)</span>}
+                    {c.situacao_reajuste && c.situacao_reajuste !== 'sem_reajuste' && <span style={{ fontSize: 11, fontWeight: 700, color: GOLD, background: '#FBF3DE', borderRadius: 999, padding: '2px 8px' }}>📈 {c.situacao_reajuste}</span>}
+                    {(c.faturas_vencidas ?? 0) > 0 && <span style={{ fontSize: 11, fontWeight: 700, color: RED, background: '#FCEBEB', borderRadius: 999, padding: '2px 8px' }}>⚠ {c.faturas_vencidas} vencida(s)</span>}
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 10, paddingTop: 10, borderTop: `0.5px solid ${LINE}` }}>
                     <button type="button" onClick={() => setAcaoCtx({ contrato: c, tipo: 'editar' })} style={cardAct(ESP)}>Editar</button>
@@ -234,7 +234,7 @@ function AcaoModal({ ctx, onClose, onFeito }: { ctx: { contrato: Contrato; tipo:
               <label><span style={lbl}>Nome do contrato<AjudaCampo chave="recorrencias_ps.edit_nome" rota={ROTA} /></span><input style={inp} value={nome} onChange={(e) => setNome(e.target.value)} placeholder="ex.: BPO Financeiro mensal" /></label>
               <label><span style={lbl}>Valor mensal (R$)<AjudaCampo chave="recorrencias_ps.edit_valor" rota={ROTA} /></span><input style={inp} inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value.replace(/[^\d.,]/g, ''))} placeholder="0,00" /></label>
               <label><span style={lbl}>Periodicidade<AjudaCampo chave="recorrencias_ps.edit_periodicidade" rota={ROTA} /></span><select style={inp} value={periodicidade} onChange={(e) => setPeriodicidade(e.target.value)}>{PERIODOS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
-              <small style={{ fontSize: 10.5, color: MUT }}>Para parar de gerar cobranças use <b>Encerrar</b>; para apagar, <b>Excluir</b> (só sem cobrança viva/paga).</small>
+              <small style={{ fontSize: 11, color: MUT }}>Para parar de gerar cobranças use <b>Encerrar</b>; para apagar, <b>Excluir</b> (só sem cobrança viva/paga).</small>
             </>
           )}
 
@@ -397,7 +397,7 @@ function WizardModal({ empresa, onClose, onCriado }: { empresa: string; onClose:
                     {cliSug.map((c) => <button key={c.id} type="button" onMouseDown={(e) => { e.preventDefault(); escolherCliente(c) }} style={{ display: 'block', width: '100%', textAlign: 'left', border: 'none', background: 'none', padding: '8px 10px', fontSize: 13, cursor: 'pointer', color: ESP }}>{c.nome_fantasia || c.razao_social}{c.cpf_cnpj ? <span style={{ color: MUT, fontSize: 11 }}> · {c.cpf_cnpj}</span> : null}</button>)}
                   </div>
                 )}
-                {clienteId && <small style={{ fontSize: 10.5, color: GREEN }}>✓ cliente cadastrado selecionado</small>}
+                {clienteId && <small style={{ fontSize: 11, color: GREEN }}>✓ cliente cadastrado selecionado</small>}
               </div>
               <div><span style={lbl}>Nome do contrato (opcional)</span><input style={inp} value={nome} onChange={(e) => setNome(e.target.value)} placeholder="ex.: BPO Financeiro mensal" /></div>
             </div>
@@ -447,12 +447,12 @@ function WizardModal({ empresa, onClose, onCriado }: { empresa: string; onClose:
                     : preview.length === 0 ? <div style={{ padding: 14, textAlign: 'center', color: MUT, fontSize: 12.5 }}>Preencha valor e datas para ver o cronograma.</div>
                     : preview.map((c, i) => (
                       <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px', borderTop: i ? `0.5px solid ${LINE}` : 'none', background: c.com_reajuste ? '#FBF3DE' : '#fff' }}>
-                        <span style={{ fontSize: 12.5 }}>{dt(c.data)} <span style={{ color: MUT, fontSize: 11 }}>· {c.o_que_gera}</span>{c.com_reajuste ? <span style={{ color: GOLD, fontSize: 10.5, fontWeight: 700 }}> · 📈 reajuste</span> : ''}</span>
+                        <span style={{ fontSize: 12.5 }}>{dt(c.data)} <span style={{ color: MUT, fontSize: 11 }}>· {c.o_que_gera}</span>{c.com_reajuste ? <span style={{ color: GOLD, fontSize: 11, fontWeight: 700 }}> · 📈 reajuste</span> : ''}</span>
                         <b style={{ fontSize: 13, fontVariantNumeric: 'tabular-nums' }}>{brl(c.valor)}</b>
                       </div>
                     ))}
                 </div>
-                <small style={{ fontSize: 10.5, color: MUT }}>É exatamente o que o sistema vai gerar por competência (via o motor de contratos).</small>
+                <small style={{ fontSize: 11, color: MUT }}>É exatamente o que o sistema vai gerar por competência (via o motor de contratos).</small>
               </div>
               {msg && <div style={{ fontSize: 12.5, color: RED, fontWeight: 600 }}>{msg}</div>}
             </div>

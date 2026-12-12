@@ -22,12 +22,12 @@ const ROTA = '/dashboard/pm/estudio'
 
 // Formatos-alvo padrão de mercado que a peça-mestre expande por redimensionamento automático.
 // Taxonomia fixa (não é número vindo do banco) — é o esqueleto honesto do requisito fa3fef5e.
-type Formato = { nome: string; proporcao: string; dimensao: string; uso: string; Icone: LucideIcon }
+type Formato = { nome: string; proporcao: string; dimensao: string; uso: string; ar: string; Icone: LucideIcon }
 const FORMATOS: Formato[] = [
-  { nome: 'Feed quadrado', proporcao: '1:1', dimensao: '1080 × 1080', uso: 'Post de feed', Icone: Square },
-  { nome: 'Feed retrato', proporcao: '4:5', dimensao: '1080 × 1350', uso: 'Feed vertical (mais alcance)', Icone: RectangleVertical },
-  { nome: 'Story / Reels', proporcao: '9:16', dimensao: '1080 × 1920', uso: 'Tela cheia do celular', Icone: Smartphone },
-  { nome: 'Banner / capa', proporcao: '16:9', dimensao: '1920 × 1080', uso: 'Capa, anúncio, YouTube', Icone: RectangleHorizontal },
+  { nome: 'Feed quadrado', proporcao: '1:1', dimensao: '1080 × 1080', uso: 'Post de feed', ar: '1 / 1', Icone: Square },
+  { nome: 'Feed retrato', proporcao: '4:5', dimensao: '1080 × 1350', uso: 'Feed vertical (mais alcance)', ar: '4 / 5', Icone: RectangleVertical },
+  { nome: 'Story / Reels', proporcao: '9:16', dimensao: '1080 × 1920', uso: 'Tela cheia do celular', ar: '9 / 16', Icone: Smartphone },
+  { nome: 'Banner / capa', proporcao: '16:9', dimensao: '1920 × 1080', uso: 'Capa, anúncio, YouTube', ar: '16 / 9', Icone: RectangleHorizontal },
 ]
 
 type Cliente = { id: string; nome: string; nome_fantasia: string | null }
@@ -91,6 +91,11 @@ export default function EstudioPage() {
 
   const clienteSel = useMemo(() => clientes.find((c) => c.id === clienteId) ?? null, [clientes, clienteId])
   const temConteudo = !!kit && kit.existe && (kit.tom_de_voz.trim() !== '' || kit.cores.length > 0 || kit.termos_obrigatorios.length > 0 || kit.termos_proibidos.length > 0)
+  // Cor primária do kit da marca do cliente (DADO validado) — tinge a prévia de reenquadramento; sem kit, usa o token.
+  const corMarca = useMemo(() => {
+    for (const c of kit?.cores ?? []) { const h = hexValido(c.hex); if (h) return h }
+    return null
+  }, [kit])
 
   return (
     <PaginaPremium titulo="Estúdio de criação com IA" subtitulo="P&M · peça-mestre e variações no kit da marca do cliente">
@@ -249,24 +254,45 @@ export default function EstudioPage() {
             Formatos gerados automaticamente
           </h2>
           <p className="mt-1 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">
-            Da mesma peça, para cada rede do cliente — sem recomeçar a arte.
+            Da mesma peça, para cada rede do cliente — sem recomeçar a arte. Cada quadro abaixo mostra a proporção real
+            do reenquadramento{corMarca ? ' na cor da marca do cliente' : ''}: é o recorte que você confere antes de
+            aprovar.
           </p>
-          <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
             {FORMATOS.map((f) => (
-              <li key={f.nome} className="flex items-center gap-3 rounded-lg border border-[color:var(--ps-borda)] bg-[color:var(--ps-fundo)] p-4">
-                <span aria-hidden className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[color-mix(in_srgb,var(--ps-texto)_6%,transparent)] text-[color:var(--ps-icone,var(--ps-texto-suave))]">
-                  <f.Icone size={18} />
-                </span>
-                <div className="min-w-0">
-                  <div className="flex items-baseline gap-2">
-                    <span className="text-[length:var(--ps-fs-sm)] font-semibold text-[color:var(--ps-texto)]">{f.nome}</span>
-                    <span className="text-[length:var(--ps-fs-xs)] font-medium text-[color:var(--ps-texto-suave)]">{f.proporcao} · {f.dimensao}</span>
+              <li key={f.nome} className="flex flex-col gap-2 rounded-lg border border-[color:var(--ps-borda)] bg-[color:var(--ps-fundo)] p-4">
+                {/* Prévia do reenquadramento: quadro na proporção REAL do formato, com área segura do conteúdo */}
+                <div className="flex items-end justify-center" style={{ minHeight: 96 }}>
+                  <div
+                    aria-hidden
+                    className="relative flex items-center justify-center rounded-md border"
+                    style={{
+                      aspectRatio: f.ar,
+                      height: f.ar === '9 / 16' ? 96 : f.ar === '4 / 5' ? 84 : 72,
+                      maxWidth: '100%',
+                      borderColor: corMarca ?? 'var(--ps-borda)',
+                      backgroundColor: corMarca ? `color-mix(in srgb, ${corMarca} 12%, transparent)` : 'color-mix(in srgb, var(--ps-texto) 5%, transparent)',
+                    }}
+                  >
+                    <span
+                      className="rounded-sm border border-dashed"
+                      style={{ width: '62%', height: '58%', borderColor: corMarca ? `color-mix(in srgb, ${corMarca} 55%, transparent)` : 'var(--ps-texto-suave)' }}
+                    />
+                    <f.Icone size={16} className="absolute text-[color:var(--ps-texto-suave)]" style={corMarca ? { color: corMarca } : undefined} />
                   </div>
+                </div>
+                <div className="min-w-0 text-center">
+                  <div className="text-[length:var(--ps-fs-sm)] font-semibold text-[color:var(--ps-texto)]">{f.nome}</div>
+                  <div className="text-[length:var(--ps-fs-xs)] font-medium text-[color:var(--ps-texto-suave)]">{f.proporcao} · {f.dimensao}</div>
                   <p className="mt-0.5 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">{f.uso}</p>
                 </div>
               </li>
             ))}
           </ul>
+          <p className="mt-3 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
+            O quadro tracejado é a área segura: o texto e o logo ficam dentro dele em todas as redes, então nada corta
+            ao reenquadrar.
+          </p>
         </section>
 
         {/* Texto e legenda no tom de voz do cliente (req 83e4e2a5): para cada rede do post, a chamada e as

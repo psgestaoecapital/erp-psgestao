@@ -203,7 +203,7 @@ export default function CatalogoEpiPage() {
       <div style={{ maxWidth: 1200, margin: '0 auto', padding: '32px 24px' }}>
         <header style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', marginBottom: 24 }}>
           <div>
-            <p style={{ fontSize: 11, fontWeight: 600, letterSpacing: 1.5, textTransform: 'uppercase', opacity: 0.5, margin: 0 }}>EPI</p>
+            <p style={{ fontSize: 12, fontWeight: 600, letterSpacing: 1.5, textTransform: 'uppercase', opacity: 0.5, margin: 0 }}>EPI</p>
             <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 32, fontWeight: 400, margin: '4px 0 6px' }}>Catálogo de EPIs</h1>
             <p style={{ margin: 0, fontSize: 14, color: C.muted }}>Catálogo PS Gestão + EPIs próprios da empresa</p>
           </div>
@@ -251,11 +251,11 @@ export default function CatalogoEpiPage() {
         {/* Filtros */}
         <section style={{ background: '#FFFFFF', borderRadius: 12, padding: 16, boxShadow: '0 1px 3px rgba(61,35,20,0.06)', marginBottom: 16, display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: '1 1 240px' }}>
-            <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5 }}>Buscar <AjudaCampo chave="epi.catalogo.busca" /></span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 12, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5 }}>Buscar <AjudaCampo chave="epi.catalogo.busca" /></span>
             <input type="text" placeholder="Buscar por nome / modelo / CA…" value={busca} onChange={(e) => setBusca(e.target.value)} style={{ ...inputStyle, width: '100%' }} />
           </label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 200 }}>
-            <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5 }}>Categoria <AjudaCampo chave="epi.catalogo.categoria" /></span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 12, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5 }}>Categoria <AjudaCampo chave="epi.catalogo.categoria" /></span>
             <select value={filtroCategoria} onChange={(e) => setFiltroCategoria(e.target.value)} style={{ ...inputStyle, minWidth: 200 }}>
               <option value="">Todas as categorias</option>
               {categorias.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
@@ -314,7 +314,7 @@ export default function CatalogoEpiPage() {
           </div>
         ) : (
           <>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap', fontSize: 11, color: C.muted, marginBottom: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap', fontSize: 12, color: C.muted, marginBottom: 8 }}>
             <span style={{ fontWeight: 700, letterSpacing: 0.5, textTransform: 'uppercase' }}>Nos cards:</span>
             <span style={{ display: 'inline-flex', alignItems: 'center' }}>CA <AjudaCampo chave="epi.catalogo.ca" /></span>
             <span style={{ display: 'inline-flex', alignItems: 'center' }}>Classe/Categoria <AjudaCampo chave="epi.catalogo.classe" /></span>
@@ -342,13 +342,13 @@ export default function CatalogoEpiPage() {
                       {e.modelo && <p style={{ fontSize: 12, color: C.muted, margin: '2px 0 0' }}>{e.modelo}</p>}
                     </div>
                     {e.is_global ? (
-                      <span style={{ fontSize: 9, fontWeight: 700, padding: '3px 8px', borderRadius: 4, background: C.gold + '22', color: C.gold }}>GLOBAL</span>
+                      <span style={{ fontSize: 12, fontWeight: 700, padding: '3px 8px', borderRadius: 4, background: C.gold + '22', color: C.gold }}>GLOBAL</span>
                     ) : e.ativo === false ? (
-                      <span style={{ fontSize: 9, fontWeight: 700, padding: '3px 8px', borderRadius: 4, background: '#eee', color: C.muted }}>INATIVO</span>
+                      <span style={{ fontSize: 12, fontWeight: 700, padding: '3px 8px', borderRadius: 4, background: '#eee', color: C.muted }}>INATIVO</span>
                     ) : null}
                   </div>
                   {e.categoria_nome && (
-                    <span style={{ fontSize: 10, padding: '3px 8px', borderRadius: 4, background: C.beigeLt, color: C.espressoLt, fontWeight: 600 }}>
+                    <span style={{ fontSize: 12, padding: '3px 8px', borderRadius: 4, background: C.beigeLt, color: C.espressoLt, fontWeight: 600 }}>
                       {e.categoria_nome}
                     </span>
                   )}
@@ -477,7 +477,7 @@ function ModalNovoEPI({
   return (
     <div onClick={onClose} style={overlayStyle}>
       <div onClick={(e) => e.stopPropagation()} style={modalStyle}>
-        <p style={{ fontSize: 11, fontWeight: 600, letterSpacing: 1.2, color: C.gold, margin: 0, textTransform: 'uppercase' }}>EPI · Catálogo</p>
+        <p style={{ fontSize: 12, fontWeight: 600, letterSpacing: 1.2, color: C.gold, margin: 0, textTransform: 'uppercase' }}>EPI · Catálogo</p>
         <h2 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 22, fontWeight: 400, margin: '4px 0 16px' }}>
           {editar ? 'Editar EPI' : clonarDe ? 'Importar do Catálogo Global' : 'Novo EPI'}
         </h2>
@@ -559,7 +559,7 @@ function ModalEditarCA({ epi, onClose, onSaved }: { epi: EpiItem; onClose: () =>
   return (
     <div onClick={onClose} style={overlayStyle}>
       <div onClick={(e) => e.stopPropagation()} style={{ ...modalStyle, width: 'min(420px, 95vw)' }}>
-        <p style={{ fontSize: 11, fontWeight: 600, letterSpacing: 1.2, color: C.gold, margin: 0, textTransform: 'uppercase' }}>EPI · CA</p>
+        <p style={{ fontSize: 12, fontWeight: 600, letterSpacing: 1.2, color: C.gold, margin: 0, textTransform: 'uppercase' }}>EPI · CA</p>
         <h2 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 20, fontWeight: 400, margin: '4px 0 4px' }}>Editar CA</h2>
         <p style={{ fontSize: 12.5, color: C.muted, margin: '0 0 14px' }}>{epi.nome}</p>
         {erro && <div style={{ background: '#fce8e8', color: C.red, padding: '10px 12px', borderRadius: 8, marginBottom: 12, fontSize: 13 }}>{erro}</div>}
@@ -669,7 +669,7 @@ function ModalImportarEstoque({ companyId, onClose, onImported }: { companyId: s
   return (
     <div onClick={onClose} style={overlayStyle}>
       <div onClick={(e) => e.stopPropagation()} style={{ ...modalStyle, width: 'min(820px, 96vw)' }}>
-        <p style={{ fontSize: 11, fontWeight: 600, letterSpacing: 1.2, color: C.gold, margin: 0, textTransform: 'uppercase' }}>EPI · Meus EPIs</p>
+        <p style={{ fontSize: 12, fontWeight: 600, letterSpacing: 1.2, color: C.gold, margin: 0, textTransform: 'uppercase' }}>EPI · Meus EPIs</p>
         <h2 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 22, fontWeight: 400, margin: '4px 0 6px' }}>Importar do estoque</h2>
         <p style={{ fontSize: 12.5, color: C.muted, margin: '0 0 14px' }}>
           Puxa os EPIs que a empresa já tem no estoque (GE / Indústria) para o cadastro bater com os EPIs reais. Você escolhe o que importar.
@@ -720,10 +720,10 @@ function ModalImportarEstoque({ companyId, onClose, onImported }: { companyId: s
                       </td>
                       <td style={thTd}>
                         <div style={{ fontWeight: 600, color: C.espresso }}>{c.nome}</div>
-                        <div style={{ fontSize: 11, color: C.muted }}>cód {c.codigo}{c.ja_importado && ' · já importado'}</div>
+                        <div style={{ fontSize: 12, color: C.muted }}>cód {c.codigo}{c.ja_importado && ' · já importado'}</div>
                       </td>
                       <td style={thTd}>
-                        <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 7px', borderRadius: 4, background: c.fonte === 'ge' ? '#e6f0ff' : '#fdeede', color: c.fonte === 'ge' ? '#1d4ed8' : '#b45309' }}>{fonteLabel(c.fonte)}</span>
+                        <span style={{ fontSize: 12, fontWeight: 700, padding: '2px 7px', borderRadius: 4, background: c.fonte === 'ge' ? '#e6f0ff' : '#fdeede', color: c.fonte === 'ge' ? '#1d4ed8' : '#b45309' }}>{fonteLabel(c.fonte)}</span>
                       </td>
                       <td style={{ ...thTd, textAlign: 'right', color: c.saldo != null && c.saldo < 0 ? C.red : C.espressoLt }}>{c.saldo != null ? c.saldo : '—'}</td>
                       <td style={thTd}>
@@ -766,7 +766,7 @@ function TabBtn({ ativa, onClick, children }: { ativa: boolean; onClick: () => v
 function Section({ titulo, children }: { titulo: string; children: React.ReactNode }) {
   return (
     <div style={{ marginBottom: 16 }}>
-      <h3 style={{ fontSize: 11, fontWeight: 700, color: C.espressoLt, textTransform: 'uppercase', letterSpacing: 1, margin: '0 0 10px', borderBottom: `1px solid ${C.borderLt}`, paddingBottom: 6 }}>{titulo}</h3>
+      <h3 style={{ fontSize: 12, fontWeight: 700, color: C.espressoLt, textTransform: 'uppercase', letterSpacing: 1, margin: '0 0 10px', borderBottom: `1px solid ${C.borderLt}`, paddingBottom: 6 }}>{titulo}</h3>
       {children}
     </div>
   )
@@ -783,7 +783,7 @@ function Field({ label, children }: { label: string; children: any }) {
 
 const overlayStyle: React.CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.55)', zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }
 const modalStyle: React.CSSProperties = { background: '#FFFFFF', borderRadius: 12, width: 'min(620px, 95vw)', maxHeight: '92vh', overflowY: 'auto', padding: 24 }
-const labelStyle: React.CSSProperties = { display: 'block', fontSize: 11, fontWeight: 600, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 5 }
+const labelStyle: React.CSSProperties = { display: 'block', fontSize: 12, fontWeight: 600, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 5 }
 const inputStyle: React.CSSProperties = { width: '100%', padding: '9px 12px', background: '#FAF7F2', border: '1px solid #ece3d2', borderRadius: 8, fontSize: 13, color: '#1a1a1a', outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit' }
 const btnSec: React.CSSProperties = { padding: '10px 14px', borderRadius: 8, border: '1px solid #ece3d2', background: '#FFFFFF', color: '#3D2314', fontSize: 13, fontWeight: 600, textDecoration: 'none', cursor: 'pointer' }
 const btnPrim: React.CSSProperties = { padding: '10px 14px', borderRadius: 8, border: 'none', background: '#3D2314', color: '#FFFFFF', fontSize: 13, fontWeight: 600, cursor: 'pointer' }

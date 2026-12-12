@@ -5,7 +5,7 @@
 // DecidirItem (fn_permuta_vinculo_decidir). Lançar/editar pagamentos, parcelas e aditivos segue no extrato atual
 // ("Lançamentos"), que esta ficha abre.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, ArrowLeft, Ban, CalendarClock, CircleCheck, Clock, ExternalLink, KeyRound, ListPlus, Maximize2, Printer, RotateCcw, Send, X } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Ban, CalendarClock, CircleCheck, Clock, ExternalLink, KeyRound, ListPlus, Maximize2, Pencil, Printer, RotateCcw, Send, X } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
@@ -13,6 +13,8 @@ import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { Esqueleto, ErroAmigavel } from '@/components/comum/EstadosTela'
 import { DecidirItem, type Acao, type ItemDecisao } from './DecidirItem'
 import { PendenciasPermuta } from '../_leitor/PendenciasPermuta'
+import { ImoveisContrato } from './ImoveisContrato'
+import { EditarMovimento, EditarParcela } from './EditarLancamento'
 import {
   ROTA, T, botao, brl, composicaoContrato, dataBr, mesAno, num3, partesImovelDinheiro, rotuloDecisao, selo, textoErro, tom, un6,
   type Ficha, type FichaAba, type FichaLinha,
@@ -27,6 +29,8 @@ export function FichaUnidade({ permutaId, aoVoltar, aoLancamentos, recarregar, a
   const [decidir, setDecidir] = useState<{ itens: ItemDecisao[]; acao: Acao } | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
   const [apresentando, setApresentando] = useState(false)
+  // pedido da Tryo (CEO 11/12): editar pagamento e parcela direto do extrato
+  const [editar, setEditar] = useState<{ tipo: 'movimento' | 'parcela'; id: string } | null>(null)
   const sincronizado = useRef<string | null>(null)
 
   const carregar = useCallback(async () => {
@@ -127,6 +131,8 @@ export function FichaUnidade({ permutaId, aoVoltar, aoLancamentos, recarregar, a
         </div>
       )}
 
+      <ImoveisContrato permutaId={permutaId} recarregar={recarregar} aoMudou={() => { aoMudou(); void carregar() }} />
+
       {aviso &&<div role="status" data-nao-imprimir style={{ ...selo(T.verde), fontSize: T.fsSm, padding: `${T.s2} ${T.s3}`, borderRadius: T.raioCartao, marginBottom: T.s4, display: 'flex' }}><CircleCheck size={16} aria-hidden />{aviso}</div>}
 
       {indexado && pontos.length > 1 && <GraficoSaldo pontos={pontos} indice={u.indice ?? ''} />}
@@ -148,7 +154,7 @@ export function FichaUnidade({ permutaId, aoVoltar, aoLancamentos, recarregar, a
 
       <div data-nao-imprimir>
         {abaAtual && <ResumoAba a={abaAtual} />}
-        <Extrato linhas={linhasAba} pode={pode} aoPedir={pedir} />
+        <Extrato linhas={linhasAba} pode={pode} aoPedir={pedir} aoEditar={(tipo, id) => setEditar({ tipo, id })} />
       </div>
 
       {/* impressão: todas as abas, uma após a outra */}
@@ -176,6 +182,11 @@ export function FichaUnidade({ permutaId, aoVoltar, aoLancamentos, recarregar, a
           ))}
         </Apresentacao>
       )}
+
+      {editar?.tipo === 'movimento' && <EditarMovimento id={editar.id} aoFechar={() => setEditar(null)}
+        aoSalvar={() => { setEditar(null); setAviso('Lançamento corrigido; o saldo foi recalculado.'); void carregar(); aoMudou() }} />}
+      {editar?.tipo === 'parcela' && <EditarParcela id={editar.id} aoFechar={() => setEditar(null)}
+        aoSalvar={() => { setEditar(null); setAviso('Parcela corrigida.'); void carregar(); aoMudou() }} />}
 
       {decidir && (
         <DecidirItem
@@ -249,6 +260,14 @@ function Cabecalho({ ficha, grande, aoAbrirIndices }: { ficha: Ficha; grande?: b
           )}
         </div>
       )}
+      {u.saldo_sem_indice && (
+        <div role="status" data-testid="permutas-ficha-saldo-sem-indice" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: T.s2, fontSize: T.fsSm, color: T.texto, background: tom(T.amarelo, 10), borderRadius: T.raioBotao, padding: `${T.s2} ${T.s3}`, marginBottom: T.s4 }}>
+          <span style={{ flex: '1 1 240px', minWidth: 0 }}>
+            <strong>Saldo sem correção pelo {u.indice}</strong>: falta lançar a série do {u.indice} em Índices. Até lá o saldo é o valor do contrato menos o pago, em R$.
+          </span>
+          <AjudaCampo chave="ge.permutas.saldo_sem_indice" rota={ROTA} testid="saldo-sem-indice" />
+        </div>
+      )}
       {Number(u.valor_dinheiro) > 0.005 && (
         <dl data-testid="permutas-ficha-composicao" style={{ display: 'flex', flexWrap: 'wrap', gap: `${T.s1} ${T.s5}`, margin: `0 0 ${T.s3}`, fontSize: T.fsSm, color: T.texto }}>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: T.s1 }}>
@@ -271,7 +290,7 @@ function Cabecalho({ ficha, grande, aoAbrirIndices }: { ficha: Ficha; grande?: b
         ] : [
           { rotulo: 'Contrato', ajudaChave: 'hub.permutas.valor_permuta', valor: brl(u.contrato_base_rs), apoio: indexado ? `${un6(u.contrato_unidades)} ${u.indice}` : 'em R$' },
           { rotulo: 'Pago', ajudaChave: 'ge.permutas.painel.recebido', valor: brl(u.pago_rs), apoio: indexado ? `${un6(u.pago_unidades)} ${u.indice} · ${Number(u.pct_pago).toLocaleString('pt-BR')}%` : `${Number(u.pct_pago).toLocaleString('pt-BR')}%` },
-          { rotulo: 'Saldo hoje', ajudaChave: 'ge.permutas.saldo_unidades', valor: brl(u.saldo_rs), apoio: indexado ? `${un6(u.saldo_unidades)} ${u.indice}` : undefined },
+          { rotulo: 'Saldo hoje', ajudaChave: 'ge.permutas.saldo_unidades', valor: brl(u.saldo_rs), apoio: indexado ? `${un6(u.saldo_unidades)} ${u.indice}` : u.saldo_sem_indice ? 'sem correção pelo índice' : undefined },
         ]),
         ...(u.aditivos ? [{ rotulo: 'Aditivos', ajudaChave: 'ge.permutas.aditivo_valor', valor: brl(u.aditivos_fixos_rs), apoio: u.aditivos_fixos_saldo > 0.005 ? `saldo ${brl(u.aditivos_fixos_saldo)}` : 'quitados' }] : []),
         ...(u.data_prevista_chaves ? [{ rotulo: 'Chaves', ajudaChave: 'ge.permutas.painel.chaves', valor: dataBr(u.data_prevista_chaves), apoio: u.dias_para_chaves != null ? (u.dias_para_chaves >= 0 ? `faltam ${u.dias_para_chaves} dias` : `há ${-u.dias_para_chaves} dias`) : undefined }] : []),
@@ -297,7 +316,7 @@ const ICONE_TIPO: Record<FichaLinha['tipo'], typeof Clock> = {
   contrato: KeyRound, aditivo: ListPlus, pagamento: CircleCheck, parcela: CalendarClock, reajuste: RotateCcw, chaves: KeyRound,
 }
 
-function Extrato({ linhas, pode, aoPedir, semFinanceiro }: { linhas: FichaLinha[]; pode: boolean; aoPedir: (l: FichaLinha, a: Acao) => void; semFinanceiro?: boolean }) {
+function Extrato({ linhas, pode, aoPedir, semFinanceiro, aoEditar }: { linhas: FichaLinha[]; pode: boolean; aoPedir: (l: FichaLinha, a: Acao) => void; semFinanceiro?: boolean; aoEditar?: (tipo: 'movimento' | 'parcela', id: string) => void }) {
   if (linhas.length === 0) return <p style={{ fontSize: T.fsSm, color: T.suave }}>Nenhum lançamento nesta aba ainda. Use <strong>Lançamentos</strong> para registrar pagamentos e parcelas.</p>
   return (
     <div data-testid="permutas-extrato" style={{ border: `1px solid ${T.borda}`, borderRadius: T.raioCartao, background: T.superficie, overflow: 'hidden' }}>
@@ -342,6 +361,15 @@ function Extrato({ linhas, pode, aoPedir, semFinanceiro }: { linhas: FichaLinha[
               {!semFinanceiro && (
                 <div data-nao-imprimir style={{ flex: '1 1 220px', display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: T.s2, flexWrap: 'wrap' }}>
                   <CelulaFinanceiro l={l} pode={pode} aoPedir={aoPedir} />
+                  {aoEditar && l.item_id && (l.item_tipo === 'movimento' || l.item_tipo === 'parcela') && (!l.vinculo || l.vinculo.decisao === 'pendente') && (
+                    <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                      <button type="button" onClick={() => aoEditar(l.item_tipo as 'movimento' | 'parcela', l.item_id as string)}
+                        style={{ ...botao(), minHeight: 36, paddingInline: T.s3, fontSize: T.fsXs }} aria-label={`Editar ${l.descricao}`} data-testid="permutas-extrato-editar">
+                        <Pencil size={14} aria-hidden />Editar
+                      </button>
+                      <AjudaCampo chave={l.item_tipo === 'movimento' ? 'ge.permutas.mov_editar' : 'ge.permutas.cronograma.editar'} rota={ROTA} />
+                    </span>
+                  )}
                 </div>
               )}
             </li>

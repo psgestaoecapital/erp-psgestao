@@ -374,7 +374,7 @@ export default function ExtratoPage() {
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                           <span>{l.descricao ?? '—'}</span>
                           {parcelaVisivel && (
-                            <span style={{ fontSize: 10, fontWeight: 600, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 65%, transparent)', background: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 6%, transparent)', padding: '1px 6px', borderRadius: 3 }} title="Parcela atual / total">
+                            <span style={{ fontSize: 11, fontWeight: 600, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 65%, transparent)', background: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 6%, transparent)', padding: '1px 6px', borderRadius: 3 }} title="Parcela atual / total">
                               parcela {l.parcela}
                             </span>
                           )}
@@ -450,12 +450,12 @@ function Card({ label, valor, cor, destaque, sub, ajudaChave }: { label: string;
       borderRadius: 8,
       padding: '14px 16px',
     }}>
-      <div style={{ display: 'flex', alignItems: 'center', fontSize: 10, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)', textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 6 }}>
+      <div style={{ display: 'flex', alignItems: 'center', fontSize: 11, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)', textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 6 }}>
         {label}
         {ajudaChave && <AjudaCampo chave={ajudaChave} rota={ROTA_AJUDA} />}
       </div>
       <div style={{ fontSize: 18, fontWeight: 600, color: cor, fontVariantNumeric: 'tabular-nums' }}>{valor}</div>
-      {sub && <div style={{ fontSize: 10, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 45%, transparent)', marginTop: 4 }}>{sub}</div>}
+      {sub && <div style={{ fontSize: 11, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 45%, transparent)', marginTop: 4 }}>{sub}</div>}
     </div>
   )
 }
@@ -481,7 +481,7 @@ const campoFiltro: React.CSSProperties = {
 const campoCaption: React.CSSProperties = {
   display: 'inline-flex',
   alignItems: 'center',
-  fontSize: 10.5,
+  fontSize: 11,
   fontWeight: 600,
   color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)',
   textTransform: 'uppercase',
@@ -560,7 +560,7 @@ function statusBadge(status: string): React.CSSProperties {
   return {
     background: tone.bg,
     color: tone.fg,
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: 600,
     padding: '2px 8px',
     borderRadius: 4,

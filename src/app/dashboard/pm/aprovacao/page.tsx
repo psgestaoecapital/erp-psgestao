@@ -46,7 +46,7 @@ const situacaoPrazo = (prazo: string): { rotulo: string; cor: string; forte: boo
 }
 const PAGINA = 30 // jobs renderizados por vez (paginação client-side da fila de aprovação)
 
-type Job = { id: string; titulo: string; numero: string | null; valor_job: number | null; cliente_id: string | null; data_prazo: string | null; aprovacao_prazo: string | null; briefing_id: string | null; descricao: string | null }
+type Job = { id: string; titulo: string; numero: string | null; valor_job: number | null; cliente_id: string | null; data_prazo: string | null; aprovacao_prazo: string | null; briefing_id: string | null; descricao: string | null; rodada_ajuste?: number | null; contrato_id?: string | null }
 // req 2100bc4f · tela 123: cada rodada da aprovação (link enviado, ajustes pedidos, aprovação) do audit log
 type Rodada = { acao: string; por: string; texto: string; em: string }
 // req e975cb2f + c3e03273 · lembrete automático (backend #8253 · fn_pm_aprovacao_lembrete_gerar): um job na janela do
@@ -196,6 +196,11 @@ export default function AprovacaoPage() {
   // intacto — nunca trava o link por uma coluna que não existe (sem regressão enquanto a #7766 não entra na main).
   const [aprovInterno, setAprovInterno] = useState<Record<string, { em: string | null }>>({})
   const [recursoInterno, setRecursoInterno] = useState(false)
+  // req c3e03273 (tela 11) · a rodada conta contra o escopo do fee: limite de rodadas incluídas por contrato de fee
+  // (contrato_id → rodadas_incluidas). NULL = sem limite. Carregado de forma defensiva (RD-42): se a coluna/PR do
+  // banco ainda não está na main, a etapa fica desligada e o resto da fila carrega normalmente.
+  const [feeEscopo, setFeeEscopo] = useState<Record<string, number | null>>({})
+  const [recursoFee, setRecursoFee] = useState(false)
 
   const carregar = async () => {
     if (!empresa) { setLoading(false); return }
@@ -245,6 +250,29 @@ export default function AprovacaoPage() {
       for (const r of (ai.data ?? []) as Array<{ id: string; aprovado_interno_em: string | null }>) mapa[r.id] = { em: r.aprovado_interno_em }
       setAprovInterno(mapa); setRecursoInterno(true)
     } catch { setAprovInterno({}); setRecursoInterno(false) }
+    // req c3e03273 · rodada contra o escopo do fee: lê a rodada de ajuste + o contrato do job e, dele, o limite de
+    // rodadas incluídas (rodadas_incluidas). Consulta SEPARADA e defensiva (RD-42): se a coluna do banco ainda não
+    // está na main (PR não publicada), o erro cai no catch e a etapa fica desligada — o resto da fila segue normal.
+    try {
+      const rj = await supabase.from('agency_jobs')
+        .select('id, rodada_ajuste, contrato_id')
+        .eq('company_id', empresa).eq('status', 'em_aprovacao').is('excluido_em', null)
+      if (rj.error) throw rj.error
+      const linhasJob = (rj.data ?? []) as Array<{ id: string; rodada_ajuste: number | null; contrato_id: string | null }>
+      const porJob: Record<string, { rodada: number | null; contrato: string | null }> = {}
+      for (const r of linhasJob) porJob[r.id] = { rodada: r.rodada_ajuste, contrato: r.contrato_id }
+      for (const jb of jobsData) { const m = porJob[jb.id]; if (m) { jb.rodada_ajuste = m.rodada; jb.contrato_id = m.contrato } }
+      const contratoIds = Array.from(new Set(linhasJob.map((x) => x.contrato_id).filter((v): v is string => !!v)))
+      const escopo: Record<string, number | null> = {}
+      if (contratoIds.length) {
+        const kc = await supabase.from('agency_contratos')
+          .select('id, rodadas_incluidas')
+          .eq('company_id', empresa).in('id', contratoIds)
+        if (kc.error) throw kc.error
+        for (const k of (kc.data ?? []) as Array<{ id: string; rodadas_incluidas: number | null }>) escopo[k.id] = k.rodadas_incluidas
+      }
+      setFeeEscopo(escopo); setRecursoFee(true)
+    } catch { setFeeEscopo({}); setRecursoFee(false) }
     setJobs(jobsData); setClientes(clientesData); setSel(new Set()); setMostrar(PAGINA); setLoading(false)
   }
   useEffect(() => { void carregar() }, [empresa]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -447,7 +475,7 @@ export default function AprovacaoPage() {
               </div>
             )}
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--ps-space-3)', marginBottom: 'var(--ps-space-3)', flexWrap: 'wrap' }}>
-              <div style={{ display: 'flex', alignItems: 'center', flex: 1, minWidth: 220, gap: 6 }}>
+              <div data-ajuda="pm.aprovacao.busca" style={{ display: 'flex', alignItems: 'center', flex: 1, minWidth: 220, gap: 6 }}>
                 <span style={{ position: 'relative', flex: 1, display: 'flex', alignItems: 'center' }}>
                   <Search size={16} strokeWidth={1.75} aria-hidden style={{ position: 'absolute', left: 10, color: TEXTM }} />
                   <input value={busca} onChange={(e) => { setBusca(e.target.value); setMostrar(PAGINA) }} placeholder="Buscar por título, número ou cliente…" style={{ ...inpBusca, paddingLeft: 32 }} data-testid="aprovacao-busca" />
@@ -503,6 +531,25 @@ export default function AprovacaoPage() {
                                 · {s.rotulo}<AjudaCampo chave="pm.aprovacao.prazo_aprovacao" rota={ROTA} />
                               </span>
                             ) })()}
+                            {/* req c3e03273 · a rodada de aprovação conta contra o escopo do fee. Só aparece quando o
+                                recurso do banco está no ar (recursoFee), o job teve ao menos 1 rodada e está ligado a um
+                                contrato de fee. Com limite (rodadas_incluidas): "rodada X de Y (escopo do fee)" e, se
+                                passou, aviso de que excedeu o escopo (sem cobrar — cobrança é fatia de núcleo). Sem
+                                limite definido: só "rodada X (escopo do fee)". */}
+                            {recursoFee && typeof j.rodada_ajuste === 'number' && j.rodada_ajuste >= 1 && j.contrato_id && j.contrato_id in feeEscopo && (() => {
+                              const cid = j.contrato_id as string
+                              const rod = j.rodada_ajuste as number
+                              const inc = feeEscopo[cid]
+                              const excedeu = typeof inc === 'number' && rod > inc
+                              const rotulo = typeof inc === 'number'
+                                ? `rodada ${rod} de ${inc} (escopo do fee)`
+                                : `rodada ${rod} (escopo do fee)`
+                              return (
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: excedeu ? VERMELHO : TEXTM, fontWeight: excedeu ? 700 : 600 }} data-testid={`aprovacao-rodada-fee-${j.id}`}>
+                                  · {rotulo}{excedeu ? ' — excedeu o escopo do fee' : ''}<AjudaCampo chave="pm.aprovacao.rodada_fee" rota={ROTA} />
+                                </span>
+                              )
+                            })()}
                             {/* req 2100bc4f · lembrete no vencimento: aviso no sistema quando o prazo da aprovação venceu ou vence hoje */}
                             {prazoAlerta(j.data_prazo) && (
                               <span data-ajuda="pm.aprovacao.prazo" data-testid={`aprovacao-prazo-alerta-${j.id}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 700, color: prazoAlerta(j.data_prazo) === 'vencido' ? VERMELHO : AMARELO }}>

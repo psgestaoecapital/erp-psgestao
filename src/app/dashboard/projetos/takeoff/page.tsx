@@ -116,7 +116,7 @@ function FichaCad({ diag, analisadoEm }: { diag: DiagCad; analisadoEm: string | 
 
       <details className="text-xs">
         <summary className="cursor-pointer" style={{ color: ESP60 }}>▶ Avançado (JSON completo)</summary>
-        <pre className="text-[10px] mt-2 p-2 rounded overflow-auto max-h-64" style={{ background: BG }}>
+        <pre className="text-[12px] mt-2 p-2 rounded overflow-auto max-h-64" style={{ background: BG }}>
 {JSON.stringify(diag, null, 2)}
         </pre>
       </details>
@@ -127,7 +127,7 @@ function FichaCad({ diag, analisadoEm }: { diag: DiagCad; analisadoEm: string | 
 function MiniCard({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-lg p-2 text-center" style={{ background: BG, border: `0.5px solid ${LINE}` }}>
-      <div className="text-[9px] uppercase tracking-widest" style={{ color: ESP60 }}>{label}</div>
+      <div className="text-[12px] uppercase tracking-widest" style={{ color: ESP60 }}>{label}</div>
       <div className="text-sm mt-1 font-medium" style={{ color: ESP }}>{value}</div>
     </div>
   )
@@ -716,7 +716,7 @@ export default function TakeoffPage() {
                   color: e.feita ? '#3F6A27' : ESP,
                   fontWeight: corrente ? 600 : 400,
                 }}>
-                <span className="shrink-0 inline-flex items-center justify-center rounded-full text-[10px] w-4 h-4"
+                <span className="shrink-0 inline-flex items-center justify-center rounded-full text-[12px] w-4 h-4"
                   style={{ background: e.feita ? GREEN : corrente ? GOLD : LINE, color: '#fff' }}>
                   {e.feita ? <Check size={10} /> : i + 1}
                 </span>
@@ -849,7 +849,7 @@ export default function TakeoffPage() {
             { k: 'prontos', chave: 'projetos.takeoff.cont_prontos', rotulo: 'Prontos para orçar', v: contagem.prontos },
           ].map((c) => (
             <div key={c.k} data-testid={`takeoff-contador-${c.k}`} className="rounded-xl bg-white p-3 border border-[#E7DECF]">
-              <div className="text-[10px] uppercase tracking-widest flex items-center gap-1" style={{ color: ESP60 }}>
+              <div className="text-[12px] uppercase tracking-widest flex items-center gap-1" style={{ color: ESP60 }}>
                 {c.rotulo} <AjudaCampo chave={c.chave} rota={ROTA} />
               </div>
               <div className="text-xl font-semibold tabular-nums mt-0.5" style={{ color: c.k === 'prontos' && c.v > 0 ? GREEN : ESP }}>{c.v}</div>
@@ -904,7 +904,7 @@ export default function TakeoffPage() {
                       <td className="p-2"><input className={inp + ' text-right'} inputMode="decimal" value={a.area_m2 ?? ''} onChange={(e) => atualizarAmb(a, { area_m2: e.target.value ? Number(e.target.value) : null })} /></td>
                       <td className="p-2"><input className={inp + ' text-right'} inputMode="decimal" value={a.perimetro_ml ?? ''} onChange={(e) => atualizarAmb(a, { perimetro_ml: e.target.value ? Number(e.target.value) : null })} /></td>
                       <td className="p-2"><input className={inp + ' text-right'} inputMode="decimal" value={a.pe_direito_m ?? ''} onChange={(e) => atualizarAmb(a, { pe_direito_m: e.target.value ? Number(e.target.value) : null })} /></td>
-                      <td className="p-2 text-center"><span className="text-[10px] uppercase px-2 py-0.5 rounded-full text-white" style={{ background: cor }}>{a.confianca}</span></td>
+                      <td className="p-2 text-center"><span className="text-[12px] uppercase px-2 py-0.5 rounded-full text-white" style={{ background: cor }}>{a.confianca}</span></td>
                       <td className="p-2">
                         <select className={inp} value={a.servico_id ?? ''} onChange={(e) => atualizarAmb(a, { servico_id: e.target.value || null })}>
                           <option value="">—</option>

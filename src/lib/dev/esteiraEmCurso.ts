@@ -45,6 +45,34 @@ export function emFila(prs: EsteiraEstado[]): EsteiraEstado[] {
   return prs.filter((e) => e.estado === 'esperando')
 }
 
+// Fatia 2 (CEO 10/12): previsão "faltam ~N min" pela mediana REAL das últimas 24 h, não chute.
+// A mediana sai do tempo 'pronta' → 'publicada' de cada PR publicada nas últimas 24 h (erp_dev_entrega).
+// O tempo decorrido da PR em curso é "agora − quando ela ficou pronta". Tudo em minutos.
+
+/** Mediana robusta (minutos) de uma amostra; null se amostra pequena (< minAmostra) — sem previsão por chute. */
+export function medianaPublicacaoMin(duracoesMin: readonly number[], minAmostra = 5): number | null {
+  const v = duracoesMin.filter((d) => Number.isFinite(d) && d > 0).sort((a, b) => a - b)
+  if (v.length < minAmostra) return null
+  const meio = Math.floor(v.length / 2)
+  return v.length % 2 ? v[meio] : (v[meio - 1] + v[meio]) / 2
+}
+
+export type Previsao = { restanteMin: number; demorando: boolean; medianaMin: number }
+
+/**
+ * Previsão da publicação em curso.
+ * restanteMin = mediana − decorrido (nunca negativo); demorando = o decorrido já passou de 2× a mediana
+ * (o anel vira âmbar com "demorando mais que o normal"). Sem mediana confiável → null (a linha some; o anel segue a etapa).
+ */
+export function previsaoPublicacao(decorridoMin: number, medianaMin: number | null): Previsao | null {
+  if (medianaMin == null || medianaMin <= 0 || !Number.isFinite(decorridoMin) || decorridoMin < 0) return null
+  return {
+    restanteMin: Math.max(0, Math.round(medianaMin - decorridoMin)),
+    demorando: decorridoMin > 2 * medianaMin,
+    medianaMin: Math.round(medianaMin),
+  }
+}
+
 export type EmCurso = { pr: EsteiraEstado; progresso: ProgressoEsteira; naFila: number } | null
 
 /**
@@ -64,4 +92,39 @@ export function cabecaEmCurso(prs: EsteiraEstado[], ordem: readonly number[] | n
     cabeca = [...fila].sort((a, b) => progressoEsteira(b).pct - progressoEsteira(a).pct || a.pr_numero - b.pr_numero)[0]
   }
   return { pr: cabeca, progresso: progressoEsteira(cabeca), naFila: fila.length }
+}
+
+// Fatia 3 (CEO 10/12): quando a fila publica VÁRIAS PRs na MESMA rodada (lote até LOTE_MAX — CEO 09/10/09),
+// além do anel da cabeça o card mostra "N PRs no lote" e um anel do LOTE com o avanço MÉDIO das PRs que esperam a vez.
+
+export type LoteEmCurso = { qtd: number; total: number; pctMedio: number; sem: SemaforoEsteira; prs: number[] } | null
+
+// A fila publica até LOTE_MAX por rodada (CEO 09/10, padrão 6); o resto espera a próxima. O anel do LOTE mostra
+// só essas próximas (não o backlog inteiro — RD-38: o número na tela tem de bater com o que a rodada realmente faz).
+export const LOTE_MAX_PADRAO = 6
+
+/**
+ * Lote da rodada em curso = as próximas PRs que a fila publica JUNTO nesta rodada (até maxLote, em ordem real da
+ * rodada quando houver — erp_esteira_fila_ordem). NÃO é o backlog inteiro: `total` guarda quantas esperam ao todo.
+ * Uma só (ou nenhuma) PR esperando → null (basta o anel da cabeça; nada de "lote" inventado).
+ * pctMedio = média dos avanços das PRs do lote, nunca acima de 99 % antes de todas publicarem.
+ * sem = vermelho se ALGUMA do lote está travada; senão amarelo se alguma amarela; senão verde.
+ */
+export function loteEmCurso(prs: EsteiraEstado[], ordem: readonly number[] | null | undefined, maxLote = LOTE_MAX_PADRAO): LoteEmCurso {
+  const fila = emFila(prs)
+  if (fila.length <= 1) return null
+  const idx = posicao(ordem)
+  const ordenada = ordem && ordem.length > 0
+    ? [...fila].sort((a, b) => idx(a.pr_numero) - idx(b.pr_numero) || a.pr_numero - b.pr_numero)
+    : [...fila].sort((a, b) => a.pr_numero - b.pr_numero)
+  const doLote = ordenada.slice(0, Math.max(1, Math.floor(maxLote)))
+  const progs = doLote.map(progressoEsteira)
+  const media = progs.reduce((s, p) => s + p.pct, 0) / progs.length
+  const pctMedio = Math.min(99, Math.max(0, Math.round(media)))
+  const sem: SemaforoEsteira = progs.some((p) => p.sem === 'vermelho')
+    ? 'vermelho'
+    : progs.some((p) => p.sem === 'amarelo')
+      ? 'amarelo'
+      : 'verde'
+  return { qtd: doLote.length, total: fila.length, pctMedio, sem, prs: doLote.map((e) => e.pr_numero) }
 }

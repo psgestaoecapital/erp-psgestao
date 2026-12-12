@@ -180,7 +180,7 @@ export default function ConhecimentoPage() {
     { chave: 'titulo', titulo: 'Página', ajudaChave: 'pm.conhecimento.titulo', render: (p) => p.titulo },
     { chave: 'cliente', titulo: 'Cliente', ajudaChave: 'pm.conhecimento.cliente', render: (p) => p.cliente_nome ?? '—' },
     { chave: 'job', titulo: 'Job', ajudaChave: 'pm.conhecimento.job', render: (p) => p.job_titulo ?? '—' },
-    { chave: 'atualizado', titulo: 'Atualizada em', alinhar: 'fim', render: (p) => dataHoraBr(p.atualizado_em) },
+    { chave: 'atualizado', titulo: 'Atualizada em', ajudaChave: 'pm.conhecimento.atualizado', alinhar: 'fim', render: (p) => dataHoraBr(p.atualizado_em) },
   ]
 
   const acaoPrincipal = aba === 'wiki' ? (

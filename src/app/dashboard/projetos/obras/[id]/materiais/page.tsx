@@ -187,9 +187,9 @@ export default function MateriaisObraPage({ params }: { params: Promise<{ id: st
                 <tbody>
                   {reqs.map((r) => (
                     <tr key={r.id} style={{ borderTop: `1px solid ${LINE}` }} data-testid="mat-req-row">
-                      <Td>{r.numero ? `#${r.numero}` : '—'}{r.urgente && <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, color: VERM, background: '#F7E1E1', borderRadius: 999, padding: '2px 7px' }}>urgente</span>}</Td>
+                      <Td>{r.numero ? `#${r.numero}` : '—'}{r.urgente && <span style={{ marginLeft: 6, fontSize: 12, fontWeight: 700, color: VERM, background: '#F7E1E1', borderRadius: 999, padding: '2px 7px' }}>urgente</span>}</Td>
                       <Td>{r.titulo ?? '—'}</Td>
-                      <Td><span style={{ fontSize: 11, fontWeight: 700, color: corStatus(r.status), background: '#FAEEDA', borderRadius: 999, padding: '2px 9px' }}>{r.status ?? '—'}</span></Td>
+                      <Td><span style={{ fontSize: 12, fontWeight: 700, color: corStatus(r.status), background: '#FAEEDA', borderRadius: 999, padding: '2px 9px' }}>{r.status ?? '—'}</span></Td>
                       <Td>{r.qtd_itens}</Td>
                       <Td style={{ color: MUT }}>{fmtData(r.criado_em)}</Td>
                       <Td>
@@ -226,7 +226,7 @@ export default function MateriaisObraPage({ params }: { params: Promise<{ id: st
               A solicitação na GE <strong>não</strong> é apagada — só o vínculo com esta obra. A remoção fica registrada (rastreável).
             </div>
             <label style={{ display: 'block', marginBottom: 16 }}>
-              <span style={{ display: 'block', fontSize: 11, color: MUT, fontWeight: 700, marginBottom: 4 }}>Motivo da exclusão *<AjudaCampo chave="projetos.obra_materiais.excluir_motivo" rota={ROTA} /></span>
+              <span style={{ display: 'block', fontSize: 12, color: MUT, fontWeight: 700, marginBottom: 4 }}>Motivo da exclusão *<AjudaCampo chave="projetos.obra_materiais.excluir_motivo" rota={ROTA} /></span>
               <textarea
                 autoFocus
                 value={motivoExcluir}
@@ -248,14 +248,14 @@ export default function MateriaisObraPage({ params }: { params: Promise<{ id: st
 }
 
 function Th({ children }: { children?: React.ReactNode }) {
-  return <th style={{ textAlign: 'left', padding: '9px 12px', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', color: MUT, whiteSpace: 'nowrap' }}><span style={{ display: 'inline-flex', alignItems: 'center' }}>{children}</span></th>
+  return <th style={{ textAlign: 'left', padding: '9px 12px', fontSize: 12, fontWeight: 700, textTransform: 'uppercase', color: MUT, whiteSpace: 'nowrap' }}><span style={{ display: 'inline-flex', alignItems: 'center' }}>{children}</span></th>
 }
 function Td({ children, style }: { children?: React.ReactNode; style?: React.CSSProperties }) {
   return <td style={{ padding: '9px 12px', color: ESP, ...style }}>{children}</td>
 }
 
 const card: React.CSSProperties = { background: '#fff', border: `1px solid ${LINE}`, borderRadius: 12, padding: '12px 14px' }
-const kpiLbl: React.CSSProperties = { fontSize: 11, color: MUT, fontWeight: 700, display: 'flex', alignItems: 'center' }
+const kpiLbl: React.CSSProperties = { fontSize: 12, color: MUT, fontWeight: 700, display: 'flex', alignItems: 'center' }
 const kpiVal: React.CSSProperties = { fontSize: 24, fontWeight: 700, color: ESP, marginTop: 2 }
 const btnPri: React.CSSProperties = { border: 'none', background: GOLD, color: '#fff', borderRadius: 10, padding: '9px 16px', cursor: 'pointer', fontWeight: 700, fontSize: 13, minHeight: 40 }
 const btnDel: React.CSSProperties = { border: `1px solid ${LINE}`, color: '#7A1F1F', background: '#fff', borderRadius: 8, padding: '5px 10px', fontSize: 12, fontWeight: 600, cursor: 'pointer' }

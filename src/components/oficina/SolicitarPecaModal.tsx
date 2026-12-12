@@ -7,6 +7,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
 import { parseNumBR } from '@/lib/num'
 import { X, Camera, Search, Loader2, Package } from 'lucide-react'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 
 const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', LINE = '#E7DECF', ESP60 = 'rgba(61,35,20,0.55)', OK = '#166534'
 const BUCKET = 'oficina-recepcao'
@@ -105,6 +106,7 @@ export default function SolicitarPecaModal({ companyId, osId, mecanicoNome, aber
           <Search size={16} color={ESP60} />
           <input value={pecaSel ? pecaSel.nome : busca} onChange={(e) => { setPecaSel(null); setBusca(e.target.value) }}
             placeholder="Buscar no estoque (código/nome)…" style={{ ...inp, border: 'none', padding: '10px 0' }} />
+          <AjudaCampo chave="oficina.solicitar_peca.peca" />
         </div>
         {!pecaSel && sugestoes.length > 0 && (
           <div style={{ border: `1px solid ${LINE}`, borderRadius: 10, marginTop: 4, background: '#fff', maxHeight: 180, overflowY: 'auto' }}>
@@ -123,7 +125,7 @@ export default function SolicitarPecaModal({ companyId, osId, mecanicoNome, aber
 
         {/* Quantidade */}
         <div style={{ marginTop: 12 }}>
-          <label style={{ fontSize: 12, color: ESP60 }}>Quantidade</label>
+          <label style={{ fontSize: 12, color: ESP60 }}>Quantidade</label><AjudaCampo chave="oficina.solicitar_peca.quantidade" />
           <input type="text" inputMode="decimal" value={qtd} onChange={(e) => setQtd(e.target.value)} style={{ ...inp, marginTop: 4, width: 120 }} />
         </div>
 
@@ -141,7 +143,7 @@ export default function SolicitarPecaModal({ companyId, osId, mecanicoNome, aber
 
         {/* Observação */}
         <div style={{ marginTop: 12 }}>
-          <label style={{ fontSize: 12, color: ESP60 }}>Observação</label>
+          <label style={{ fontSize: 12, color: ESP60 }}>Observação</label><AjudaCampo chave="oficina.solicitar_peca.observacao" />
           <textarea value={obs} onChange={(e) => setObs(e.target.value)} rows={2} placeholder="Ex.: peça antiga muito gasta" style={{ ...inp, marginTop: 4, resize: 'vertical' }} />
         </div>
 

@@ -76,9 +76,9 @@ export default function QuadroFunil<T>({
               <span style={{ width: 10, height: 10, borderRadius: 3, background: col.cor ?? OFFWHITE, border: `1px solid ${BORDA}`, flex: '0 0 auto' }} />
               <strong style={{ fontSize: 13 }}>{col.rotulo}</strong>
               {col.tipo && col.tipo !== 'normal' && (
-                <span style={{ fontSize: 9, fontWeight: 700, color: col.tipo === 'ganho' ? GREEN : RED }}>{col.tipo === 'ganho' ? '✓' : '✕'}</span>
+                <span style={{ fontSize: 12, fontWeight: 700, color: col.tipo === 'ganho' ? GREEN : RED }}>{col.tipo === 'ganho' ? '✓' : '✕'}</span>
               )}
-              {col.detalhe && <span style={{ fontSize: 10.5, color: TEXTM }}>{col.detalhe}</span>}
+              {col.detalhe && <span style={{ fontSize: 12, color: TEXTM }}>{col.detalhe}</span>}
               <span style={{ fontSize: 11, color: TEXTM, marginLeft: 'auto', whiteSpace: 'nowrap' }}>
                 {daColuna.length}{soma > 0 ? ` · ${formatarValor(soma)}` : ''}
               </span>
