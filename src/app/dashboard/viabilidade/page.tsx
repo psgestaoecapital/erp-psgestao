@@ -205,7 +205,7 @@ Dados do arquivo: ${fileData.substring(0,2000)}`;
       {/* Header */}
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:20,flexWrap:"wrap",gap:8}}>
         <div>
-          <div style={{fontSize:20,fontWeight:700,color:GOL}}>📐 Módulo Viabilidade de Projetos</div>
+          <h1 style={{fontSize:20,fontWeight:700,color:GOL,margin:0}}>Módulo Viabilidade de Projetos</h1>
           <div style={{fontSize:11,color:TXD}}>Upload de arquivo → IA analisa → viável ou não, com sugestões</div>
         </div>
         <div style={{display:"flex",gap:8,alignItems:"center"}}>
