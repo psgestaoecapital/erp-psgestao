@@ -125,7 +125,7 @@ function MobilizacaoCell({ o }: { o: IndObra }) {
     <td className="p-2 text-right align-top">
       <div className="font-medium" style={{ color: ESP }}>{brl(o.preco_mobilizacao)}</div>
       {o.mobilizacao_pct != null && (
-        <span className="mt-0.5 inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[11px] font-medium"
+        <span className="mt-0.5 inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-1.5 py-0.5 text-xs font-medium"
           style={acima ? { borderColor: '#B42318', color: '#B42318', background: '#FEF2F2' } : { borderColor: GOLD, color: GOLD, background: '#FBF3E0' }}>
           {acima && <AlertTriangle aria-hidden className="h-3 w-3" />}real {num(o.mobilizacao_pct, 0)}%<AjudaCampo chave="projetos.viagem.ind_mob_pct" alinhar="fim" /></span>
       )}
