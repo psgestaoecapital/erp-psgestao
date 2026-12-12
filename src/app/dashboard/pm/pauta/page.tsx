@@ -264,7 +264,10 @@ export default function PautaPage() {
   useEffect(() => { quedaPref.current = false; }, [empresa]);
   useEffect(() => {
     if (!prefCarregada || carregando || quedaPref.current) return;
-    if (!daPreferencia || contagemJob !== "tem" || (lista?.total ?? 0) > 0) return;
+    // Só decide pela queda DEPOIS que a primeira carga completou (lista !== null). Antes disso lista é null e
+    // (lista?.total ?? 0) tratava a carga ainda-pendente como "vazia", derrubando o filtro salvo numa corrida de
+    // montagem — mais provável no mobile, lento (quarentena pauta-p2 [celular]: o atalho salvo não ficava marcado).
+    if (!daPreferencia || contagemJob !== "tem" || lista === null || lista.total > 0) return;
     quedaPref.current = true;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- queda derivada: filtro salvo sem resultado volta a "Todas"
     setFiltros({}); setRascunho({}); setAba("todas"); setDaPreferencia(false); setAviso({ texto: "Seu filtro salvo não tem nenhum job agora — mostrando todos. É só filtrar de novo quando quiser." });
