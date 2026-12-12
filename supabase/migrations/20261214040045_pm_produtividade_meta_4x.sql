@@ -160,6 +160,12 @@ BEGIN
   );
 END $function$;
 
+-- Guarda de função (REVOKE anon): SECURITY DEFINER fechada a quem não está logado; EXECUTE só para o usuário
+-- autenticado (mesma concessão da definição viva em 12/12: authenticated + service_role). CREATE OR REPLACE preserva
+-- os grants; estas linhas reafirmam o estado esperado e satisfazem a guarda de funções do banco.
+REVOKE ALL ON FUNCTION public.fn_pm_produtividade_ponderada(uuid, date, date) FROM anon, PUBLIC;
+GRANT EXECUTE ON FUNCTION public.fn_pm_produtividade_ponderada(uuid, date, date) TO authenticated;
+
 -- Ajuda do campo (RD-95): reflete a nova meta de 4× (alvo 4–5× do CEO, 25/11). Idempotente.
 UPDATE public.erp_ajuda_campo
    SET rotulo          = 'Meta 4×',
