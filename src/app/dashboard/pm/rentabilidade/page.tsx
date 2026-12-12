@@ -198,6 +198,41 @@ const ORIGEM_HORA_LABEL: Record<CustoServLinha['origem_hora'], string> = {
   medida: 'Medida', manual: 'Manual', mista: 'Mista', indefinida: 'Indefinida',
 }
 
+// Z2 · tela 114 (CEO 28/11 · rentabilidade REAL): MARGEM por entrega = receita por entrega − custo COMPLETO do job
+// (folha medida × custo/hora real + terceiros vinculados + indiretas rateadas), alocado por contrato pela mesma
+// participação da receita. Lê fn_pm_margem_por_entrega (SECURITY DEFINER, fail-closed por fn_pm_pode_ver_margem),
+// mesmo mês da Receita por entrega. Se a RPC ainda não existe na base ou nega acesso, a seção se esconde sozinha.
+type MargemEntregaLinha = {
+  contrato_id: string
+  cliente_nome: string
+  servico: string
+  tipo_servico: string | null
+  receita_item: number
+  custo_item: number
+  margem_item: number
+  margem_pct: number | null
+  entregas: number
+  receita_por_entrega: number | null
+  custo_por_entrega: number | null
+  margem_por_entrega: number | null
+  dados_insuficientes: boolean
+  situacao: 'ok' | 'sem_entrega'
+}
+type MargemEntrega = {
+  ok: boolean
+  erro?: string
+  periodo_ref: string
+  receita_total: number
+  custo_total: number
+  margem_total: number
+  margem_pct: number | null
+  n_entregas: number
+  custo_avulso: number
+  custo_nao_vinculado: { valor?: number } | null
+  alerta_periodo: string | null
+  linhas: MargemEntregaLinha[]
+}
+
 type CampoOrdem = 'margem' | 'receita' | 'custo_direto' | 'margem_pct'
 const CAMPOS_ORDEM: { valor: CampoOrdem; rotulo: string }[] = [
   { valor: 'margem', rotulo: 'Margem (R$)' },
@@ -278,6 +313,9 @@ export default function RentabilidadePage() {
   const [semCliente, setSemCliente] = useState<SemCliente | null>(null)
   // Custo por serviço (mesmo mês da Receita por entrega) — fecha a MARGEM por serviço. Some sozinho se a RPC não existe.
   const [custoServ, setCustoServ] = useState<CustoServico | null>(null)
+  // Margem por entrega (Z2 · tela 114): receita − custo COMPLETO do job (folha + terceiros + indiretas) por contrato.
+  // Mesmo mês da receita. Some sozinha se a RPC ainda não existe na base (tela antes do banco) ou nega acesso.
+  const [margemEntrega, setMargemEntrega] = useState<MargemEntrega | null>(null)
   // tela 105 · req 54b08232 — critério de rateio declarado + base + despesas não classificadas. Some sozinho se a RPC falhar.
   const [rateioMeta, setRateioMeta] = useState<RateioMeta | null>(null)
 
@@ -362,6 +400,22 @@ export default function RentabilidadePage() {
   }, [empresa, mes])
 
   useEffect(() => { void carregarCustoServico() }, [carregarCustoServico])
+
+  // Margem por entrega do mesmo mês da receita (receita − custo COMPLETO do job). Se a RPC ainda não existe na base
+  // (tela antes do banco) ou nega acesso, esconde a seção silenciosamente — ela aparece sozinha quando a função chega.
+  const carregarMargemEntrega = useCallback(async () => {
+    if (!empresa || !mes) { setMargemEntrega(null); return }
+    try {
+      const { data, error } = await supabase.rpc('fn_pm_margem_por_entrega', {
+        p_company_id: empresa, p_periodo_ref: `${mes}-01`,
+      })
+      if (error) { console.error('margem-entrega: RPC fn_pm_margem_por_entrega indisponível', error); setMargemEntrega(null); return }
+      const r = data as MargemEntrega
+      setMargemEntrega(r?.ok ? r : null)
+    } catch (e: any) { console.error('margem-entrega: erro ao calcular', e); setMargemEntrega(null) }
+  }, [empresa, mes])
+
+  useEffect(() => { void carregarMargemEntrega() }, [carregarMargemEntrega])
 
   // Critério de rateio das indiretas (req 54b08232): mesma janela dos clientes (ini/fim). Só leitura; some
   // silenciosamente se a RPC não existir ou negar acesso (estado honesto, sem travar a tela).
@@ -1011,6 +1065,141 @@ export default function RentabilidadePage() {
           </div>
         )}
       </section>
+
+      {/* ---------- Margem por entrega (tela 114 · Z2 · rentabilidade REAL: receita − custo COMPLETO do job) ----------
+          Lê fn_pm_margem_por_entrega: a receita por entrega (fee repartido) menos o custo completo do job alocado por
+          contrato (folha medida × custo/hora real + terceiros vinculados + indiretas rateadas), pela mesma participação
+          da receita. É a base única da rentabilidade do fee que o CEO pediu. Some sozinha se a RPC não existe/nega
+          acesso. Jobs avulsos (sem contrato) e terceiros ainda sem job aparecem à parte — nunca escondidos. RD-95: "?"
+          do banco em cada KPI e coluna; RD-106: tokens, sem hex cravado. */}
+      {margemEntrega && (
+        <section style={{ marginTop: 'var(--ps-space-6)' }}>
+          <div style={{ marginBottom: 'var(--ps-space-3)' }}>
+            <h2 style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, color: 'var(--ps-texto)', margin: 0 }}>Margem por entrega</h2>
+            <p style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, margin: '4px 0 0' }}>
+              A receita por entrega (o fee repartido acima) menos o <strong>custo completo do job</strong> — horas medidas
+              × custo/hora real, mais terceiros vinculados e indiretas rateadas — alocado por contrato pela mesma
+              participação da receita. É a rentabilidade real do fee: quanto sobra por serviço e por peça entregue.
+              Serviço com custo e sem receita no mês aparece com margem negativa; sem entrega medida mostra “—” (custo
+              ainda não medido, nunca zero falso).
+            </p>
+          </div>
+
+          {margemEntrega.alerta_periodo === 'custo_do_mes_corrente' && (
+            <div style={{ margin: '0 0 var(--ps-space-3)', border: '1px solid var(--ps-borda)', borderLeft: '3px solid var(--ps-destaque)', borderRadius: 'var(--ps-raio-cartao, 12px)', background: 'var(--ps-superficie)', padding: '8px 12px', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>
+              O custo dos jobs usa o mês corrente (o apontamento de horas é sempre do mês atual); a receita é a do mês
+              escolhido. Em meses anteriores, compare a receita com cuidado.
+            </div>
+          )}
+
+          <FaixaKpi
+            itens={[
+              { rotulo: 'Receita do mês', valor: brl(margemEntrega.receita_total), ajudaChave: 'pm.margem_entrega.kpi_receita' },
+              { rotulo: 'Custo completo', valor: brl(margemEntrega.custo_total), ajudaChave: 'pm.margem_entrega.kpi_custo' },
+              {
+                rotulo: 'Margem do mês',
+                valor: <span style={{ color: margemEntrega.margem_total >= 0 ? VERDE : VERMELHO }}>{brl(margemEntrega.margem_total)}</span>,
+                ajudaChave: 'pm.margem_entrega.kpi_margem',
+              },
+              {
+                rotulo: 'Margem %',
+                valor: margemEntrega.margem_pct != null
+                  ? <span style={{ color: margemEntrega.margem_pct >= 0 ? VERDE : VERMELHO }}>{pct(margemEntrega.margem_pct)}</span>
+                  : '—',
+                ajudaChave: 'pm.margem_entrega.kpi_margem_pct',
+              },
+            ]}
+          />
+
+          {margemEntrega.linhas.length === 0 ? (
+            <EstadoVazio
+              titulo="Sem contratos recorrentes para medir a margem no mês"
+              descricao="A margem por entrega aparece quando há contrato recorrente ativo (com fee mensal) no mês escolhido. Cadastre o contrato e o escopo (serviços) e aponte as horas da equipe por job para ver a rentabilidade real por serviço e por entrega."
+            />
+          ) : (
+            <div style={{ background: 'var(--ps-superficie)', border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-cartao)', overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 760 }}>
+                <thead>
+                  <tr style={{ background: 'var(--ps-fundo)' }}>
+                    <th style={th()}>Cliente <AjudaCampo chave="pm.receita_entrega.cliente" rota={ROTA} /></th>
+                    <th style={th()}>Serviço <AjudaCampo chave="pm.receita_entrega.servico" rota={ROTA} /></th>
+                    <th style={th('right')}>Receita <AjudaCampo chave="pm.receita_entrega.receita_item" rota={ROTA} alinhar="fim" /></th>
+                    <th style={th('right')}>Custo alocado <AjudaCampo chave="pm.margem_entrega.custo_item" rota={ROTA} alinhar="fim" /></th>
+                    <th style={th('right')}>Margem <AjudaCampo chave="pm.margem_entrega.margem_item" rota={ROTA} alinhar="fim" /></th>
+                    <th style={th('right')}>Margem % <AjudaCampo chave="pm.margem_entrega.margem_pct" rota={ROTA} alinhar="fim" /></th>
+                    <th style={th('right')}>Custo por entrega <AjudaCampo chave="pm.margem_entrega.custo_por_entrega" rota={ROTA} alinhar="fim" /></th>
+                    <th style={th('right')}>Margem por entrega <AjudaCampo chave="pm.margem_entrega.margem_por_entrega" rota={ROTA} alinhar="fim" /></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {margemEntrega.linhas.map((l, i) => (
+                    <tr key={`${l.contrato_id}-${l.servico}-${i}`} style={{ borderTop: '1px solid var(--ps-borda)' }}>
+                      <td style={td()}>{l.cliente_nome}</td>
+                      <td style={td()}>
+                        {l.servico}
+                        {l.dados_insuficientes && (
+                          <span style={{ color: TEXTM }} title="Há entrega no mês mas algum job do contrato está sem custo/hora medido — a margem subestima o custo"> · dados insuficientes</span>
+                        )}
+                      </td>
+                      <td style={td('right')}>{l.receita_item > 0 ? brl(l.receita_item) : <span style={{ color: TEXTM }}>—</span>}</td>
+                      <td style={td('right')}>{brl(l.custo_item)}</td>
+                      <td style={td('right')}>
+                        <span style={{ color: l.margem_item >= 0 ? VERDE : VERMELHO, fontWeight: 600 }}>{brl(l.margem_item)}</span>
+                      </td>
+                      <td style={td('right')}>
+                        {l.margem_pct != null
+                          ? <span style={{ color: l.margem_pct >= 0 ? VERDE : VERMELHO }}>{pct(l.margem_pct)}</span>
+                          : <span style={{ color: TEXTM }}>—</span>}
+                      </td>
+                      <td style={td('right')}>
+                        {l.custo_por_entrega != null
+                          ? brl(l.custo_por_entrega)
+                          : <span style={{ color: TEXTM }} title="Sem entrega medida no mês (dados insuficientes)">—</span>}
+                      </td>
+                      <td style={td('right')}>
+                        {l.margem_por_entrega != null
+                          ? <span style={{ color: l.margem_por_entrega >= 0 ? VERDE : VERMELHO }}>{brl(l.margem_por_entrega)}</span>
+                          : <span style={{ color: TEXTM }} title="Sem entrega medida no mês (dados insuficientes)">—</span>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr style={{ borderTop: '2px solid var(--ps-borda)', background: 'var(--ps-fundo)', fontWeight: 700 }}>
+                    <td style={td()} colSpan={2}>Total ({margemEntrega.linhas.length} linha(s))</td>
+                    <td style={td('right')}>{brl(margemEntrega.receita_total)}</td>
+                    <td style={td('right')}>{brl(margemEntrega.custo_total)}</td>
+                    <td style={td('right')}>
+                      <span style={{ color: margemEntrega.margem_total >= 0 ? VERDE : VERMELHO }}>{brl(margemEntrega.margem_total)}</span>
+                    </td>
+                    <td style={td('right')}>{margemEntrega.margem_pct != null ? pct(margemEntrega.margem_pct) : '—'}</td>
+                    <td style={td('right')}>—</td>
+                    <td style={td('right')}>—</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          )}
+
+          {/* Custos fora da margem do fee — mostrados à parte, nunca escondidos (Z2 "custo não vinculado visível"). */}
+          {(margemEntrega.custo_avulso > 0 || (margemEntrega.custo_nao_vinculado?.valor ?? 0) > 0) && (
+            <div style={{ marginTop: 'var(--ps-space-3)', display: 'flex', flexWrap: 'wrap', gap: 'var(--ps-space-4)' }}>
+              {margemEntrega.custo_avulso > 0 && (
+                <div style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  Custo de jobs sem contrato (avulsos): <strong style={{ color: 'var(--ps-texto)' }}>{brl(margemEntrega.custo_avulso)}</strong>
+                  <AjudaCampo chave="pm.margem_entrega.custo_avulso" rota={ROTA} />
+                </div>
+              )}
+              {(margemEntrega.custo_nao_vinculado?.valor ?? 0) > 0 && (
+                <div style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  Terceiros ainda sem job vinculado: <strong style={{ color: 'var(--ps-texto)' }}>{brl(margemEntrega.custo_nao_vinculado?.valor ?? 0)}</strong>
+                  <AjudaCampo chave="pm.margem_entrega.nao_vinculado" rota={ROTA} />
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* ---------- Margem por serviço (tela 114 · Z2 · rentabilidade REAL: receita − custo por serviço) ---------- */}
       {margemPorServico && (
