@@ -2,13 +2,16 @@
 // Prova estática: (1) a regra do padrão está no banco (média aparada × (1 + folga), folga padrão 12%, 5 medições para
 // aprovar, aprovação só de gestor); (2) a tela só chama as RPCs com guarda (nada de select solto em tabela de medição) e
 // tem "?" nos campos; (3) as contas puras da tela (cronômetro, situação, prévia) batem.
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { fmtCronometro, situacaoTexto, previa, lerNumero, MINIMO_APROVAR } from '../../src/lib/producao/medir'
 
 let falhas = 0
 const ok = (c: boolean, m: string) => { if (!c) { falhas++; console.error('✗', m) } else console.log('✓', m) }
 
-const mig = readFileSync('supabase/migrations/20261209190845_prod_medir_tempo_padrao.sql', 'utf8')
+// Acha a migration pelo nome (sem a versão): a fila renumera a versão sozinha.
+const migArq = readdirSync('supabase/migrations').find((f) => f.endsWith('_prod_medir_tempo_padrao.sql'))
+if (!migArq) throw new Error('migration *_prod_medir_tempo_padrao.sql não encontrada')
+const mig = readFileSync(`supabase/migrations/${migArq}`, 'utf8')
 ok(/folga_pct +numeric NOT NULL DEFAULT 12/.test(mig) && /COALESCE\(v_folga, 12\)/.test(mig), 'folga padrão de 12% por sala')
 ok(/WHEN v_n >= 10 THEN floor\(v_n \* 0\.1\)/.test(mig) && /WHEN v_n >= 5 THEN 1/.test(mig), 'média aparada: 1 de cada ponta com 5 a 9, 10% com 10+')
 ok(/v_aparada \* \(1 \+ v_folga \/ 100\.0\)/.test(mig), 'padrão = média aparada × (1 + folga)')
