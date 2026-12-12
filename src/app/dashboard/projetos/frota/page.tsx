@@ -228,7 +228,16 @@ export default function FrotaPage() {
   const nomeEmpresa = companies.find((c) => c.id === companyId)?.nome_fantasia ?? "";
   const veic = useMemo(() => veiculos.find((v) => v.id === aberto) ?? null, [veiculos, aberto]);
 
-  if (!companyId) return <div className="p-4 text-sm" style={{ color: TXM }}>Escolha uma empresa para ver a frota.</div>;
+  // Sem empresa escolhida (modo consolidado/grupo) a tela mostrava só um texto solto, sem título (h1). O h1
+  // só existia depois de escolher a empresa. Agora o título vem sempre e o estado vazio orienta (RD-95/RD-98).
+  if (!companyId) return (
+    <div className="mx-auto max-w-6xl space-y-4 p-4" style={{ color: ESP, background: BG }}>
+      <h1 className="text-xl font-semibold">Controle de frota</h1>
+      <div className="rounded-lg border p-6 text-sm" style={{ borderColor: BD, background: BRANCO, color: TXM }} data-testid="frota-sem-empresa">
+        Escolha uma empresa específica no seletor do topo para ver a frota. No modo consolidado ou de grupo, a frota é apurada por empresa.
+      </div>
+    </div>
+  );
 
   return (
     <div className="mx-auto max-w-6xl space-y-4 p-4" style={{ color: ESP, background: BG }}>
