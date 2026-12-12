@@ -6,7 +6,7 @@
 // preço unitário aqui, e a Aprovação do Cliente só registra a decisão.
 import React, { useEffect, useState, useCallback, type CSSProperties } from 'react'
 import { useRouter } from 'next/navigation'
-import { Stethoscope, ChevronLeft, Plus, Trash2, Search, Wrench, Package, Check, X, MessageCircle, Copy, ExternalLink, Pencil } from 'lucide-react'
+import { Stethoscope, ChevronLeft, Plus, Trash2, Search, Wrench, Package, Check, X, MessageCircle, Copy, ExternalLink, Pencil, AlertTriangle } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { PlacaInline } from '../_components/PlacaInline'
 import SolicitarPecaModal from '@/components/oficina/SolicitarPecaModal'
@@ -189,11 +189,11 @@ export default function DiagnosticoPage() {
     const { data, error } = await supabase.rpc('fn_oficina_servico_criar', { p_company_id: companyId, p_nome: nome })
     setCriandoServ(false)
     const r = data as { ok?: boolean; erro?: string; ja_existia?: boolean; id?: string; nome?: string; tempo_padrao_h?: number | null } | null
-    if (error || !r?.ok || !r.id) { setMsg('❌ ' + erroAmigavel(error, codigoAmigavel(r?.erro, 'Não deu para cadastrar o serviço.'))); return }
+    if (error || !r?.ok || !r.id) { setMsg(erroAmigavel(error, codigoAmigavel(r?.erro, 'Não deu para cadastrar o serviço.'))); return }
     addServicoTempario({ id: r.id, codigo: null, nome: r.nome ?? nome, tempo_padrao_h: r.tempo_padrao_h ?? null })
     setMsg(r.ja_existia
       ? `Já existia parecido no catálogo: “${r.nome}” — usei esse (não dupliquei).`
-      : `➕ “${r.nome}” cadastrado no catálogo de serviços.`)
+      : `“${r.nome}” cadastrado no catálogo de serviços.`)
   }
 
   // busca de peça no catálogo/estoque (debounce)
@@ -249,12 +249,12 @@ export default function DiagnosticoPage() {
       const m = r?.erro === 'sem_acesso' ? 'Sem permissão para excluir esta foto.'
         : r?.erro === 'foto_inexistente' ? 'Foto já removida.'
         : erroAmigavel(error, codigoAmigavel(r?.erro, 'Falha ao excluir a foto.'))
-      setMsg('❌ ' + m); setExcluindoFoto(false); setFotoExcluir(null); return
+      setMsg(m); setExcluindoFoto(false); setFotoExcluir(null); return
     }
     setFotosDiag((prev) => prev.filter((x) => x.id !== f.id)) // some da tela na hora
     if (r.foto_path) { await supabase.storage.from(BUCKET).remove([r.foto_path]) } // remove o arquivo (a RPC só apaga a linha)
     setExcluindoFoto(false); setFotoExcluir(null)
-    setMsg('🗑 Foto excluída')
+    setMsg('Foto excluída')
   }
 
   // DVI (Onda 2) · gera (ou reusa) o link público da OS e abre o WhatsApp com a mensagem pronta.
@@ -266,7 +266,7 @@ export default function DiagnosticoPage() {
     const { data, error } = await supabase.rpc('fn_os_link_publico_gerar', { p_company_id: companyId, p_os_id: osSel.id })
     setEnviandoLink(false)
     const r = data as { ok?: boolean; erro?: string; token?: string; reusado?: boolean } | null
-    if (error || !r?.ok || !r.token) { setMsg('❌ ' + erroAmigavel(error, codigoAmigavel(r?.erro, 'Não deu para gerar o link do cliente.'))); return }
+    if (error || !r?.ok || !r.token) { setMsg(erroAmigavel(error, codigoAmigavel(r?.erro, 'Não deu para gerar o link do cliente.'))); return }
     const url = `${window.location.origin}/os/${r.token}`
     setLinkPub(url)
     const veic = [osSel.placa, [osSel.marca, osSel.modelo].filter(Boolean).join(' ')].filter(Boolean).join(' · ')
@@ -298,11 +298,11 @@ export default function DiagnosticoPage() {
     })
     setSalvando(false)
     const j = data as { ok?: boolean; erro?: string; itens?: number; nao_removidos?: number } | null
-    if (error || j?.ok === false) { setMsg('❌ ' + erroAmigavel(error, codigoAmigavel(j?.erro, 'Não foi possível salvar o diagnóstico.'))); return }
+    if (error || j?.ok === false) { setMsg(erroAmigavel(error, codigoAmigavel(j?.erro, 'Não foi possível salvar o diagnóstico.'))); return }
     const bloq = j?.nao_removidos ?? 0
     setMsg(bloq > 0
-      ? `✅ Laudo salvo — ${j?.itens ?? 0} item(ns). ⚠️ ${bloq} item(ns) não removido(s): já estão em cotação/apontamento.`
-      : `✅ Laudo salvo — ${j?.itens ?? 0} item(ns). Próximo: aprovação do cliente.`)
+      ? `Laudo salvo — ${j?.itens ?? 0} item(ns). ${bloq} item(ns) não removido(s): já estão em cotação/apontamento.`
+      : `Laudo salvo — ${j?.itens ?? 0} item(ns). Próximo: aprovação do cliente.`)
     await carregarLista()
     setTimeout(() => setOsSel(null), 1400)
   }
@@ -325,11 +325,11 @@ export default function DiagnosticoPage() {
     const { data, error } = await supabase.rpc('fn_os_diagnostico_gerar_cotacao', { p_os_id: osSel.id, p_itens_ids: ids })
     setGerandoCot(false)
     const j = data as { sucesso?: boolean; erro?: string; msg?: string; cotacao_id?: string; numero?: string; itens?: number } | null
-    if (error || j?.sucesso === false || !j?.cotacao_id) { setMsg('❌ ' + erroAmigavel(error, codigoAmigavel(j?.msg || j?.erro, 'Falha ao gerar a cotação.'))); return }
+    if (error || j?.sucesso === false || !j?.cotacao_id) { setMsg(erroAmigavel(error, codigoAmigavel(j?.msg || j?.erro, 'Falha ao gerar a cotação.'))); return }
     // Fica no modal e passa à 2ª fase: convidar fornecedores para esta cotação (dispatch [→GE]).
     setCotacaoCriada({ id: j.cotacao_id, numero: j.numero ?? '' })
     setConvidarSel(new Set()); setBuscaFornec('')
-    setMsg(`✅ Cotação ${j?.numero ?? ''} criada (${j?.itens ?? 0} peça(s)). Convide fornecedores ou vá para Compras.`)
+    setMsg(`Cotação ${j?.numero ?? ''} criada (${j?.itens ?? 0} peça(s)). Convide fornecedores ou vá para Compras.`)
     void carregarFornecedores()
   }
 
@@ -355,9 +355,9 @@ export default function DiagnosticoPage() {
     const { data, error } = await supabase.rpc('fn_cotacao_convidar_fornecedores', { p_cotacao_id: cotacaoCriada.id, p_fornecedor_ids: ids })
     setConvidando(false)
     const j = data as { ok?: boolean; erro?: string; convidados?: number } | null
-    if (error || j?.ok === false) { setMsg('❌ ' + erroAmigavel(error, codigoAmigavel(j?.erro, 'Falha ao convidar.'))); return }
+    if (error || j?.ok === false) { setMsg(erroAmigavel(error, codigoAmigavel(j?.erro, 'Falha ao convidar.'))); return }
     fecharCotar()
-    setMsg(`✅ ${j?.convidados ?? ids.length} fornecedor(es) convidado(s) para a cotação ${cotacaoCriada.numero}. Compare as propostas em Compras › Cotações.`)
+    setMsg(`${j?.convidados ?? ids.length} fornecedor(es) convidado(s) para a cotação ${cotacaoCriada.numero}. Compare as propostas em Compras › Cotações.`)
     setTimeout(() => router.push('/dashboard/commerce/compras'), 1000)
   }
 
@@ -372,7 +372,7 @@ export default function DiagnosticoPage() {
     <div style={{ background: BG, minHeight: '100vh', color: ESP }}>
       <div style={{ maxWidth: 560, margin: '0 auto', padding: '16px 14px 40px' }}>
         <button onClick={() => router.push('/dashboard/oficina/patio')} style={linkBtn}><ChevronLeft size={16} /> Pátio</button>
-        <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700, marginTop: 6 }}>🔧 Oficina · Diagnóstico</div>
+        <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700, marginTop: 6 }}>Oficina · Diagnóstico</div>
         <h1 style={{ fontSize: 'var(--ps-fs-xl)', fontWeight: 700, margin: '2px 0 12px', display: 'flex', alignItems: 'center', gap: 8 }}><Stethoscope size={22} /> Qual {ramo.objetoLabelCurto} diagnosticar?<AjudaCampo chave="oficina.diagnostico.selecao" rota="/dashboard/oficina/diagnostico" /></h1>
         {lista.length > 0 && (
           <div style={{ marginBottom: 12 }}>
@@ -406,7 +406,7 @@ export default function DiagnosticoPage() {
     <div style={{ background: BG, minHeight: '100vh', color: ESP }}>
       <div style={{ maxWidth: 560, margin: '0 auto', padding: '16px 14px 96px' }}>
         <button onClick={() => setOsSel(null)} style={linkBtn}><ChevronLeft size={16} /> Trocar {ramo.objetoLabelCurto}</button>
-        <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700, marginTop: 6 }}>🔧 Oficina · Diagnóstico · {osSel.numero}</div>
+        <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700, marginTop: 6 }}>Oficina · Diagnóstico · {osSel.numero}</div>
         <h1 style={{ fontSize: 'var(--ps-fs-xl)', fontWeight: 700, margin: '2px 0 4px' }}>{osSel.placa} · {osSel.marca} {osSel.modelo}</h1>
         {osSel.defeito_relatado && <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESP60, marginBottom: 12 }}>Queixa do cliente: “{osSel.defeito_relatado}”</div>}
 
@@ -506,7 +506,7 @@ export default function DiagnosticoPage() {
                     <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: ESP60 }}>recusado</span>
                   ) : it.preco != null ? (
                     <span style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 800, color: it.status_item === 'aprovado' ? OK : GOLD, whiteSpace: 'nowrap' }}>
-                      {brl(subCalc(it) ?? it.subtotal ?? it.preco)}{it.status_item === 'aprovado' ? ' ✓' : it.status_item === 'pendente' ? ' · aguardando' : ''}
+                      {brl(subCalc(it) ?? it.subtotal ?? it.preco)}{it.status_item === 'aprovado' ? '' : it.status_item === 'pendente' ? ' · aguardando' : ''}
                     </span>
                   ) : null}
                   <button onClick={() => delItem(i)} style={{ background: 'none', border: 'none', color: RED, cursor: 'pointer', padding: 4 }}><Trash2 size={16} /></button>
@@ -537,7 +537,7 @@ export default function DiagnosticoPage() {
               {/* DVI · foto DO item (a que converte). Só em item salvo (a foto liga pelo id). */}
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
                 {(() => { const nf = it.id ? fotosDiag.filter((f) => f.diagnostico_item_id === it.id).length : 0
-                  return <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: nf > 0 ? ESP : ESP60 }}>📷 {nf} foto(s) deste item</span> })()}
+                  return <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: nf > 0 ? ESP : ESP60 }}>{nf} foto(s) deste item</span> })()}
                 {it.id ? (
                   <FotosMultiplas compacto companyId={companyId} pasta={`diagnostico/${osSel?.id ?? 'sem-os'}`} rotulo="Foto do item"
                     chaveAjuda="oficina.diagnostico.fotos_enviar" testId="diag-item-fotos"
@@ -561,7 +561,7 @@ export default function DiagnosticoPage() {
           {/* RD-51 · avisar, não bloquear: item livre não puxa custo/estoque nem tempo padrão do catálogo */}
           {itens.some((i) => i.descricao.trim() && !i.produto_id && !i.servico_id) && (
             <div style={{ marginTop: 10, display: 'flex', gap: 8, alignItems: 'flex-start', padding: '8px 10px', borderRadius: 10, border: `1px solid ${AMBER}`, background: 'color-mix(in srgb, var(--ps-destaque) 8%, var(--ps-superficie))' }}>
-              <span style={{ fontSize: 'var(--ps-fs-sm)', lineHeight: '18px' }}>⚠️</span>
+              <AlertTriangle size={15} style={{ flexShrink: 0, color: AMBER }} />
               <span style={{ fontSize: 'var(--ps-fs-xs)', color: AMBER, fontWeight: 600 }}>
                 Há item digitado à mão. Item livre não puxa custo/estoque (peça) nem tempo padrão (serviço) — quando existir no catálogo, prefira buscar acima.
               </span>
@@ -586,7 +586,7 @@ export default function DiagnosticoPage() {
           <div style={{ fontSize: 'var(--ps-fs-xs)', color: ESP60, marginTop: 6 }}>Ex.: peça com defeito, vazamento, desgaste. Aparecem na impressão da OS (histórico fotográfico).</div>
           {/* DVI · contador + referência do setor (sem chantagem, só o número) */}
           <div style={{ fontSize: 'var(--ps-fs-xs)', color: fotosDiag.length >= 20 ? OK : GOLD, fontWeight: 700, marginTop: 8 }}>
-            📷 {fotosDiag.length} foto(s) nesta OS
+            {fotosDiag.length} foto(s) nesta OS
             <span style={{ fontWeight: 400, color: ESP60 }}> · inspeções com 20+ fotos aprovam ~30% mais</span>
           </div>
 
@@ -761,7 +761,7 @@ export default function DiagnosticoPage() {
       {anotarFoto && (
         <AnotarModal fotoId={anotarFoto.id} url={anotarFoto._url ?? null} anotacaoInicial={anotarFoto.anotacao}
           onFechar={() => setAnotarFoto(null)}
-          onSalvo={() => { setMsg('✏️ Anotação salva'); if (osSel) void carregarFotos(osSel.id) }} />
+          onSalvo={() => { setMsg('Anotação salva'); if (osSel) void carregarFotos(osSel.id) }} />
       )}
       {/* RD-106 · confirmação de exclusão de foto em modal do produto (substitui window.confirm) */}
       {fotoExcluir && (
